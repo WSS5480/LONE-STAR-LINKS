@@ -1,0 +1,155 @@
+// node golf.test.js — engine checks. Run before every commit.
+const G = require('./golf.js'), N = require('./net.js');
+let pass = 0, fail = 0;
+function ok(c, msg) { if (c) pass++; else { fail++; console.log('FAIL', msg); } }
+function near(a, b, tol, msg) { ok(Math.abs(a - b) <= tol, msg + ' (' + (+a).toFixed(2) + ' vs ' + b + ' ±' + tol + ')'); }
+const YD = G.YD, S = G.clubSpeeds();
+
+// ---- carry table: every club within 2 yd of its target at full power, no wind
+G.CLUBS.forEach(c => { if (c.putter) return; near(G.flatCarry(S[c.id], c.launch, c.spin).carry * YD, c.carry, 2, 'carry ' + c.id); });
+// realistic launch: driver ball speed 60-75 m/s, apex 25-45 yd, irons land steeper than woods
+ok(S.DR > 60 && S.DR < 75, 'driver ball speed realistic');
+{ const d = G.flatCarry(S.DR, 11.5, 2600), w = G.flatCarry(S.PW, 28, 9200); ok(d.apex * YD > 25 && d.apex * YD < 45, 'driver apex'); ok(w.angle > d.angle + 4, 'wedge lands steeper'); }
+
+// ---- wind: 10 mph head wind costs a driver 8-25 yd, tail wind adds; cross wind pushes the right way
+{ const m = 4.47, base = G.flatCarry(S.DR, 11.5, 2600).carry * YD, head = G.flatCarry(S.DR, 11.5, 2600, 0, [0, -m]).carry * YD, tail = G.flatCarry(S.DR, 11.5, 2600, 0, [0, m]).carry * YD;
+  ok(base - head > 8 && base - head < 30, 'head wind loss ' + (base - head).toFixed(1)); ok(tail - base > 4 && tail - base < 25, 'tail wind gain ' + (tail - base).toFixed(1));
+  const cross = G.flatCarry(S['7I'], 20, 6900, 0, [m, 0]); ok(cross.x > 3 && cross.x < 20, 'cross wind drift right ' + cross.x.toFixed(1)); }
+// ---- spin axis: positive tilt (fade/slice) curves right, negative left; bigger tilt curves more
+{ const f = G.flatCarry(S['7I'], 20, 6900, 0.2), d = G.flatCarry(S['7I'], 20, 6900, -0.2), sl = G.flatCarry(S['7I'], 20, 6900, 0.42);
+  ok(f.x > 3, 'fade curves right'); ok(d.x < -3, 'draw curves left'); ok(sl.x > f.x * 1.5, 'slice curves more than fade'); }
+// ---- more backspin = higher apex
+{ const lo = G.flatCarry(S['7I'], 20, 3000), hi = G.flatCarry(S['7I'], 20, 9000); ok(hi.apex > lo.apex, 'spin lifts'); }
+
+// ---- course geometry
+for (let i = 0; i < 3; i++) {
+  const H = G.hole(i), D = H.def;
+  ok(G.surfaceAt(H, H.tee.x, H.tee.y) === 'tee', 'hole ' + (i + 1) + ' tee surface');
+  ok(G.surfaceAt(H, D.green.c[0], D.green.c[1]) === 'green', 'hole ' + (i + 1) + ' green surface');
+  D.pins.forEach(p => ok(G.surfaceAt(H, p[0], p[1]) === 'green', 'hole ' + (i + 1) + ' pin on green'));
+  ok(H.trees.length > 80, 'hole ' + (i + 1) + ' has trees');
+  ok(H.trees.every(t => G.surfaceAt(H, t.x, t.y) !== 'fairway' && G.surfaceAt(H, t.x, t.y) !== 'green'), 'no trees on fairways or greens ' + (i + 1));
+  if (D.water) D.water.shapes.forEach(s => ok(G.surfaceAt(H, s[0], s[1]) === 'water' && G.heightAt(H, s[0], s[1]) < H.waterLevel, 'water below level ' + (i + 1)));
+  // greens are puttable: slope under 5% everywhere on the green
+  let maxS = 0; for (let a = 0; a < 6.28; a += 0.4) for (let q = 0; q < 0.95; q += 0.15) { const x = D.green.c[0] + Math.cos(a) * D.green.rx * q, y = D.green.c[1] + Math.sin(a) * D.green.ry * q; if (G.surfaceAt(H, x, y) !== 'green') continue; const g = G.gradAt(H, x, y); maxS = Math.max(maxS, Math.hypot(g[0], g[1])); }
+  ok(maxS < 0.05, 'green ' + (i + 1) + ' max slope ' + (maxS * 100).toFixed(1) + '%');
+}
+ok(G.hole(0).par === 4 && G.hole(1).par === 3 && G.hole(2).par === 5, 'pars 4,3,5');
+ok(G.hole(0).def.water && G.hole(2).def.pads, 'par 4 has water, par 5 has the shortcut');
+ok(G.hole(1).teeH - G.hole(1).gElev > 8, 'par 3 plays downhill');
+
+// ---- a real drive: fairway lands and rolls 8-45 yd
+{ let s = G.newMatch({ seed: 't1' }); const H = G.holeOf(s); const r = G.simulate(H, { x: 0, y: 0, lie: 'tee' }, { club: 'DR', aim: 0, power: 1, path: 0 }, [0, 0], null);
+  const roll = (r.total - r.carry) * YD; ok(roll > 5 && roll < 50, 'drive roll ' + roll.toFixed(1) + ' yd'); ok(r.total * YD > 240, 'drive total'); }
+// ---- lie: rough and deep rough shorten the same swing
+{ const H = G.hole(0), a = { club: '7I', aim: 0, power: 1, path: 0 };
+  const f = G.simulate(H, { x: 0, y: 60, lie: 'fairway' }, a, [0, 0], null).carry, r = G.simulate(H, { x: 0, y: 60, lie: 'rough' }, a, [0, 0], null).carry, d = G.simulate(H, { x: 0, y: 60, lie: 'deep' }, a, [0, 0], null).carry;
+  ok(f > r && r > d, 'lie order fairway>rough>deep'); }
+// punch flies lower, flop higher
+{ const H = G.hole(0), n = G.simulate(H, { x: 0, y: 60, lie: 'fairway' }, { club: 'PW', aim: 0, power: 1 }, [0, 0], null), pu = G.simulate(H, { x: 0, y: 60, lie: 'fairway' }, { club: 'PW', aim: 0, power: 1, type: 'punch' }, [0, 0], null), fl = G.simulate(H, { x: 0, y: 60, lie: 'fairway' }, { club: 'PW', aim: 0, power: 1, type: 'flop' }, [0, 0], null);
+  ok(pu.apex < n.apex && fl.apex > n.apex, 'punch low, flop high'); }
+
+// ---- putting: flat-ish putt stops near the scaled distance; slopes break the right way
+{ const H = G.hole(0); H.pin = { x: 52, y: 369 };
+  // find a spot on the green and putt straight across the fall line: ball must drift downhill
+  const st = { x: 44, y: 360, lie: 'green' }, g = G.gradAt(H, st.x, st.y), down = Math.atan2(-g[0], -g[1]), across = down + Math.PI / 2;
+  const r = G.simulate(H, st, { club: 'PT', aim: across, power: 0.5 }, [0, 0], null);
+  const dx = r.rest.x - st.x, dy = r.rest.y - st.y, along = dx * Math.sin(across) + dy * Math.cos(across), fall = dx * Math.sin(down) + dy * Math.cos(down);
+  ok(along > 1 && fall > 0.05, 'putt breaks downhill (fall ' + fall.toFixed(2) + ')');
+  // uphill putt rolls shorter than downhill with the same stroke
+  const up = G.simulate(H, st, { club: 'PT', aim: down + Math.PI, power: 0.4 }, [0, 0], null), dn = G.simulate(H, st, { club: 'PT', aim: down, power: 0.4 }, [0, 0], null);
+  ok(up.total < dn.total, 'uphill shorter than downhill');
+  // a dead-weight straight putt from 2 m drops
+  const pin = H.pin, sx = pin.x - 2, sy = pin.y, a = Math.atan2(pin.x - sx, pin.y - sy);
+  let holed = 0; for (let da = -0.12; da <= 0.12; da += 0.01) for (let pw = 0.2; pw <= 0.6; pw += 0.03) { const q = G.simulate(H, { x: sx, y: sy, lie: 'green' }, { club: 'PT', aim: a + da, power: pw }, [0, 0], null); if (q.out === 'cup') holed++; }
+  ok(holed > 0, 'short putts can drop');
+  const blast = G.simulate(H, { x: sx, y: sy, lie: 'green' }, { club: 'PT', aim: a, power: 1 }, [0, 0], null); ok(blast.out !== 'cup', 'too fast does not drop (' + blast.events.map(e => e.type).join(',') + ')');
+}
+// ---- hazards
+{ // water: hit hard right on the resaca hole
+  let s = G.newMatch({ seed: 'w' }); s.balls[0] = { x: 10, y: 200, lie: 'fairway', strokes: 1, done: false, picked: false, style: 0 };
+  const H = G.holeOf(s); const aim = Math.atan2(70 - 10, 284 - 200);
+  const r = G.applyShot(s, { club: 'PW', aim: aim, power: 0.85, path: 0, seed: 1 }).result;
+  ok(r.out === 'water' && r.penalty === 1, 'into the resaca = penalty');
+  ok(r.drop && G.surfaceAt(H, r.drop.x, r.drop.y) !== 'water' && G.waterQ(H, r.drop.x, r.drop.y) > 1, 'drop on dry land');
+  ok(r.strokes === 3, 'stroke + penalty counted (' + r.strokes + ')');
+}
+{ // OB: stroke and distance
+  let s = G.newMatch({ seed: 'ob' }); const r = G.applyShot(s, { club: 'DR', aim: -1.2, power: 1, path: 0, seed: 2 });
+  ok(r.result.out === 'ob', 'way left is OB (' + r.result.out + ')');
+  ok(r.state.balls[0].x === 0 && r.state.balls[0].y === 0 && r.state.balls[0].strokes === 2 && r.state.balls[0].lie === 'tee', 'OB replays from the tee lying 2');
+}
+{ // trees: fire a low punch straight into a tree
+  const H = G.hole(0), t = H.trees.find(q => q.type === 'oak' && G.surfaceAt(H, q.x - 0, q.y - 25) !== 'water');
+  const st = { x: t.x, y: t.y - 25, lie: 'rough' }, r = G.simulate(H, st, { club: '9I', aim: 0, power: 0.6, type: 'punch' }, [0, 0], null);
+  ok(r.events.some(e => e.type === 'tree'), 'tree hit event');
+}
+{ // plugged lie when a steep fast ball lands in sand; plugged shot comes out short
+  const r = G.simulate(G.hole(0), { x: 0, y: 60, lie: 'plugged' }, { club: 'SW', aim: 0, power: 1 }, [0, 0], null), n = G.simulate(G.hole(0), { x: 0, y: 60, lie: 'sand' }, { club: 'SW', aim: 0, power: 1 }, [0, 0], null);
+  ok(r.carry < n.carry, 'plugged comes out shorter');
+}
+
+// ---- determinism: same inputs -> identical match, different seed -> different swing noise
+{ const o = { players: [{ name: 'A' }, { name: 'B' }], seed: 'det' }, inp = [];
+  let s = G.newMatch(o); const r0 = G.rng(5);
+  for (let k = 0; k < 40 && !s.over; k++) { const club = G.suggestClub(s), d = G.distToPin(s, s.turn); const inpk = { p: s.turn, club, aim: G.aimAtPin(s), power: club === 'PT' ? Math.min(1, d / G.puttScale(d) * 1.02) : 0.95, path: (r0() - 0.5) * 0.3, seed: 'x' + k }; inp.push(inpk); s = G.applyShot(s, inpk).state; }
+  const a = G.replay(o, inp).state, b = G.replay(o, inp).state; ok(JSON.stringify(a) === JSON.stringify(b), 'replay deterministic');
+  ok(JSON.stringify(a.balls) === JSON.stringify(s.balls) && a.h === s.h, 'replay matches live');
+  const r1 = G.simulate(G.hole(0), { x: 0, y: 0, lie: 'tee' }, { club: 'DR', power: 1 }, [0, 0], G.rng(1)), r2 = G.simulate(G.hole(0), { x: 0, y: 0, lie: 'tee' }, { club: 'DR', power: 1 }, [0, 0], G.rng(2));
+  ok(r1.rest.x !== r2.rest.x, 'swing noise differs by seed');
+}
+// ---- scoring names
+ok(G.scoreName(1, 3) === 'Ace' && G.scoreName(2, 5) === 'Albatross' && G.scoreName(3, 5) === 'Eagle' && G.scoreName(3, 4) === 'Birdie' && G.scoreName(4, 4) === 'Par' && G.scoreName(5, 4) === 'Bogey' && G.scoreName(6, 4) === 'Double bogey', 'score names');
+// ---- turn order: honours on the tee, then farthest from the hole; stroke limit picks up
+{ let s = G.newMatch({ players: [{ name: 'A' }, { name: 'B' }, { name: 'C' }], seed: 'turn' });
+  ok(s.turn === 0, 'first tee in entry order');
+  s = G.applyShot(s, { p: 0, club: 'DR', aim: 0.03, power: 1, seed: 'a' }).state; ok(s.turn === 1, 'everyone tees off: B next');
+  s = G.applyShot(s, { p: 1, club: 'DR', aim: 0.03, power: 0.5, seed: 'b' }).state; ok(s.turn === 2, 'C tees off');
+  s = G.applyShot(s, { p: 2, club: 'DR', aim: 0.03, power: 0.8, seed: 'c' }).state;
+  const far = [0, 1, 2].sort((a, b) => G.distToPin(s, b) - G.distToPin(s, a))[0]; ok(s.turn === far, 'farthest plays first');
+  let threw = false; try { G.applyShot(s, { p: (s.turn + 1) % 3, club: '7I', aim: 0, power: 1, seed: 'z' }); } catch (e) { threw = true; } ok(threw, 'out-of-turn input rejected');
+  // stroke limit
+  let s2 = G.newMatch({ seed: 'lim' }); for (let k = 0; k < 20 && s2.h === 0; k++) s2 = G.applyShot(s2, { club: 'LW', aim: 0, power: 0.05, seed: k }).state;
+  ok(s2.scores[0][0] === G.strokeLimit(4), 'stroke limit picks up at ' + G.strokeLimit(4));
+}
+// ---- full match plays to the end; honours on the next tee go to the best score; totals add up
+{ let s = G.newMatch({ players: [{ name: 'A' }, { name: 'B' }], seed: 'full', opts: { skins: true } }); let n = 0;
+  while (!s.over && n++ < 120) { const p = s.turn, club = G.suggestClub(s), d = G.distToPin(s, p); s = G.applyShot(s, { p, club, aim: G.aimAtPin(s), power: club === 'PT' ? Math.min(1, d / G.puttScale(d) * 1.03) : (p ? 0.8 : 0.97), path: 0, seed: 'f' + n }).state; }
+  ok(s.over, 'match finishes (' + n + ' shots)');
+  const t = G.totals(s); ok(t.every(x => x.holes === 3), 'three holes scored');
+  ok(t[0].strokes === s.scores[0].reduce((a, b) => a + b, 0), 'total = sum');
+  ok(s.skins.log.length === 3, 'skins tracked per hole');
+  ok(JSON.parse(JSON.stringify(s)).h === s.h, 'state is plain JSON');
+}
+// ---- style points
+{ let s = G.newMatch({ seed: 'sty' }); s.balls[0] = { x: 50, y: 362, lie: 'green', strokes: 2, done: false, picked: false, style: 0 }; s.pin = { x: 52, y: 369 };
+  const H = G.holeOf(s); const d = Math.hypot(2, 7), a = Math.atan2(2, 7);
+  let got = null; for (let da = -0.1; da <= 0.1 && !got; da += 0.005) for (let pw = 0.3; pw <= 0.9 && !got; pw += 0.01) { const r = G.applyShot(s, { club: 'PT', aim: a + da, power: pw, seed: 1 }).result; if (r.holed) got = r; }
+  ok(got && got.style > 0 && got.scoreName === 'Birdie', 'long putt holed = style points + birdie');
+}
+// ---- auto club suggestion is sensible
+{ let s = G.newMatch({ seed: 'c' }); ok(G.suggestClub(s) === 'DR', 'driver off a par 4 tee');
+  s.balls[0] = { x: 40, y: 230, lie: 'fairway', strokes: 1 }; const c = G.suggestClub(s); ok(['8I', '9I', 'PW', '7I'].includes(c), '~150 yd -> short iron (' + c + ')');
+  s.balls[0] = { x: 48, y: 362, lie: 'green', strokes: 2 }; ok(G.suggestClub(s) === 'PT', 'putter on the green'); }
+
+// ---- net: loopback transport + ghost replay
+(async () => {
+  const hub = N.loopHub();
+  const a = N.loopback(hub), b = N.loopback(hub); const gotB = [], pres = [];
+  b.onShot(m => gotB.push(m)); b.onPresence(p => pres.push(p));
+  await a.join('ROOM1', { name: 'Steve' }); await b.join('ROOM1', { name: 'Louie' });
+  await a.sendShot({ p: 0, club: 'DR', aim: 0, power: 1, seed: 's1' });
+  ok(gotB.length === 1 && gotB[0].input.club === 'DR', 'loopback delivers shots to others');
+  ok(pres.length && pres[pres.length - 1].length === 2, 'presence lists both players');
+  // two phones reach the same state from the same inputs
+  const o = { players: [{ name: 'A' }, { name: 'B' }], seed: 'net' }; let sA = G.newMatch(o), sB = G.newMatch(o);
+  const mA = N.matchSync(a, () => sA, x => { sA = x; }), mB = N.matchSync(b, () => sB, x => { sB = x; });
+  await mA.play({ club: 'DR', aim: 0.02, power: 0.95, path: 0, seed: 'q1' });
+  ok(JSON.stringify(sA) === JSON.stringify(sB), 'both phones in sync after a shot');
+  // ghost replays recorded inputs in order
+  const rec = G.replay(o, [{ p: 0, club: 'DR', aim: 0, power: 1, seed: 1 }, { p: 1, club: 'DR', aim: 0, power: 0.9, seed: 2 }]);
+  const seen = []; const gh = N.ghost(rec.state.log, { delay: 0 }); gh.onShot(m => seen.push(m.input.seed)); await gh.run();
+  ok(seen.join() === '1,2', 'ghost replays shot inputs in order');
+  a.leave(); ok(hub.rooms.ROOM1.size === 1, 'leave updates the room');
+  console.log(pass + ' passed, ' + fail + ' failed'); process.exit(fail ? 1 : 0);
+})();

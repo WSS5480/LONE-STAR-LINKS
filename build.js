@@ -1,0 +1,31 @@
+// node build.js -> dist/ (index.html + engine + Three.js module + renderer modules + art + PWA). No npm, no network:
+// Three.js is vendored at src/vendor/three.module.min.js. Served from a sub-path (/golf/), so every URL is relative.
+// Art is a data swap: any art/tex/<name>.jpg|png|webp (grass_fairway, grass_rough, sand, green, bark, leaves, water_normal, sky)
+// and art/golfer.webp (+ golfer.json) are copied and listed in window.ART; the renderer uses them instead of its procedural textures.
+const fs = require('fs'), path = require('path');
+const out = 'dist';
+fs.rmSync(out, { recursive: true, force: true });
+const cp = (a, b) => { fs.mkdirSync(path.dirname(path.join(out, b)), { recursive: true }); fs.copyFileSync(a, path.join(out, b)); };
+const art = { tex: {}, golfer: null };
+if (fs.existsSync('art/tex')) for (const f of fs.readdirSync('art/tex')) {
+  const m = f.match(/^([a-z_]+)\.(jpg|jpeg|png|webp)$/i); if (!m) continue;
+  cp('art/tex/' + f, 'art/tex/' + f); art.tex[m[1].toLowerCase()] = 'art/tex/' + f;
+}
+if (fs.existsSync('art/golfer.webp')) { cp('art/golfer.webp', 'art/golfer.webp'); art.golfer = { src: 'art/golfer.webp' }; if (fs.existsSync('art/golfer.json')) art.golfer.sheet = JSON.parse(fs.readFileSync('art/golfer.json', 'utf8')); }
+cp('src/vendor/three.module.min.js', 'three.module.min.js');
+const JS = ['golf.js', 'net.js', 'src/sfx.js', 'src/tex.js', 'src/world.js', 'src/golfer.js', 'src/ui.js', 'src/auto.js', 'src/main.js'];
+const V = Date.now().toString(36);
+for (const f of JS) {
+  // module imports carry the build version so a phone never mixes old and new files
+  const src = fs.readFileSync(f, 'utf8').replace(/from '\.\/([a-z]+)\.js'/g, (m, n) => `from './${n}.js?v=${V}'`).replace(/from '\.\/three\.module\.min\.js\?v=[a-z0-9]+'/g, "from './three.module.min.js'");
+  fs.writeFileSync(path.join(out, path.basename(f)), src);
+}
+let h = fs.readFileSync('src/index.html', 'utf8').replace('/*ART*/{}', () => JSON.stringify(art)).replace(/__V__/g, V);
+fs.writeFileSync(path.join(out, 'index.html'), h);
+for (const f of fs.readdirSync('pwa')) cp('pwa/' + f, f);
+const walk = d => fs.readdirSync(d, { withFileTypes: true }).flatMap(e => e.isDirectory() ? walk(d + '/' + e.name) : [d + '/' + e.name]);
+const list = ['./'].concat(walk(out).map(f => f.slice(out.length + 1)).filter(f => f !== 'index.html' && f !== 'sw.js'));
+const sw = fs.readFileSync(path.join(out, 'sw.js'), 'utf8').replace("['./']", () => JSON.stringify(list)).replace('__V__', V);
+fs.writeFileSync(path.join(out, 'sw.js'), sw);
+const kb = walk(out).reduce((a, f) => a + fs.statSync(f).size, 0) / 1024;
+console.log('dist/ built:', list.length, 'files,', Math.round(kb), 'KB; painted textures:', Object.keys(art.tex).join(', ') || 'none yet (procedural)', art.golfer ? '+ golfer sheet' : '');

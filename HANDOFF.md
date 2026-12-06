@@ -1,0 +1,65 @@
+# HANDOFF — Lone Star Links (working title) — original 3D arcade golf for phones
+
+Keep this file in the repo root and update it in the same commit as every change.
+
+## 1. Start here: how Steve works
+
+- Steve (owner) is terse, often dictates by voice on his phone. Answer first, phone-length.
+- He judges look, motion and touch feel. He has rejected builds as "too basic" / "not realistic". Check every screen at phone width (390x844 and 360x640) before showing him.
+- Nothing goes live without Steve saying "ship it" in that turn. No remote exists yet; the manager commits locally.
+- One written instruction on screen at a time (he complained about doubled instructions).
+- Summary numbers drill down to their detail with a Back button. No sideways-scrolling tables: wrapped cards. Table headers line up with their columns.
+- To-do lists are numbered with tappable links and steps. Render settings: exact env var names, each value in its own copy box.
+- The session holder is the manager; it hires coders/reviewers. All agents run on Opus 5.5.
+- Never use the Golden Tee name, logo, course names, hole layouts, sounds or UI. This is an original game in that style.
+
+## 2. What it is (Dec 6 2026 vertical slice)
+
+Three original holes at "Resaca Ranch" (Rio Grande Valley, Texas), fully playable on a phone, 1–4 players pass-and-play:
+1. **The Resaca** — par 4, 388 yd. An old river bend (resaca) runs down the right and wraps the front-right of the green.
+2. **Mesquite Drop** — par 3, 153 yd from a tee 13 m above the green, over desert scrub, green pinched by sand.
+3. **Rattlesnake Cut** — par 5, 498 yd dogleg left. Safe route around, or carry the mesquite thicket (~245 yd) to the cut and reach in two; pond front-left of the green.
+
+## 3. Files
+
+- `golf.js` — pure engine (UMD: `require` in node, `window.Golf` in the page). Course data + procedural heightmap/surfaces, trees as colliders, ball flight (drag, Magnus, wind gradient, spin decay), bounce/roll/cup/lip-out/flagstick/trees/water/OB/plugged lies, clubs (calibrated carry table), lies, shot types, rules (stroke play, stroke limit = 2×par+1, no gimmes, score names, style points), closest-to-pin, skins, turn order, `applyShot`, `replay`, `predict`. Fixed timestep 1/240 s, deterministic from the shot seed, emits events.
+- `golf.test.js` — `node golf.test.js` (97 checks incl. net). Run before every commit.
+- `net.js` — online seam, no network calls: transport interface (`join/leave/sendShot/onShot/onPresence`), in-memory loopback hub, `ghost` replayer, `matchSync` glue, `roomCode`.
+- `src/index.html` — shell + all CSS. `src/main.js` — app: loop, screens/flow, trackball input, shot playback, cameras, cues, auto quality, practice tee, debug hook `window.__golf`.
+- `src/world.js` — Three.js world per hole (terrain mesh + splat shader, water shader, sky shader, hills, instanced trees/brush, flag/cup/tee markers, ball/shadow/trail, aim marker/arc, green-read grid + slope flow dots, particles, decals).
+- `src/golfer.js` — the golfer rig (IK arms/legs, swing-plane model, keyframed swing u: 0 address, 0.5 top, 0.62 impact, 1 finish; putting stroke).
+- `src/tex.js` — procedural textures + painted-art data swap. `src/sfx.js` — WebAudio synth (no audio files). `src/ui.js` — HUD and screens. `src/auto.js` — shot planner for the capture scripts.
+- `src/vendor/three.module.min.js` — Three.js r170, vendored (MIT). No npm at build time.
+- `build.js` — `node build.js` → `dist/` (relative URLs only; serves from `/golf/`). `pwa/` — manifest, icons, service worker (precache list + version stamped by build).
+- `cap.js` — `node cap.js shots [w h]` (DPR 2 stills to `shots/`), `node cap.js video [w h]` (~60 s highlight webm). `tools/look.js` — quick stills for visual iteration.
+
+## 4. How it works
+
+- **State**: a plain JSON object. Only `Golf.applyShot(state, input)` changes it. Input = `{ p, club, aim, power, path, type, seed }`. A match = `newMatch({players, seed, opts})` + the ordered inputs (`state.log`). `Golf.replay(o, inputs)` rebuilds any match. Online: every phone applies the same inputs (see net.js). Caveat: floating point across different JS engines could in theory drift on a lip-out; for online, have the host also send the resting spot and snap to it.
+- **Swing** (`main.js` `swingFrom`): thumb down on the trackball, pull down = backswing (sets the power cap, golfer takes the club back live, faint shape preview shows where that power + the sideways pull would go), flick up = downswing. Flick speed (measured over the forward stroke only) sets how much of the cap you get: full at ≥ 1.15% of pad radius per ms (~1 px/ms on a 168 px pad); a very fast flick at full pull overswings up to +6% with extra scatter. Flick angle: ±26° = full hook/slice (up-left draws, up-right fades). Putts: pull = distance on the putt scale (`Golf.puttScale`, adapts to the putt length), flick only needs to be a flick.
+- **Aim**: drag left/right anywhere on the course (0.0026 rad/px, putts 0.0011). Club ▲▼, shot type NORMAL / PUNCH / FLOP (flop only with wedges). Putting shows distance, uphill/downhill in inches and which way it breaks, with slope flow dots on the green; READ adds the height-coloured grid and an overhead camera.
+- **Cameras**: flyover (Catmull-Rom over the route, skippable), aim (behind the golfer), chase (ball gets a soft glow + min 3.4 px size in flight), landing cut for shots over ~110 m (camera waits ahead of / beside the landing spot, chosen to avoid trees), short-game ride-along, putt cam, green read (READ), settle view behind the ball looking at the pin. Great shots (style ≥ 25, hole-outs, long putts) offer ▶ REPLAY: same flight from a tower cam down the line (putts: low cam behind the cup). Hit-stop 75 ms + camera kick + haptics on impact; slow motion near the cup.
+- **Auto quality**: real elapsed frame time averaged ~1.5 s; over 22 ms steps down: L1 DPR ≤1.5 + 512 shadow map, L2 DPR ≤1.25, 70% trees, no tufts, simple water, L3 DPR 1, no real-time shadows. `?q=N` forces a level, `?fps=1` shows fps. Frame-stepped captures never step down.
+- **Data swaps** (no code change): drop `art/tex/<name>.jpg|png|webp` with names `grass_fairway, grass_rough, grass_deep, green, sand, bark, leaves, water_normal, sky, cart_path` and rebuild. Tiles should be seamless; `sky` is equirectangular; `leaves` is used as colour over the drawn leaf alpha. `art/golfer.webp` + `art/golfer.json` (`{cols, rows, frames, height, anchorX, offsetX}`, frames = the swing from address to finish seen from behind) replaces the procedural golfer with a billboard sheet (untested with real art).
+- **URL flags**: `?seed=N` deterministic seeds (captures), `?nopractice`, `?fps=1`, `?q=N`.
+
+## 5. Decisions (date, decision, reason)
+
+- Dec 6 2026 — Original game "Lone Star Links" (not locked), course "Resaca Ranch". Reason: Golden Tee is someone else's trademark.
+- Dec 6 2026 — Three.js r170 vendored as the ES module build; game code is ES modules + two classic scripts (engine, net). Reason: no npm at build time, relative URLs for `/golf/`.
+- Dec 6 2026 — Stroke limit 2×par+1, gimmes off, OB = stroke and distance, water = drop on the pin–entry line behind the hazard. Reason: spec + real rules.
+- Dec 6 2026 — Club carries calibrated by bisection to a table (driver 252 yd carry at full power, LW 72). Reason: realistic distances, tested.
+- Dec 6 2026 — Flick speed measured over the forward stroke only, so pausing at the top does not cost power. Reason: touch feel.
+
+## 6. Change log
+
+- Dec 6 2026 — Build 1 (vertical slice): engine + tests, net seam, renderer, golfer rig, HUD/screens, practice tee, pass & play, scorecard drill-down, great-shot replay, captures.
+- Dec 6 2026 — Tuning from the captures: backspin sign fixed (it was adding roll), fairway/rough friction raised (drives roll ~10–45 yd, PW ~2 yd, SW checks), greens flattened to ~1–1.5% tilt, slow balls always drop, putt scale min 2.2 m so tap-ins are possible, tiny putt pulls allowed (2% of the pad), bunker-lip grace right after impact.
+
+## 7. Open items / known issues
+
+1. Online mode: pick the transport (Supabase Realtime likely), lobby UI, host-authoritative resting spot.
+2. Painted textures: none had landed in `art/tex/` at the end of Build 1; procedural textures are in use.
+3. Golfer is a procedural low-poly rig (no face detail); a painted sprite sheet or a rigged model would raise realism.
+4. Real-device FPS not measured yet (captures run on a software GPU). Aim view is ~290k triangles / ~60 draw calls.
+5. Name not locked; check trademarks/App Store before locking.
