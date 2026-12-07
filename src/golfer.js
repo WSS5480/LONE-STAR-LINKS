@@ -41,7 +41,7 @@ const V = (x, y, z) => new THREE.Vector3(x, y, z);
 // ------------------------------------------------------------------ geometry builders (bone-local: +Y along the bone, +Z = front)
 const COL = { skin: [0.73, 0.5, 0.36], shirt: [1, 1, 1], trim: [0.12, 0.15, 0.2], pants: [0.72, 0.65, 0.5], crease: [0.6, 0.54, 0.41], belt: [0.18, 0.12, 0.08], buckle: [0.75, 0.72, 0.6], shoe: [0.95, 0.94, 0.91], sole: [0.25, 0.22, 0.2], hair: [0.2, 0.13, 0.08], cap: [0.12, 0.15, 0.2], eye: [0.06, 0.05, 0.05], glove: [0.97, 0.97, 0.95], lace: [0.7, 0.7, 0.68], white: [0.98, 0.98, 0.98] };
 class Builder {
-  constructor() { this.pos = []; this.col = []; this.uv = []; this.bone = []; this.idx = []; this.tags = {}; }
+  constructor() { this.pos = []; this.col = []; this.uv = []; this.bone = []; this.idx = []; this.tags = {}; this.wov = []; this.curW = null; }
   // rings: [y, rx, rz, cx, cz]; capped both ends unless open; color(y, angle, ring) -> key or [r,g,b]
   loft(bone, rings, seg, color, tag, opt) {
     opt = opt || {};
@@ -51,28 +51,31 @@ class Builder {
       rings = pre.concat(rings, post); }
     const base = this.pos.length / 3, n = rings.length;
     const P = (x, y, z) => opt.swapYZ ? [x, z, y] : [x, y, z];
-    for (let i = 0; i < n; i++) { const [y, rx, rz, cx = 0, cz = 0] = rings[i]; for (let j = 0; j <= seg; j++) { const a = j / seg * Math.PI * 2; this.push(bone, P(cx + Math.sin(a) * rx, y, cz + Math.cos(a) * rz), color(y, a, i), [j / seg, i / (n - 1)]); } }
+    for (let i = 0; i < n; i++) { const [y, rx, rz, cx = 0, cz = 0] = rings[i]; this.curW = opt.w ? opt.w(y) : null; for (let j = 0; j <= seg; j++) { const a = j / seg * Math.PI * 2 + Math.PI; /* seam at the back */ this.push(bone, P(cx + Math.sin(a) * rx, y, cz + Math.cos(a) * rz), color(y, a, i), [j / seg, i / (n - 1)]); } }
     for (let i = 0; i < n - 1; i++) for (let j = 0; j < seg; j++) { const a = base + i * (seg + 1) + j, b = a + seg + 1; if (opt.swapYZ) this.idx.push(a, a + 1, b, a + 1, b + 1, b); else this.idx.push(a, b, a + 1, a + 1, b, b + 1); }
     if (!opt.open) { const c0 = this.pos.length / 3, r0 = rings[0], r1 = rings[n - 1];
       this.push(bone, P(r0[3] || 0, r0[0], r0[4] || 0), color(r0[0], 0, 0), [0.5, 0]); this.push(bone, P(r1[3] || 0, r1[0], r1[4] || 0), color(r1[0], 0, n - 1), [0.5, 1]);
       for (let j = 0; j < seg; j++) { const a = base + j, b = base + (n - 1) * (seg + 1) + j; if (opt.swapYZ) { this.idx.push(c0, a + 1, a, c0 + 1, b, b + 1); } else { this.idx.push(c0, a, a + 1, c0 + 1, b + 1, b); } } }
-    if (tag) (this.tags[tag] = this.tags[tag] || []).push([base, this.pos.length / 3]);
+    this.curW = null; if (tag) (this.tags[tag] = this.tags[tag] || []).push([base, this.pos.length / 3]);
   }
   ell(bone, c, r, color, tag) { const rings = [], seg = 8; for (let i = 0; i <= seg; i++) { const a = i / seg * Math.PI; rings.push([c[1] - Math.cos(a) * r[1], Math.sin(a) * r[0] + 1e-4, Math.sin(a) * r[2] + 1e-4, c[0], c[2]]); } this.loft(bone, rings, 12, () => color, tag, { open: true }); }
-  push(bone, p, c, uv) { this.pos.push(p[0], p[1], p[2]); const k = typeof c === 'string' ? COL[c] : c; this.col.push(Math.pow(k[0], 2.2), Math.pow(k[1], 2.2), Math.pow(k[2], 2.2)); this.uv.push(uv[0], uv[1]); this.bone.push(bone); }
+  push(bone, p, c, uv) { this.pos.push(p[0], p[1], p[2]); let k = typeof c === 'string' ? COL[c] : c;
+    if (c === 'skin') { const h = Math.sin(p[0] * 91 + p[1] * 57 + p[2] * 133) * 0.5 + 0.5, flush = bone === B.head ? Math.max(0, 1 - Math.hypot(Math.abs(p[0]) - 0.05, p[1] - 0.105, p[2] - 0.08) / 0.04) * 0.08 : 0; k = [k[0] * (0.95 + h * 0.07) + flush, k[1] * (0.95 + h * 0.06) - flush * 0.3, k[2] * (0.95 + h * 0.06) - flush * 0.3]; }
+    this.wov.push(this.curW); this.col.push(Math.pow(k[0], 2.2), Math.pow(k[1], 2.2), Math.pow(k[2], 2.2)); this.uv.push(uv[0], uv[1]); this.bone.push(bone); }
   geometry() {
     const n = this.bone.length, P = new Float32Array(n * 3), si = new Uint16Array(n * 4), sw = new Float32Array(n * 4), v = new THREE.Vector3();
     for (let i = 0; i < n; i++) {
       const b = this.bone[i], y = this.pos[i * 3 + 1];
       v.set(this.pos[i * 3], y, this.pos[i * 3 + 2]).applyMatrix4(BIND[b]); P[i * 3] = v.x; P[i * 3 + 1] = v.y; P[i * 3 + 2] = v.z;
       // smooth joints: near the end of a bone, share weight with the next bone; near its start, with the previous one
-      let o = 0, w = 0; const J = JOINT[b], Pr = PARENT[b];
+      let o = 0, w = 0; const J = JOINT[b], Pr = PARENT[b], ov = this.wov[i];
+      if (ov) { si[i * 4] = ov[0]; sw[i * 4] = 1 - ov[2]; si[i * 4 + 1] = ov[1]; sw[i * 4 + 1] = ov[2]; continue; }
       if (J && y > J[1] - 0.08) { o = J[0]; w = 0.5 * sstep(J[1] - 0.08, J[1] + 0.04, y); }
       else if (Pr && y < 0.08) { o = Pr[0]; w = 0.5 * (1 - sstep(Pr[1], 0.08, y)); }
       si[i * 4] = b; sw[i * 4] = 1 - w; si[i * 4 + 1] = o; sw[i * 4 + 1] = w;
     }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));
-    g.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4)); g.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4)); g.setIndex(this.idx); g.computeVertexNormals();
+    g.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4)); g.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4)); const ix = this.idx.slice(); for (let t = 0; t < ix.length; t += 3) { const q = ix[t + 1]; ix[t + 1] = ix[t + 2]; ix[t + 2] = q; } g.setIndex(ix); g.computeVertexNormals(); // lofts are wound clockwise: flip to face outward
     g.userData.local = this.pos; return g;
   }
 }
@@ -85,37 +88,40 @@ BIND[B.pelvis] = bm(up, 0, 0.93, 0); BIND[B.torso] = bm(up, 0, 1.03, 0); BIND[B.
 [[B.uArmL, B.fArmL, B.handL, 0.19], [B.uArmR, B.fArmR, B.handR, -0.19]].forEach(([u, f, h, x]) => { BIND[u] = bm(down, x, 1.4, 0); BIND[f] = bm(down, x, 1.11, 0); BIND[h] = bm(down, x, 0.86, 0); });
 [[B.thighL, B.shinL, B.footL, 0.1], [B.thighR, B.shinR, B.footR, -0.1]].forEach(([t, sh, f, x]) => { BIND[t] = bm(down, x, 0.87, 0); BIND[sh] = bm(down, x, 0.42, 0); BIND[f] = bm(fwd, x, 0.02, 0); });
 // joint blending: bone -> [next bone, its length]; bone -> [previous bone, start of the blend]
-const JOINT = { [B.thighL]: [B.shinL, 0.45], [B.thighR]: [B.shinR, 0.45], [B.uArmL]: [B.fArmL, 0.29], [B.uArmR]: [B.fArmR, 0.29], [B.fArmL]: [B.handL, 0.25], [B.fArmR]: [B.handR, 0.25], [B.pelvis]: [B.torso, 0.1] };
+const JOINT = { [B.thighL]: [B.shinL, 0.45], [B.thighR]: [B.shinR, 0.45], [B.uArmL]: [B.fArmL, 0.29], [B.uArmR]: [B.fArmR, 0.29], [B.fArmL]: [B.handL, 0.25], [B.fArmR]: [B.handR, 0.25], [B.pelvis]: [B.torso, 0.1], [B.neck]: [B.head, 0.07] };
 const PARENT = { [B.shinL]: [B.thighL, -0.04], [B.shinR]: [B.thighR, -0.04], [B.fArmL]: [B.uArmL, -0.03], [B.fArmR]: [B.uArmR, -0.03], [B.handL]: [B.fArmL, -0.02], [B.handR]: [B.fArmR, -0.02], [B.torso]: [B.pelvis, -0.08] };
 function buildBody() {
   const b = new Builder(), C = k => () => k, crease = (y, a) => (Math.abs(Math.sin(a)) < 0.08 && Math.cos(a) > 0 ? 'crease' : 'pants');
   // pelvis: hips + glutes (origin at the pelvis centre, +Y up the spine), belt with buckle
-  b.loft(B.pelvis, [[-0.14, 0.12, 0.085, 0, -0.008], [-0.11, 0.152, 0.102, 0, -0.01], [-0.05, 0.16, 0.1, 0, -0.004], [0.03, 0.155, 0.1, 0, -0.002], [0.095, 0.149, 0.102]], 20, C('pants'), null, { domes: 'start', open: true });
-  b.loft(B.pelvis, [[0.045, 0.153, 0.105], [0.05, 0.155, 0.107], [0.085, 0.152, 0.105], [0.09, 0.15, 0.103]], 20, C('belt'), null, { open: true });
-  b.ell(B.pelvis, [0, 0.067, 0.106], [0.026, 0.02, 0.008], COL.buckle);
-  // torso: waist -> chest -> shoulders (origin at the waist), placket + buttons, collar
-  b.loft(B.torso, [[-0.08, 0.094, 0.092], [-0.03, 0.12, 0.096], [-0.005, 0.128, 0.1], [0.06, 0.143, 0.104], [0.09, 0.147, 0.105, 0, 0.003], [0.18, 0.163, 0.115, 0, 0.012], [0.28, 0.175, 0.12, 0, 0.014], [0.34, 0.178, 0.112, 0, 0.006], [0.39, 0.168, 0.098, 0, -0.004], [0.43, 0.135, 0.082, 0, -0.01], [0.47, 0.07, 0.06, 0, -0.01], [0.48, 0.02, 0.02, 0, -0.01]], 22, C('shirt'), 'shirt');
-  b.loft(B.torso, [[0.3, 0.017, 0.006, 0, 0.122], [0.34, 0.017, 0.006, 0, 0.116], [0.43, 0.017, 0.006, 0, 0.085]], 6, C('shirt'), 'shirt');
-  [0.32, 0.37, 0.415].forEach(y => b.ell(B.torso, [0, y, 0.124 - (y - 0.3) * 0.33], [0.007, 0.007, 0.004], COL.white));
-  b.loft(B.torso, [[0.44, 0.074, 0.064, 0, -0.008], [0.47, 0.07, 0.06, 0, -0.012], [0.495, 0.062, 0.054, 0, -0.016], [0.5, 0.06, 0.052, 0, -0.016]], 18, C('shirt'), 'shirt', { open: true });
+  const trunkCol = y => (y < 0.044 ? 'pants' : y < 0.088 ? 'belt' : 'shirt');
+  b.loft(B.pelvis, [[-0.13, 0.115, 0.082, 0, -0.004], [-0.1, 0.146, 0.097, 0, -0.008], [-0.05, 0.157, 0.103, 0, -0.01], [0.0, 0.153, 0.1, 0, -0.006], [0.04, 0.149, 0.099], [0.044, 0.15, 0.1], [0.046, 0.151, 0.101], [0.086, 0.15, 0.1], [0.088, 0.149, 0.1], [0.095, 0.149, 0.101],
+    [0.14, 0.152, 0.104, 0, 0.002], [0.19, 0.149, 0.106, 0, 0.004], [0.28, 0.163, 0.115, 0, 0.012], [0.37, 0.176, 0.12, 0, 0.014], [0.44, 0.186, 0.114, 0, 0.006], [0.49, 0.178, 0.1, 0, -0.004], [0.53, 0.145, 0.085, 0, -0.01], [0.56, 0.085, 0.066, 0, -0.012], [0.575, 0.03, 0.03, 0, -0.012]],
+    30, trunkCol, 'trunk', { domes: 'start', w: y => [B.pelvis, B.torso, sstep(0.03, 0.26, y)] });
+  b.ell(B.pelvis, [0, 0.066, 0.1], [0.026, 0.02, 0.009], COL.buckle);
+  b.loft(B.torso, [[0.3, 0.018, 0.006, 0, 0.134], [0.36, 0.018, 0.006, 0, 0.123], [0.42, 0.018, 0.006, 0, 0.098]], 6, C('shirt'), 'shirt');
+  [0.32, 0.37, 0.41].forEach(y => b.ell(B.torso, [0, y, 0.138 - (y - 0.3) * 0.33 - (y > 0.36 ? (y - 0.36) * 0.4 : 0)], [0.006, 0.006, 0.004], COL.white));
+  b.loft(B.torso, [[0.43, 0.088, 0.074, 0, -0.006], [0.46, 0.08, 0.068, 0, -0.01], [0.49, 0.068, 0.06, 0, -0.014], [0.505, 0.066, 0.058, 0, -0.016], [0.51, 0.064, 0.056, 0, -0.016]], 22, C('shirt'), 'shirt', { open: true });
   // neck
-  b.loft(B.neck, [[0.0, 0.05, 0.052], [0.04, 0.045, 0.047], [0.08, 0.047, 0.05]], 14, C('skin'), null, { domes: true });
+  b.loft(B.neck, [[-0.03, 0.066, 0.06, 0, -0.008], [0.0, 0.056, 0.056, 0, -0.004], [0.04, 0.05, 0.052], [0.08, 0.05, 0.054, 0, 0.004], [0.1, 0.05, 0.056, 0, 0.008]], 16, C('skin'), null, { domes: true });
   // head: oval with jaw, cheeks, crown; nose, ears, eyes, brows, hair; cap with crown + curved brim
   b.loft(B.head, [[0.0, 0.022, 0.025, 0, 0.035], [0.012, 0.04, 0.05, 0, 0.03], [0.035, 0.06, 0.075, 0, 0.018], [0.065, 0.075, 0.09, 0, 0.011], [0.09, 0.083, 0.099, 0, 0.006], [0.12, 0.087, 0.104], [0.16, 0.088, 0.104, 0, -0.004], [0.2, 0.078, 0.094, 0, -0.008], [0.23, 0.05, 0.065, 0, -0.01], [0.245, 0.01, 0.01]], 20, C('skin'));
-  b.ell(B.head, [0, 0.11, 0.1], [0.011, 0.022, 0.016], COL.skin);
-  b.ell(B.head, [0, 0.072, 0.096], [0.022, 0.0035, 0.006], [0.55, 0.3, 0.25]);
-  [-1, 1].forEach(s => { b.ell(B.head, [s * 0.086, 0.115, -0.005], [0.012, 0.026, 0.018], COL.skin); b.ell(B.head, [s * 0.033, 0.137, 0.094], [0.009, 0.006, 0.005], COL.eye); b.ell(B.head, [s * 0.034, 0.153, 0.097], [0.019, 0.004, 0.006], COL.hair); });
+  b.ell(B.head, [0, 0.151, 0.086], [0.072, 0.014, 0.022], COL.skin);
+  b.ell(B.head, [0, 0.12, 0.097], [0.0085, 0.027, 0.013], COL.skin);
+  b.ell(B.head, [0, 0.1, 0.104], [0.011, 0.0095, 0.01], COL.skin);
+  [-1, 1].forEach(s => { b.ell(B.head, [s * 0.009, 0.097, 0.1], [0.007, 0.005, 0.006], COL.skin); });
+  b.ell(B.head, [0, 0.073, 0.099], [0.021, 0.004, 0.006], [0.5, 0.26, 0.22]); b.ell(B.head, [0, 0.066, 0.096], [0.016, 0.004, 0.006], [0.62, 0.36, 0.3]);
+  [-1, 1].forEach(s => { b.ell(B.head, [s * 0.086, 0.115, -0.005], [0.012, 0.026, 0.018], COL.skin); b.ell(B.head, [s * 0.034, 0.135, 0.09], [0.0145, 0.0082, 0.006], [0.92, 0.9, 0.86]); b.ell(B.head, [s * 0.034, 0.135, 0.0945], [0.0068, 0.0068, 0.004], [0.22, 0.13, 0.07]); b.ell(B.head, [s * 0.034, 0.135, 0.0975], [0.003, 0.003, 0.002], COL.eye); b.ell(B.head, [s * 0.034, 0.143, 0.093], [0.0145, 0.0028, 0.006], [0.5, 0.3, 0.22]); b.ell(B.head, [s * 0.035, 0.158, 0.1], [0.021, 0.0045, 0.007], COL.hair); });
   b.loft(B.head, [[0.085, 0.082, 0.096, 0, -0.014], [0.12, 0.091, 0.106, 0, -0.012], [0.16, 0.093, 0.108, 0, -0.01], [0.19, 0.088, 0.1, 0, -0.01]], 20, (y, a) => (Math.cos(a) > -0.15 ? 'skin' : 'hair'), null, { open: true });
-  b.loft(B.head, [[0.15, 0.092, 0.107, 0, -0.004], [0.16, 0.097, 0.112, 0, -0.002], [0.205, 0.098, 0.113, 0, 0.0], [0.245, 0.087, 0.1, 0, -0.004], [0.27, 0.06, 0.07, 0, -0.008], [0.282, 0.012, 0.012, 0, -0.01]], 22, C('cap'), 'cap');
-  b.ell(B.head, [0, 0.283, -0.01], [0.012, 0.006, 0.012], COL.cap, 'cap');
-  { const s0 = b.pos.length / 3, nx = 9, nz = 5; for (let k = 0; k <= nz; k++) for (let i = 0; i <= nx; i++) { const u = i / nx * 2 - 1, v = k / nz, w = 0.09 * Math.sqrt(1 - 0.35 * v * v); b.push(B.head, [u * w, 0.165 - u * u * 0.016 - v * 0.018, 0.1 + v * 0.1 * (1 - u * u * 0.3)], 'cap', [i / nx, v]); }
+  b.loft(B.head, [[0.15, 0.09, 0.105, 0, -0.004], [0.16, 0.094, 0.109, 0, -0.002], [0.2, 0.094, 0.108, 0, 0.0], [0.238, 0.083, 0.096, 0, -0.004], [0.262, 0.056, 0.066, 0, -0.008], [0.272, 0.012, 0.012, 0, -0.01]], 22, C('cap'), 'cap');
+  b.ell(B.head, [0, 0.273, -0.01], [0.012, 0.006, 0.012], COL.cap, 'cap');
+  { const s0 = b.pos.length / 3, nx = 9, nz = 5; for (let k = 0; k <= nz; k++) for (let i = 0; i <= nx; i++) { const u = i / nx * 2 - 1, v = k / nz, w = 0.088 * Math.sqrt(1 - 0.4 * v * v); b.push(B.head, [u * w, 0.163 - u * u * 0.018 - v * 0.016, 0.098 + v * 0.105 * (1 - u * u * 0.35)], 'cap', [i / nx, v]); }
     for (let k = 0; k < nz; k++) for (let i = 0; i < nx; i++) { const a = s0 + k * (nx + 1) + i, c = a + nx + 1; b.idx.push(a, c, a + 1, a + 1, c, c + 1, a, a + 1, c, a + 1, c + 1, c); } b.tags.cap.push([s0, b.pos.length / 3]); }
   // arms: upper arm (deltoid -> elbow), sleeve flaring with a trim band, forearm tapering to the wrist, mitten hands
   [['uArmL', 'fArmL', 'handL', 'glove'], ['uArmR', 'fArmR', 'handR', 'skin']].forEach(([u, f, h, hc]) => {
     b.loft(B[u], [[0.0, 0.054, 0.054], [0.06, 0.054, 0.052], [0.16, 0.047, 0.045], [0.26, 0.041, 0.039], [0.29, 0.04, 0.038]], 14, C('skin'), null, { domes: 'start', open: true });
-    b.loft(B[u], [[0.0, 0.066, 0.064], [0.05, 0.066, 0.064], [0.115, 0.068, 0.065], [0.118, 0.068, 0.065], [0.135, 0.068, 0.065]], 16, (y) => (y > 0.116 ? 'trim' : 'shirt'), 'sleeve', { domes: 'start', open: true });
+    b.loft(B[u], [[-0.03, 0.066, 0.064], [0.02, 0.065, 0.062], [0.08, 0.061, 0.058], [0.13, 0.06, 0.057], [0.133, 0.06, 0.057], [0.15, 0.06, 0.057]], 18, (y) => (y > 0.131 ? 'trim' : 'shirt'), 'sleeve', { domes: 'start', open: true });
     b.loft(B[f], [[0.0, 0.04, 0.038], [0.09, 0.041, 0.037, 0, 0.003], [0.2, 0.033, 0.028], [0.25, 0.028, 0.023]], 14, C('skin'), null, { open: true });
-    b.loft(B[h], [[0.0, 0.028, 0.023], [0.02, 0.038, 0.026], [0.06, 0.04, 0.031, 0, 0.004], [0.095, 0.034, 0.03, 0, 0.006], [0.115, 0.012, 0.012, 0, 0.004]], 12, C(hc));
+    b.loft(B[h], [[0.0, 0.028, 0.023], [0.025, 0.04, 0.027], [0.07, 0.043, 0.032, 0, 0.005], [0.11, 0.038, 0.03, 0, 0.008], [0.135, 0.026, 0.022, 0, 0.006], [0.145, 0.01, 0.01, 0, 0.004]], 12, C(hc));
     b.ell(B[h], [0.028, 0.045, 0.02], [0.012, 0.025, 0.012], COL[hc]);
   });
   // legs: tapered trousers with a front crease and a cuff break; shoes with heel, toe, sole and laces
@@ -160,7 +166,7 @@ export class Golfer {
   setColor(c) { // polo in the player's ball colour; cap and trims in a contrasting colour
     const k = new THREE.Color(c), lum = k.r * 0.3 + k.g * 0.59 + k.b * 0.11, acc = new THREE.Color(lum > 0.75 ? 0x1d2733 : 0xf4f2ec), col = this.geo.attributes.color, loc = this.geo.userData.local;
     const paint = (tag, fn) => (this.tags[tag] || []).forEach(([a, b]) => { for (let i = a; i < b; i++) { const cc = fn(i); col.setXYZ(i, cc.r, cc.g, cc.b); } });
-    paint('shirt', () => k); paint('cap', () => (lum > 0.75 ? new THREE.Color(0x1d2733).lerp(k, 0.0) : k.clone().multiplyScalar(0.85))); paint('sleeve', i => (loc[i * 3 + 1] > 0.116 ? acc : k));
+    paint('shirt', () => k); paint('cap', () => (lum > 0.75 ? new THREE.Color(0x1d2733).lerp(k, 0.0) : k.clone().multiplyScalar(0.85))); paint('sleeve', i => (loc[i * 3 + 1] > 0.131 ? acc : k)); paint('trunk', i => (loc[i * 3 + 1] >= 0.088 ? k : new THREE.Color().setRGB(...col.array.slice(i * 3, i * 3 + 3))));
     col.needsUpdate = true;
   }
   setClub(id) { this.club = id; const C = window.Golf.CLUB[id]; this.len = C ? C.len : 0.95; this.putt = id === 'PT'; this.heads.wood.visible = /DR|3W|5W/.test(id); this.heads.iron.visible = !this.heads.wood.visible && !this.putt; this.heads.putter.visible = this.putt; }
@@ -193,7 +199,7 @@ export class Golfer {
     const tilt = (p ? 0.7 : 0.6) * (1 - rise * 0.62) + slump * 0.35, spineDir = V(-Math.sin(tilt), Math.cos(tilt), 0).applyAxisAngle(V(0, 1, 0), hp * 0.3).normalize();
     const waist = pel.clone().addScaledVector(spineDir, 0.1), chest = pel.clone().addScaledVector(spineDir, 0.5 + breath);
     const shF = F.clone().applyAxisAngle(spineDir, sh), shSide = V(0, 0, 1).applyAxisAngle(spineDir, sh);
-    const shL = chest.clone().addScaledVector(shSide, 0.19).addScaledVector(spineDir, -0.03 - slump * 0.03), shR = chest.clone().addScaledVector(shSide, -0.19).addScaledVector(spineDir, -0.03 - slump * 0.03);
+    const shL = chest.clone().addScaledVector(shSide, 0.178).addScaledVector(spineDir, -0.03 - slump * 0.03), shR = chest.clone().addScaledVector(shSide, -0.178).addScaledVector(spineDir, -0.03 - slump * 0.03);
     // swing plane: arms + club rotate about n through the shoulder centre
     const Cc = V(0.6 + reach, 1.38, 0), ball = V(0, 0, 0), n = ball.clone().sub(Cc).cross(V(0, 0, 1)).normalize();
     const hands0 = p ? V(0.4, 0.74, 0.02) : V(0.42 + reach * 0.6, 0.77, 0.05);
@@ -216,7 +222,7 @@ export class Golfer {
     const knL = ik(hipL, footL, 0.45, 0.4, hipL.clone().addScaledVector(kneeF, 1).add(V(0, 0, 0.12))), knR = ik(hipR, fR, 0.45, 0.4, hipR.clone().addScaledVector(kneeF, 1).add(V(0, 0, -0.12)));
     const neckBase = chest.clone().addScaledVector(spineDir, -0.01), neckTop = neckBase.clone().add(spineDir.clone().multiplyScalar(0.07)).add(V(-0.02 - slump * 0.03, 0.015, 0));
     // bones
-    this.bone(B.pelvis, pel, spineDir, hipF);
+    this.bone(B.pelvis, pel, spineDir.clone().lerp(V(0, 1, 0), 0.4).normalize(), hipF);
     this.bone(B.torso, waist, chest.clone().sub(waist), shF);
     this.bone(B.neck, neckBase, neckTop.clone().sub(neckBase), shF);
     // head: eyes on the ball until after impact, then following it down the line

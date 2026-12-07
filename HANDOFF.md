@@ -67,3 +67,10 @@ Three original holes at "Resaca Ranch" (Rio Grande Valley, Texas), fully playabl
 3. Golfer is stylised procedural geometry (simple face); a sculpted rigged model would raise realism further.
 4. Real-device FPS not measured yet (captures run on a software GPU). Aim view (round 2) is ~137k triangles / ~132 draw calls including the shadow pass (round 3: the golfer is now 5 draw calls).
 5. Name not locked; check trademarks/App Store before locking.
+
+## 2026-12-06 — Round 4 (golfer only)
+- Root cause of the mannequin look: every lofted body part was wound inside-out (inner walls showing, sleeves hidden). Winding flipped in `src/golfer.js`.
+- Pelvis/belt/shirt are one surface; short-sleeve polo with collar and band; face has nose, brows, eyes, lips; thicker neck; longer hands.
+- Round 3 (84a03b1) is live at https://rio-showdown.onrender.com/golf/ ; round 4 is NOT live until Steve says "Ship it" (copy `dist/` to `golf_site/` in RIO-SHOWDOWN `main`, `git add -f`).
+- Still off: putting stance too crouched, face cartoon-simple up close, mitten hands, thin cap brim.
+- Online multiplayer: Steve chose Render (not Supabase), one shared server + Postgres for all three games; blocked on the 25-service limit until he picks Retire / Upgrade / Share.
