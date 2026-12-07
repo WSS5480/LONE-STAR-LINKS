@@ -21,20 +21,21 @@ export function createAuto(ctx) {
     const tgt = o.target || { x: h.pin.x, y: h.pin.y }, want = o.want || null, base = Math.atan2(tgt.x - b.x, tgt.y - b.y);
     const d = Math.hypot(tgt.x - b.x, tgt.y - b.y);
     let best = null;
-    const tryOne = (club, aim, power, path, type) => { power = +power.toFixed(4); path = +path.toFixed(4); const r = G.applyShot(s, { p, club, aim, power, path, type, seed }).result; const sc = score(r, want, tgt, s); if (!best || sc < best.sc) best = { sc, club, aim, power, path, type, out: r.out, lie: r.lie, holed: r.holed, endD: r.endD }; };
+    // paths are trackball zone pairs [b, f]; the shot aim = base aim + the zone's start-line offset (exactly what the pad sends)
+    const tryOne = (club, aim, power, zp, type) => { power = +power.toFixed(4); const z = G.zoneShot(zp[0], zp[1], club === 'PT'), shotAim = +(aim + z.aimOff).toFixed(6), path = +z.path.toFixed(4); const r = G.applyShot(s, { p, club, aim: shotAim, power, path, type, spin: 'none', seed }).result; const sc = score(r, want, tgt, s); if (!best || sc < best.sc) best = { sc, club, aim, shotAim, power, path, b: zp[0], f: zp[1], name: z.name, type, out: r.out, lie: r.lie, holed: r.holed, endD: r.endD }; };
     const putt = o.club === 'PT' || (!o.club && G.suggestClub(s) === 'PT');
     if (putt) {
-      for (let da = -0.16; da <= 0.16; da += 0.008) for (let pw = 0.05; pw <= 1.0; pw += 0.02) tryOne('PT', base + da, pw, 0, 'normal');
-      const c = best; for (let da = -0.008; da <= 0.008; da += 0.001) for (let pw = -0.025; pw <= 0.025; pw += 0.0025) tryOne('PT', c.aim + da, Math.max(0.035, c.power + pw), 0, 'normal');
-      if (o.miss && best.holed) { const c2 = best; best = null; tryOne('PT', c2.aim + 0.05, c2.power * 0.9, 0, 'normal'); }
+      for (let da = -0.16; da <= 0.16; da += 0.008) for (let pw = 0.05; pw <= 1.0; pw += 0.02) tryOne('PT', base + da, pw, [0, 0], 'normal');
+      const c = best; for (let da = -0.008; da <= 0.008; da += 0.001) for (let pw = -0.025; pw <= 0.025; pw += 0.0025) tryOne('PT', c.aim + da, Math.max(0.035, c.power + pw), [0, 0], 'normal');
+      if (o.miss && best.holed) { const c2 = best; best = null; tryOne('PT', c2.aim + 0.05, c2.power * 0.9, [0, 0], 'normal'); }
       return best;
     }
     const clubs = o.club ? [o.club] : G.CLUBS.filter(c => !c.putter && (c.id !== 'DR' || b.lie === 'tee')).map(c => c.id);
     const types = o.type ? [o.type] : ['normal'];
-    const paths = o.path != null ? [o.path] : [0, -0.3, 0.3];
+    const paths = o.zones || [[0, 0], [0, -1], [0, 1], [-1, 0], [1, 0]];
     const spread = o.spread || 0.1;
     clubs.forEach(club => { const C = G.CLUB[club]; if (C.carry / G.YD < d * 0.45 && !want) return; types.forEach(type => { for (let pw = 0.5; pw <= 1.0001; pw += 0.05) for (let da = -spread; da <= spread; da += 0.02) paths.forEach(pa => tryOne(club, base + da, pw, pa, type)); }); });
-    if (best) { const c = best; for (let da = -0.02; da <= 0.02; da += 0.005) for (let pw = -0.05; pw <= 0.05; pw += 0.01) if (c.power + pw <= 1) tryOne(c.club, c.aim + da, c.power + pw, c.path, c.type); }
+    if (best) { const c = best; for (let da = -0.02; da <= 0.02; da += 0.005) for (let pw = -0.05; pw <= 0.05; pw += 0.01) if (c.power + pw <= 1) tryOne(c.club, c.aim + da, c.power + pw, [c.b, c.f], c.type); }
     return best;
   }
   return { plan };

@@ -132,7 +132,7 @@ function aimStart() {
   refreshAim(true); setAimCam(true);
   const putt = A.club === 'PT', first = A.s.shotNo === 0 || A.practice;
   U.tip(A.practice ? null : putt ? '◀ ▶ aim · roll back for pace, then forward' : first ? '◀ ▶ aim · roll back, then forward to swing' : null);
-  let seenWheel = false; try { seenWheel = localStorage.getItem('lsl-wheel') === '1'; } catch (er) {} wheelHint(!putt && !A.practice && !seenWheel);
+  let seenWheel = false; try { seenWheel = localStorage.getItem('lsl-wheel') === '1'; } catch (er) {} if (!seenWheel && !A.practice) U.tip('Roll back to set your backswing');
   if (!putt && !first && !A.practice) U.shotInfo(`<b>${G.LIES[A.s.balls[A.s.turn].lie] ? G.LIES[A.s.balls[A.s.turn].lie].name : ''}</b> · ◀ ▶ to turn`);
   SFX.wind(G.windFor(A.s, A.s.shotNo).mph);
 }
@@ -187,14 +187,22 @@ const R = () => padR;
 const TB = { ux: 0, uy: 0, vx: 0, vy: 0, bx: 0, by: 0 }; // ball-surface roll (px) with momentum after release
 pad.style.touchAction = 'none';
 function evTime(c) { return A.manual ? nowMs() : (c.timeStamp || performance.now()); }
+// Two steps, like an arcade trackball: (1) roll BACK in one of three zones (back-left / straight / back-right); lifting the
+// thumb LOCKS that backswing (zone + how far back) with the golfer holding at the top; (2) roll FORWARD in one of three zones;
+// forward speed = power. Back zone x forward zone = nine shapes (Golf.zoneShot). One continuous back-then-forward drag works too.
+// RESET (shown only while a backswing is locked) cancels it.
+const ZONE_DEG = 22 * Math.PI / 180;
+function zoneOf(dx, dy) { const a = Math.atan2(dx, Math.abs(dy) + 1e-6); return Math.hypot(dx, dy) < 10 ? 0 : a < -ZONE_DEG ? -1 : a > ZONE_DEG ? 1 : 0; }
 function padDown(e) {
   SFX.unlock();
-  if (A.mode !== 'aim') return; e.preventDefault();
+  const locked = A.lockBS && A.mode === 'swing' && !sw;
+  if (A.mode !== 'aim' && !locked) return; e.preventDefault();
   try { pad.setPointerCapture(e.pointerId); } catch (er) {}
   padR = pad.getBoundingClientRect().width / 2; // one layout read, on touch-down only
-  const t = evTime(e);
-  sw = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, pts: [{ x: e.clientX, y: e.clientY, t }], phase: 'back', maxBack: 0, back: 0, low: { x: e.clientX, y: e.clientY, t }, fwd: null, peak: 0 };
-  A.mode = 'swing'; U.tip(null); U.shotInfo(null); wheelHint(false); SFX.swingBack();
+  const t = evTime(e), P0 = { x: e.clientX, y: e.clientY, t };
+  if (locked) { const L = A.lockBS; sw = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, pts: [P0], phase: 'fwd', locked: true, maxBack: L.maxBack, back: L.maxBack, bz: L.bz, low: P0, fwd: P0, peak: 0, moved: 0 }; U.tip(null); return; }
+  sw = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, pts: [P0], phase: 'back', maxBack: 0, back: 0, bz: 0, low: P0, fwd: null, peak: 0, moved: 0 };
+  A.mode = 'swing'; U.tip(null); U.shotInfo(null); SFX.swingBack();
 }
 function winVel(t) { // px/ms over the last ~50 ms of samples (not just the last two)
   const P = sw.pts, cur = P[P.length - 1]; let j = P.length - 2; while (j > 0 && cur.t - P[j - 1].t <= 50) j--;
@@ -206,13 +214,15 @@ function padSample(x, y, t) {
   const r = R();
   if (sw.phase === 'back') {
     sw.back = clamp((y - sw.y0) / (r * 0.95), 0, 1); if (sw.back > sw.maxBack) sw.maxBack = sw.back;
-    if (y >= sw.low.y) sw.low = { x, y, t };
+    if (y >= sw.low.y) { sw.low = { x, y, t }; sw.bz = zoneOf(x - sw.x0, y - sw.y0); }
     if (sw.low.y - y > 8 && sw.maxBack > (A.club === 'PT' ? 0.02 : 0.05)) { sw.phase = 'fwd'; sw.fwd = sw.low; }
+    return;
   }
-  if (sw.phase === 'fwd') {
-    const w = winVel(t); if (w.v > sw.peak) sw.peak = w.v;
-    if (y <= sw.y0 - 4 || t - sw.fwd.t > 320) fire();
-  }
+  // forward: the start point follows the thumb down until it begins to roll up (a locked forward stroke may start anywhere)
+  if (sw.locked && sw.moved < 6) { if (y >= sw.fwd.y) { sw.fwd = { x, y, t }; } sw.moved = Math.max(0, sw.fwd.y - y); if (sw.moved < 6) return; }
+  const w = winVel(t); if (w.v > sw.peak) sw.peak = w.v;
+  const up = sw.fwd.y - y;
+  if ((sw.locked ? up >= r * 0.4 : y <= sw.y0 - 4) || t - sw.fwd.t > 320) fire();
 }
 function padMove(e) {
   if (!sw || e.pointerId !== sw.id) return;
@@ -221,28 +231,66 @@ function padMove(e) {
 }
 function padUp(e) {
   if (!sw || e.pointerId !== sw.id) return;
-  if (sw.phase === 'fwd') { fire(); return; }
-  sw = null; A.mode = 'aim'; A.gU = 0; golfer.set(0); U.power(0); world.showShape(null); U.tip('Roll the ball back, then forward to swing');
+  if (sw.phase === 'fwd' && (!sw.locked || sw.moved >= 6)) { fire(); return; }
+  if (sw.locked) { sw = null; return; } // touched without rolling forward: the backswing stays set
+  if (sw.maxBack > (A.club === 'PT' ? 0.02 : 0.05)) { lockBackswing(sw.maxBack, sw.bz); sw = null; return; }
+  sw = null; resetSwing(); U.tip('Roll back to set your backswing');
 }
-// stroke maths (pure; the scripted player and tests can call it): back/forward vectors in px, peak forward speed px/ms
-function strokeFrom(maxBack, back, fwd, peak, putt, r) {
-  const ref = r * 0.0115, revBack = Math.hypot(back.x, back.y) > 10 ? Math.atan2(-back.x, back.y) : 0, fwdAng = Math.atan2(fwd.x, -fwd.y);
-  let diff = fwdAng - revBack; if (diff > Math.PI) diff -= 2 * Math.PI; if (diff < -Math.PI) diff += 2 * Math.PI;
-  let power, path;
-  if (putt) { power = maxBack * clamp(peak / (ref * 0.45), 0.35, 1); path = clamp(diff / 0.9, -1, 1) * 0.6; } // putts: same roll back then forward; a soft forward roll gives a softer putt
-  else { const g = clamp(peak / ref, 0.25, 1), over = peak > ref * 2.3 && maxBack > 0.97 ? Math.min(0.06, (peak / ref - 2.3) * 0.04) : 0; power = maxBack * g + over; path = clamp(diff / 0.45, -1, 1); }
-  return { power, path, speed: peak / ref };
+function lockBackswing(maxBack, bz) {
+  A.lockBS = { maxBack, bz }; prevKey = ''; showLock(true); SFX.click();
+  let seen = false; try { seen = localStorage.getItem('lsl-wheel') === '1'; } catch (er) {}
+  if (!seen || A.practice) U.tip('Now roll forward to hit');
+  previewLocked();
 }
-function swingFrom(maxBack, dx, dy, ms, putt, r) { return strokeFrom(maxBack, { x: 0, y: 1 }, { x: dx, y: dy }, Math.hypot(dx, dy) / Math.max(16, ms), putt, r); }
+function resetSwing() { A.lockBS = null; sw = null; A.mode = 'aim'; A.gU = 0; golfer.set(0); U.power(0); world.showShape(null); showLock(false); wheelZones(null, null); U.shotInfo(null); refreshAim(); }
+// stroke maths (pure; the scripted player and tests can call it)
+function strokeFrom(maxBack, bz, fz, peak, putt, r) {
+  const ref = r * 0.0115, z = G.zoneShot(bz, fz, putt);
+  let power;
+  if (putt) power = maxBack * clamp(peak / (ref * 0.45), 0.35, 1); // a soft forward roll gives a softer putt
+  else { const g = clamp(peak / ref, 0.25, 1), over = peak > ref * 2.3 && maxBack > 0.97 ? Math.min(0.06, (peak / ref - 2.3) * 0.04) : 0; power = maxBack * g + over; }
+  return { power, path: z.path, aimOff: z.aimOff, name: z.name, speed: peak / ref };
+}
+function swingFrom(maxBack, dx, dy, ms, putt, r) { return strokeFrom(maxBack, 0, zoneOf(dx, dy), Math.hypot(dx, dy) / Math.max(16, ms), putt, r); }
 function fire() {
   const s0 = sw; sw = null; if (!s0) return;
   const P = s0.pts, cur = P[P.length - 1], low = s0.fwd || s0.low;
   if (!s0.peak) { const o = P.length > 1 ? P[P.length - 2] : low; s0.peak = Math.hypot(cur.x - o.x, cur.y - o.y) / Math.max(16, cur.t - o.t); }
-  const sh = strokeFrom(s0.maxBack, { x: low.x - s0.x0, y: low.y - s0.y0 }, { x: cur.x - low.x, y: cur.y - low.y }, s0.peak, A.club === 'PT', R());
+  const fz = zoneOf(cur.x - low.x, low.y - cur.y), sh = strokeFrom(s0.maxBack, s0.bz, fz, s0.peak, A.club === 'PT', R());
+  wheelZones(s0.bz, fz);
   TB.vx = (cur.x - low.x) / Math.max(30, cur.t - low.t) * 1000; TB.vy = (cur.y - low.y) / Math.max(30, cur.t - low.t) * 1000; // the ball keeps spinning after the flick
-  U.power(0); world.showShape(null); A.shapeName = A.club === 'PT' ? 'Putt' : G.pathShape(sh.path);
+  U.power(0); world.showShape(null); A.shapeName = sh.name; A.lockBS = null; showLock(false);
   // the shot is simulated on the next frame, not inside the pointer handler, so the touch event returns at once
-  A.pending = [{ club: A.club, aim: A.aim, power: +sh.power.toFixed(4), path: +sh.path.toFixed(4), type: A.club === 'PT' ? 'normal' : A.type, spin: A.club === 'PT' ? 'none' : (A.spin || 'none') }, s0.maxBack]; if (!A.practice) { try { localStorage.setItem('lsl-wheel', '1'); } catch (er) {} } wheelHint(false);
+  A.pending = [{ club: A.club, aim: +(A.aim + sh.aimOff).toFixed(6), power: +sh.power.toFixed(4), path: +sh.path.toFixed(4), type: A.club === 'PT' ? 'normal' : A.type, spin: A.club === 'PT' ? 'none' : (A.spin || 'none') }, s0.maxBack];
+  if (!A.practice) { try { localStorage.setItem('lsl-wheel', '1'); } catch (er) {} }
+}
+// our wheel: three back zones under the ball, three forward zones above it, lit as they are chosen
+const WZ = (() => {
+  const svg = document.getElementById('padRing'), NS = 'http://www.w3.org/2000/svg', segs = {};
+  const arc = (a0, a1, r) => { const p = a => [84 + Math.sin(a) * r, 84 - Math.cos(a) * r], A0 = p(a0), A1 = p(a1); return 'M' + A0[0].toFixed(1) + ' ' + A0[1].toFixed(1) + ' A' + r + ' ' + r + ' 0 0 1 ' + A1[0].toFixed(1) + ' ' + A1[1].toFixed(1); };
+  const D = Math.PI / 180;
+  [['f', -1, -62], ['f', 0, 0], ['f', 1, 62], ['b', -1, 180 + 62], ['b', 0, 180], ['b', 1, 180 - 62]].forEach(([k, z, c]) => {
+    const pth = document.createElementNS(NS, 'path'); pth.setAttribute('d', arc((c - 27) * D, (c + 27) * D, 72)); pth.setAttribute('fill', 'none'); pth.setAttribute('stroke-width', '11'); pth.setAttribute('stroke-linecap', 'round');
+    pth.setAttribute('stroke', 'rgba(255,255,255,0.24)'); svg.insertBefore(pth, svg.firstChild.nextSibling); segs[k + z] = pth;
+    const tri = document.createElementNS(NS, 'path'), ca = c * D, px = 84 + Math.sin(ca) * 72, py = 84 - Math.cos(ca) * 72, dir = k === 'f' ? ca : ca, s2 = 4;
+    tri.setAttribute('d', 'M' + (px + Math.sin(dir) * s2).toFixed(1) + ' ' + (py - Math.cos(dir) * s2).toFixed(1) + ' L' + (px + Math.sin(dir + 2.3) * s2).toFixed(1) + ' ' + (py - Math.cos(dir + 2.3) * s2).toFixed(1) + ' L' + (px + Math.sin(dir - 2.3) * s2).toFixed(1) + ' ' + (py - Math.cos(dir - 2.3) * s2).toFixed(1) + 'Z');
+    tri.setAttribute('fill', 'rgba(255,255,255,0.55)'); svg.appendChild(tri);
+  });
+  const pa = document.getElementById('powArc'); if (pa) { pa.setAttribute('r', '82'); pa.setAttribute('stroke-width', '4'); }
+  return segs;
+})();
+function wheelZones(bz, fz) { Object.keys(WZ).forEach(k => { const isB = k[0] === 'b', z = +k.slice(1), on = isB ? bz === z : fz === z; WZ[k].setAttribute('stroke', on ? (isB ? '#7fd4ff' : '#ffcf3f') : 'rgba(255,255,255,0.24)'); }); }
+const resetBtn = document.createElement('button'); resetBtn.id = 'resetBtn'; resetBtn.className = 'panel tap'; resetBtn.textContent = 'RESET';
+resetBtn.style.cssText = 'position:absolute;left:50%;transform:translateX(-50%);bottom:calc(240px + env(safe-area-inset-bottom));height:34px;padding:0 18px;border-radius:17px;color:#ffcf3f;font-weight:900;font-style:italic;font-size:13px;letter-spacing:1px;display:none;';
+resetBtn.addEventListener('click', () => { if (!A.lockBS) return; SFX.click(); resetSwing(); U.tip('Roll back to set your backswing'); });
+U.hud.appendChild(resetBtn);
+function showLock(on) { resetBtn.style.display = on ? 'block' : 'none'; }
+function previewLocked() { // the shape implied by the locked back zone with a straight-forward finish
+  const L = A.lockBS; if (!L) return; const sh = strokeFrom(L.maxBack, L.bz, 0, 99, A.club === 'PT', R());
+  wheelZones(L.bz, null);
+  if (A.club === 'PT') { const b = ballPos(), d = G.distToPin(A.s, A.s.turn); world.puttLine(b.x, b.y, A.aim + sh.aimOff, G.puttScale(d) * L.maxBack); U.shotInfo('<b>PACE SET</b> · ' + Math.round(L.maxBack * 100) + '% · roll forward'); return; }
+  const pr = G.predict(A.s, { club: A.club, aim: A.aim + sh.aimOff, power: L.maxBack, path: sh.path, type: A.type, spin: A.spin, flightOnly: true, coarse: true });
+  world.showShape(pr.samples); if (resetBtn.style.display === 'block' && U.el.tip.classList.contains('hide')) U.shotInfo('<b>BACKSWING SET</b> · ' + sh.name.toUpperCase() + ' · ' + Math.round(L.maxBack * 100) + '%');
 }
 // per frame: ball graphic rolls 1:1 under the thumb then coasts; the golfer eases after the thumb; live shape preview (throttled)
 let prevT = 0, prevKey = '';
@@ -252,17 +300,19 @@ function trackballFrame(dt) {
   else { TB.bx += TB.vx * dt; TB.by += TB.vy * dt; const k = Math.exp(-3.2 * dt); TB.vx *= k; TB.vy *= k; }
   TB.ux = TB.uy = 0;
   const st = U.el.ballTop.style; st.setProperty('--bx', TB.bx.toFixed(1) + 'px'); st.setProperty('--by', TB.by.toFixed(1) + 'px');
-  if (A.mode !== 'swing' || !sw) return;
+  if (A.mode !== 'swing') { if (A.lockBS) { A.lockBS = null; showLock(false); } return; }
+  if (!sw) return; // locked: the golfer holds at the top
   const target = sw.phase === 'back' ? 0.5 * Math.pow(sw.back, 0.85) : 0.5 * Math.pow(sw.maxBack, 0.85);
   A.gU = (A.gU || 0) + (target - (A.gU || 0)) * (1 - Math.exp(-28 * dt)); golfer.set(A.gU);
   U.power(sw.maxBack);
-  // preview: power rolled so far, shape from the back roll assuming a straight-up forward roll
-  const t = nowMs(), bx = sw.low.x - sw.x0, key = (sw.maxBack * 30 | 0) + ':' + (bx / 6 | 0);
+  if (sw.phase !== 'back') return;
+  wheelZones(sw.maxBack > 0.04 ? sw.bz : null, null);
+  const t = nowMs(), key = (sw.maxBack * 30 | 0) + ':' + sw.bz;
   if (sw.maxBack < 0.04 || key === prevKey || t - prevT < 150) return; prevT = t; prevKey = key;
-  const shp = strokeFrom(sw.maxBack, { x: bx, y: sw.low.y - sw.y0 }, { x: 0, y: -1 }, 99, A.club === 'PT', R());
-  if (A.club === 'PT') { const b = ballPos(), d = G.distToPin(A.s, A.s.turn); world.puttLine(b.x, b.y, A.aim, G.puttScale(d) * sw.maxBack); return; }
-  const pr = G.predict(A.s, { club: A.club, aim: A.aim, power: sw.maxBack, path: shp.path, type: A.type, spin: A.spin, flightOnly: true, coarse: true });
-  world.showShape(pr.samples); U.shotInfo('<b>' + G.pathShape(shp.path).toUpperCase() + '</b> · ' + Math.round(sw.maxBack * 100) + '%');
+  const sh = strokeFrom(sw.maxBack, sw.bz, 0, 99, A.club === 'PT', R());
+  if (A.club === 'PT') { const b = ballPos(), d = G.distToPin(A.s, A.s.turn); world.puttLine(b.x, b.y, A.aim + sh.aimOff, G.puttScale(d) * sw.maxBack); return; }
+  const pr = G.predict(A.s, { club: A.club, aim: A.aim + sh.aimOff, power: sw.maxBack, path: sh.path, type: A.type, spin: A.spin, flightOnly: true, coarse: true });
+  world.showShape(pr.samples); U.shotInfo('<b>' + sh.name.toUpperCase() + '</b> · ' + Math.round(sw.maxBack * 100) + '%');
 }
 pad.addEventListener('pointerdown', padDown); pad.addEventListener('pointermove', padMove); window.addEventListener('pointermove', e => { if (!sw || !pad.hasPointerCapture || !pad.hasPointerCapture(e.pointerId)) padMove(e); dragMove(e); }); window.addEventListener('pointerup', e => { padUp(e); dragUp(e); }); window.addEventListener('pointercancel', e => { padUp(e); dragUp(e); });
 pad.addEventListener('contextmenu', e => e.preventDefault());
@@ -325,7 +375,7 @@ const wheelEl = document.createElement('div'); wheelEl.id = 'wheelHint'; wheelEl
 wheelEl.style.cssText = 'position:absolute;left:50%;transform:translateX(-50%);bottom:calc(196px + env(safe-area-inset-bottom));padding:6px 10px;border-radius:14px;display:none;pointer-events:none;';
 wheelEl.innerHTML = '<svg width="230" height="92" viewBox="0 0 230 92" font-family="system-ui,sans-serif" font-weight="800" font-size="10" fill="#fff"><circle cx="115" cy="50" r="22" fill="rgba(255,255,255,0.12)" stroke="rgba(255,255,255,0.4)"/><path d="M115 52 V84" stroke="#9fe8ff" stroke-width="4" marker-end="url(#ah2)"/><path d="M115 48 V14" stroke="#ffcf3f" stroke-width="4" marker-end="url(#ah)"/><path d="M111 48 L86 22" stroke="#ffcf3f" stroke-width="3" opacity="0.8" marker-end="url(#ah)"/><path d="M119 48 L144 22" stroke="#ffcf3f" stroke-width="3" opacity="0.8" marker-end="url(#ah)"/><defs><marker id="ah" markerWidth="6" markerHeight="6" refX="3" refY="3" orient="auto"><path d="M0 0 L6 3 L0 6z" fill="#ffcf3f"/></marker><marker id="ah2" markerWidth="6" markerHeight="6" refX="3" refY="3" orient="auto"><path d="M0 0 L6 3 L0 6z" fill="#9fe8ff"/></marker></defs><text x="128" y="80" fill="#9fe8ff">1 ROLL BACK</text><text x="124" y="11">2 FORWARD</text><text x="18" y="22">DRAW / HOOK</text><text x="150" y="30">FADE / SLICE</text><text x="6" y="60" font-size="9" fill="#cfe3c7">soft push = short shot</text></svg>';
 U.hud.appendChild(wheelEl);
-function wheelHint(on) { wheelEl.style.display = on ? 'block' : 'none'; if (on) U.tip(null); }
+function wheelHint(on) { wheelEl.style.display = 'none'; }
 U.el.typeBtn.onclick = () => { if (A.mode !== 'aim' || A.club === 'PT') return; const wedge = G.CLUB[A.club].i >= G.CLUB.PW.i, order = wedge ? ['normal', 'punch', 'flop'] : ['normal', 'punch']; A.type = order[(order.indexOf(A.type) + 1) % order.length]; SFX.click(); refreshAim(); };
 U.el.readBtn.onclick = () => { if (A.mode !== 'aim') return; A.read = !A.read; world.showGrid(true, !A.read); SFX.click(); setAimCam(); };
 U.el.scoreBtn.onclick = () => { if (A.mode !== 'aim' || A.practice) return; SFX.click(); U.card(A.s); };
@@ -482,9 +532,9 @@ function final() {
 // ------------------------------------------------------------------ practice tee (first PLAY): one instruction at a time
 const PSTEPS = [
   { tip: 'Tap ◀ or ▶ to turn your aim (or drag the course)', done: () => A.pAimed > 40 },
-  { tip: 'Thumb on the ball — roll it back (down)', done: () => sw && sw.maxBack > 0.55 },
-  { tip: 'Now roll it forward — fast — to hit', done: () => A.pShots >= 1 },
-  { tip: 'Roll forward up-left to draw it, up-right to fade it', done: () => A.pShots >= 2 },
+  { tip: 'Roll back to set your backswing', done: () => (sw && sw.maxBack > 0.55) || !!A.lockBS },
+  { tip: 'Now roll forward to hit', done: () => A.pShots >= 1 },
+  { tip: 'Back-left or back-right changes the curve', done: () => A.pShots >= 2 },
   { tip: 'That\'s it. Let\'s play!', done: () => A.pT > 1.6 }
 ];
 function practice() {
@@ -605,7 +655,7 @@ function at(x, y) { return document.elementFromPoint(x, y) || canvas; }
 function pe(type, x, y, el) { (el || at(x, y)).dispatchEvent(new PointerEvent(type, { clientX: x, clientY: y, pointerId: 7, pointerType: 'touch', isPrimary: true, bubbles: true, cancelable: true })); }
 let downEl = null;
 window.__golf = {
-  A, G, world, golfer, camera, swingFrom, strokeFrom, auto,
+  A, G, world, golfer, camera, swingFrom, strokeFrom, auto, zoneOf,
   mode: () => A.mode, s: () => A.s, res: () => A.res, evc: () => Object.assign({}, A.evc), nextSeed: () => QS.has('seed') ? 'cap' + QS.get('seed') + '-' + A.seedN : null,
   advance(n, ms, norender) { if (!A.manual) { A.manual = true; } ms = ms || 1000 / 30; for (let i = 0; i < n; i++) step(ms / 1000, norender || i < n - 1); },
   render: () => renderFrame(),

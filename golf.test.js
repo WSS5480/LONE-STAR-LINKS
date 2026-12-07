@@ -120,6 +120,14 @@ ok(G.hole(1).teeH - G.hole(1).gElev > 8, 'par 3 plays downhill');
   }
   let bad = 0; try { G.simulate(G.hole(0), { x: 0, y: 0, lie: 'tee' }, { club: 'DR', aim: 0, power: 1, spin: 'warp' }, [0, 0], null); } catch (e) { bad = 1; } ok(!bad, 'unknown spin is ignored, not an error');
 }
+// ---- trackball zones: nine shapes; straight-straight is dead straight; crossing combos start offline without curving; same-side combos curve
+{ const Z = G.zoneShot, H = G.hole(0), fly = (b, f) => { const z = Z(b, f); return G.simulate(H, { x: 0, y: 0, lie: 'tee' }, { club: '7I', aim: z.aimOff, power: 1, path: z.path }, [0, 0], null).carryPt[0]; };
+  const names = new Set(); for (const b of [-1, 0, 1]) for (const f of [-1, 0, 1]) names.add(Z(b, f).name); ok(names.size === 9, 'nine distinct shot shapes');
+  ok(Z(0, 0).path === 0 && Z(0, 0).aimOff === 0 && Z(0, 0).name === 'Straight', 'straight back + straight forward = dead straight');
+  ok(Z(-1, 1).path === 0 && Z(-1, 1).aimOff > 0 && Z(1, -1).aimOff < 0, 'back-left/forward-right = push, back-right/forward-left = pull (no curve)');
+  ok(Z(-1, -1).name === 'Hook' && Z(1, 1).name === 'Slice', 'same-side combos: hook and slice');
+  ok(fly(1, 1) > fly(0, 1) && fly(0, 1) > fly(0, 0) + 3 && fly(0, 0) > fly(0, -1) + 3 && fly(0, -1) > fly(-1, -1), 'landing spots order hook < pull draw < straight < push fade < slice');
+  ok(Math.abs(fly(0, 0)) < 1, 'straight lands on the line'); ok(fly(-1, 1) > 3 && fly(1, -1) < -3, 'push lands right, pull lands left'); }
 // ---- determinism: same inputs -> identical match, different seed -> different swing noise
 { const o = { players: [{ name: 'A' }, { name: 'B' }], seed: 'det' }, inp = [];
   let s = G.newMatch(o); const r0 = G.rng(5);

@@ -39,7 +39,7 @@ const SEED = process.env.SEED || 7;
     const st = await G(() => { const A = window.__golf.A; return { club: A.club, aim: A.aim, type: A.type, turn: A.s.turn, h: A.s.h, lie: A.s.balls[A.s.turn].lie, strokes: A.s.balls[A.s.turn].strokes }; });
     const plan = await G(o => window.__golf.auto.plan(o), opt || {});
     if (!plan) { console.log('no plan'); return; }
-    console.log('  h' + (st.h + 1) + ' p' + st.turn + ' s' + (st.strokes + 1), st.lie, '->', plan.club, plan.type, 'pw', plan.power, 'path', plan.path, '=>', plan.out, plan.lie, plan.holed ? 'HOLED' : '', opt && opt.want || '');
+    console.log('  h' + (st.h + 1) + ' p' + st.turn + ' s' + (st.strokes + 1), st.lie, '->', plan.club, plan.name, plan.type, 'pw', plan.power, 'path', plan.path, '=>', plan.out, plan.lie, plan.holed ? 'HOLED' : '', opt && opt.want || '');
     // club via the buttons
     for (let i = 0; i < 16; i++) { const c = await G(() => window.__golf.A.club); if (c === plan.club) break; const order = await G(() => window.Golf.CLUBS.map(c => c.id)); await tap(order.indexOf(plan.club) < order.indexOf(c) ? '#clubUp' : '#clubDn'); await adv(1); }
     for (let i = 0; i < 3; i++) { const t = await G(() => window.__golf.A.type); if (t === plan.type || plan.club === 'PT') break; await tap('#typeBtn'); await adv(1); }
@@ -49,19 +49,22 @@ const SEED = process.env.SEED || 7;
     if (caps.aim) { await adv(4); await shot(caps.aim); }
     if (caps.read) { await tap('#readBtn'); await adv(12); await shot(caps.read); await tap('#readBtn'); await adv(8); }
     // swing: thumb down on the ball, pull back power * 0.95 R, flick up at the shape angle
-    const pad = await rect('#pad'), R = pad.w / 2, x0 = pad.x, y0 = pad.y - R * 0.45, back = plan.power * R * 0.95;
+    // two-step trackball: (1) roll back in the plan's back zone, lift (the backswing locks); (2) roll forward in its forward zone
+    const pad = await rect('#pad'), R = pad.w / 2, x0 = pad.x, y0 = pad.y - R * 0.45, back = plan.power * R * 0.95, T35 = Math.tan(35 * Math.PI / 180);
+    const bx = (plan.b || 0) * T35 * back;
     await G(([x, y]) => window.__golf.down(x, y), [x0, y0]); await adv(1);
     const steps = VIDEO ? 12 : 8;
-    for (let i = 1; i <= steps; i++) { await G(([x, y]) => window.__golf.move(x, y), [x0, y0 + back * i / steps]); await adv(1); if (i === steps - 1 && caps.back) await shot(caps.back); }
-    await adv(VIDEO ? 4 : 2);
-    // forward stroke: a 12 px start (the pad switches to the downswing), then 40 px per 33 ms frame (~1.25x the
-    // full-power flick speed) along the shape angle until the pad fires
-    const ang = plan.club === 'PT' ? 0 : plan.path * 0.45, ux = Math.sin(ang), uy = -Math.cos(ang);
-    let px = x0, py = y0 + back;
-    for (let i = 0; i < 12; i++) { const stp = 40; px += ux * stp; py += uy * stp; await G(([x, y]) => window.__golf.move(x, y), [px, py]); if (await M() !== 'swing') break; await adv(1); }
+    for (let i = 1; i <= steps; i++) { await G(([x, y]) => window.__golf.move(x, y), [x0 + bx * i / steps, y0 + back * i / steps]); await adv(1); }
+    await G(([x, y]) => window.__golf.up(x, y), [x0 + bx, y0 + back]); await adv(VIDEO ? 10 : 3);
+    if (caps.back) await shot(caps.back);
+    if (caps.locked) { await adv(4); await shot(caps.locked); }
+    const ang = (plan.f || 0) * 35 * Math.PI / 180, ux = Math.sin(ang), uy = -Math.cos(ang);
+    let px = x0, py = pad.y + R * 0.2;
+    await G(([x, y]) => window.__golf.down(x, y), [px, py]); await adv(1);
+    for (let i = 0; i < 8; i++) { px += ux * 42; py += uy * 42; await G(([x, y]) => window.__golf.move(x, y), [px, py]); if (await M() !== 'swing') break; await adv(1); }
     await G(([x, y]) => window.__golf.up(x, y), [px, py]);
     const inp = await G(() => window.__golf.A.inp);
-    if (!inp || Math.abs(inp.power - plan.power) > 0.002 || Math.abs(inp.aim - plan.aim) > 1e-6) console.log('  !! gesture mismatch', JSON.stringify(inp), plan.power, plan.aim);
+    if (!inp || Math.abs(inp.power - plan.power) > 0.002 || Math.abs(inp.aim - plan.shotAim) > 1e-6 || Math.abs(inp.path - plan.path) > 1e-6) console.log('  !! gesture mismatch', JSON.stringify(inp), plan.power, plan.aim);
     // watch the shot
     let settleF = 0, shotFlight = false, shotLand = false, lastEv = await G(() => window.__golf.evc());
     for (let i = 0; i < 2000; i++) {
@@ -123,7 +126,7 @@ const SEED = process.env.SEED || 7;
     const key = st.h + ':' + st.p + ':' + st.n;
     let opt = {}, caps = {};
     // scenarios
-    if (key === '0:0:0') { caps = { aim: 'aim-view', back: 'backswing', impact: 'impact', flight: 'ball-in-flight', land: 'landing-cam', result: 'drive-result' }; }
+    if (key === '0:0:0') { caps = { aim: 'aim-view', back: 'backswing-locked-reset', impact: 'impact', flight: 'ball-in-flight', land: 'landing-cam', result: 'drive-result' }; }
     else if (key === '0:1:0') { opt = { want: 'tree', club: 'DR', spread: 0.3, target: { x: -40, y: 210 } }; caps = { tree: 'tree-hit' }; }
     else if (st.h === 0 && st.p === 0 && st.n === 1) { opt = { want: 'water', target: { x: 66, y: 330 } }; caps = { splash: 'water-splash', drop: 'drop' }; }
     else if (st.h === 0 && st.p === 1 && st.lie !== 'sand' && st.lie !== 'green' && !did.sand) { opt = { want: 'sand', target: { x: 33, y: 366 }, spread: 0.2 }; did.sandTry = (did.sandTry || 0) + 1; if (did.sandTry > 2) opt = {}; caps = { sand: 'into-bunker' }; }

@@ -281,6 +281,16 @@
     CLUBS.forEach(function (c) { if (c.putter) return; var lo = 10, hi = 110, tgt = c.carry / YD; for (var k = 0; k < 28; k++) { var mid = (lo + hi) / 2; if (flatCarry(mid, c.launch, c.spin).carry < tgt) lo = mid; else hi = mid; } SPEED[c.id] = (lo + hi) / 2; });
     return SPEED;
   }
+  // trackball zones -> shot. b = back zone, f = forward zone, each -1 (left) / 0 (straight) / +1 (right).
+  // The stroke line from the back point to the forward point sets the start line (straight through = push/pull, no curve);
+  // the bend between the back roll and the forward roll sets the curve (forward right of the back line = fade/slice).
+  // Returns the deterministic input fields: path (curve) and aimOff (start line, added to the aim).
+  var ZNAMES = { '-1,-1': 'Hook', '-1,0': 'Push draw', '-1,1': 'Push', '0,-1': 'Pull draw', '0,0': 'Straight', '0,1': 'Push fade', '1,-1': 'Pull', '1,0': 'Pull fade', '1,1': 'Slice' };
+  function zoneShot(b, f, putt) {
+    b = b < 0 ? -1 : b > 0 ? 1 : 0; f = f < 0 ? -1 : f > 0 ? 1 : 0;
+    var curve = f + b, start = f - b;
+    return { path: putt ? curve * 0.25 : curve * 0.45, aimOff: putt ? start * 0.01 : start * 0.03, name: putt ? (curve || start ? (start + curve > 0 ? 'Putt right' : 'Putt left') : 'Putt') : ZNAMES[b + ',' + f], b: b, f: f };
+  }
   function pathShape(p) { var a = Math.abs(p); if (a < 0.14) return 'Straight'; if (a < 0.5) return p < 0 ? 'Draw' : 'Fade'; return p < 0 ? 'Hook' : 'Slice'; }
 
   // max roll-out distance of a full putt for this lie/distance (the putting scale)
@@ -588,7 +598,7 @@
   return {
     YD: YD, FT: FT, SPINS: SPINS, CUP_R: CUP_R, BALL_R: BALL_R, DT: DT, SAMPLE: SAMPLE, CLUBS: CLUBS, CLUB: CLUB, TYPES: TYPES, LIES: LIES, SURF: SURF, COURSE: COURSE, TREE: TREE, COLORS: COLORS,
     hole: hole, holeOf: holeOf, heightAt: heightAt, normalAt: normalAt, gradAt: gradAt, surfaceAt: surfaceAt, waterQ: waterQ, corr: corr,
-    simulate: simulate, flatCarry: flatCarry, clubSpeeds: clubSpeeds, puttScale: puttScale, puttSpeed: puttSpeed, pathShape: pathShape, windFor: windFor,
+    simulate: simulate, flatCarry: flatCarry, zoneShot: zoneShot, clubSpeeds: clubSpeeds, puttScale: puttScale, puttSpeed: puttSpeed, pathShape: pathShape, windFor: windFor,
     newMatch: newMatch, applyShot: applyShot, nextTurn: nextTurn, suggestClub: suggestClub, aimAtPin: aimAtPin, distToPin: distToPin, predict: predict, replay: replay,
     scoreName: scoreName, strokeLimit: strokeLimit, totals: totals, standings: standings, dropPoint: dropPoint, rng: rng, hashStr: hashStr, fbm: fbm, vnoise: vnoise, clone: clone
   };
