@@ -120,7 +120,10 @@ export function createWorld(renderer, T) {
   };
   W.applyArt = () => { if (W.terrainMat) W.terrainMat.needsUpdate = true; };
   // ---------------------------------------------------------------- ball, shadow, trail, markers (persist between holes)
-  const ball = new THREE.Mesh(new THREE.SphereGeometry(G.BALL_R, 16, 12), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.35, emissive: 0x555555 }));
+  // ball texture: a faint seam band + logo dot, so the roll is visible
+  const btc = document.createElement('canvas'); btc.width = 128; btc.height = 64; { const x = btc.getContext('2d'); x.fillStyle = '#ffffff'; x.fillRect(0, 0, 128, 64); x.fillStyle = 'rgba(40,60,90,0.55)'; x.fillRect(0, 30, 128, 4); x.fillStyle = 'rgba(200,40,40,0.8)'; x.beginPath(); x.arc(32, 18, 6, 0, 6.283); x.fill(); x.beginPath(); x.arc(96, 46, 6, 0, 6.283); x.fill(); }
+  const btex = new THREE.CanvasTexture(btc); btex.colorSpace = THREE.SRGBColorSpace;
+  const ball = new THREE.Mesh(new THREE.SphereGeometry(G.BALL_R, 20, 14), new THREE.MeshStandardMaterial({ color: 0xffffff, map: btex, roughness: 0.35, emissive: 0x444444, emissiveMap: btex }));
   ball.castShadow = true; scene.add(ball); W.ball = ball;
   const blob = new THREE.Mesh(new THREE.CircleGeometry(1, 20), new THREE.MeshBasicMaterial({ map: T.soft, color: 0x000000, transparent: true, opacity: 0.5, depthWrite: false }));
   blob.rotation.x = -Math.PI / 2; blob.renderOrder = 2; scene.add(blob); W.blob = blob;
@@ -445,8 +448,12 @@ export function createWorld(renderer, T) {
     W.arc.geometry.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3)); W.arc.visible = true; W.placeMarker(x + Math.sin(aim) * len, y + Math.cos(aim) * len, 0.35, 0xffffff);
   };
   // ---------------------------------------------------------------- ball
+  const lastB = new THREE.Vector3(); let haveB = false;
   W.setBall = (x, y, z, cam, color) => {
-    W.ball.position.copy(V3(x, y, z + G.BALL_R));
+    const np = V3(x, y, z + G.BALL_R);
+    if (haveB) { const dv = np.clone().sub(lastB); dv.y = 0; const L = dv.length(); if (L > 1e-5 && L < 3) { const ax = new THREE.Vector3(dv.z, 0, -dv.x).normalize(); W.ball.rotateOnWorldAxis(ax, L / G.BALL_R); } } // roll without slipping
+    lastB.copy(np); haveB = true;
+    W.ball.position.copy(np);
     // keep the ball readable at distance: at least ~2.5 px radius
     const d = cam ? cam.position.distanceTo(W.ball.position) : 10, px = cam ? (window.innerHeight / 2) / Math.tan(cam.fov * Math.PI / 360) : 800;
     const s = Math.max(1, (W.ballPx || 2.6) * d / px / G.BALL_R); W.ball.scale.setScalar(s);

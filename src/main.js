@@ -125,6 +125,11 @@ function beginTurn() {
 }
 function defaultAim() {
   const s = A.s, h = H(), b = s.balls[s.turn];
+  // putts: aim assist: the start line that holes it at a good pace (break already read); on the putting course, along the route until near the green
+  if (G.suggestClub(s) === 'PT') {
+    if (h.kind === 'putt') { const tg = G.puttTarget(h, b.x, b.y); if (tg.x !== h.pin.x || tg.y !== h.pin.y) return Math.atan2(tg.x - b.x, tg.y - b.y); }
+    const L = G.puttLine(s); A.puttHint = L; return L.aim;
+  }
   if (b.lie === 'tee' && h.par > 3) { // aim down the fairway at driving distance along the route
     const r = h.def.route; let acc = 0; for (let i = 0; i < r.length - 1; i++) { const L = Math.hypot(r[i + 1][0] - r[i][0], r[i + 1][1] - r[i][1]); if (acc + L > 225) { const t = (225 - acc) / L, x = lerp(r[i][0], r[i + 1][0], t), y = lerp(r[i][1], r[i + 1][1], t); return Math.atan2(x - b.x, y - b.y); } acc += L; }
   }
@@ -181,7 +186,7 @@ function setAimCam(cut) {
   if (putt && A.read) { // green read: high over the line
     const h = H(), pin = V3(h.pin.x, h.pin.y, G.heightAt(h, h.pin.x, h.pin.y)), mid = bp.clone().lerp(pin, 0.5), dist = bp.distanceTo(pin);
     cam.tPos.copy(mid).addScaledVector(d, -(dist * 0.35 + 3)).add(new THREE.Vector3(0, dist * 0.9 + 6, 0)); cam.tLook.copy(mid); cam.k = 3;
-  } else if (putt) { const h = H(), dist = Math.hypot(h.pin.x - b.x, h.pin.y - b.y); cam.tPos.copy(bp).addScaledVector(d, -4.7 - dist * 0.12).addScaledVector(r, -0.1).add(new THREE.Vector3(0, 1.75 + dist * 0.06, 0)); cam.tLook.copy(bp).addScaledVector(d, Math.min(dist, 14) * 0.75 + 1.2).add(new THREE.Vector3(0, -0.6, 0)); cam.k = 5; }
+  } else if (putt) { const h = H(), dist = Math.hypot(h.pin.x - b.x, h.pin.y - b.y); cam.tPos.copy(bp).addScaledVector(d, -3.4 - Math.min(dist, 20) * 0.1).addScaledVector(r, -0.15).add(new THREE.Vector3(0, 1.15 + Math.min(dist, 20) * 0.05, 0)); cam.tLook.copy(bp).addScaledVector(d, Math.min(dist, 14) * 0.9 + 0.8).add(new THREE.Vector3(0, -0.35, 0)); cam.k = 5; } // low behind the ball, cup in view
   else { const carry = A.pred ? A.pred.carry : 150; cam.tPos.copy(bp).addScaledVector(d, -6.1).addScaledVector(r, 0.2).add(new THREE.Vector3(0, 1.85, 0)); cam.tLook.copy(bp).addScaledVector(d, 5).addScaledVector(r, 0.2).add(new THREE.Vector3(0, 0.15, 0)); cam.k = 6; }
   cam.kl = cam.k; if (cut) snap();
   world.focus = bp;
@@ -264,10 +269,12 @@ function resetSwing() { A.lockBS = null; sw = null; A.mode = 'aim'; A.gU = 0; go
 function strokeFrom(maxBack, bz, fz, peak, putt, r) {
   const ref = r * 0.0115, z = G.zoneShot(bz, fz, putt);
   let power;
-  if (putt) power = maxBack * clamp(peak / (ref * 0.45), 0.35, 1); // a soft forward roll gives a softer putt
+  if (putt) power = maxBack * puttPace(peak / ref); // the backswing sets the pace; forward speed nudges it within about +/-25%
   else { const g = clamp(peak / ref, 0.25, 1), over = peak > ref * 2.3 && maxBack > 0.97 ? Math.min(0.06, (peak / ref - 2.3) * 0.04) : 0; power = maxBack * g + over; }
   return { power, path: z.path, aimOff: z.aimOff, name: z.name, speed: peak / ref };
 }
+// putting pace: a wide flat sweet spot over normal thumb speeds (0.6-1.5x the reference), easing to -25% (very soft) / +25% (very fast)
+function puttPace(sv) { return sv < 0.6 ? 1 - 0.25 * Math.min(1, (0.6 - sv) / 0.45) : sv > 1.5 ? 1 + 0.25 * Math.min(1, (sv - 1.5) / 1.5) : 1; }
 function swingFrom(maxBack, dx, dy, ms, putt, r) { return strokeFrom(maxBack, 0, zoneOf(dx, dy), Math.hypot(dx, dy) / Math.max(16, ms), putt, r); }
 function fire() {
   const s0 = sw; sw = null; if (!s0) return;
@@ -502,6 +509,7 @@ function settle() {
   if (r.holed && r.scoreName) { big = r.scoreName === 'Par' ? 'PAR' : r.scoreName + '!'; sub.unshift(r.announce.replace(/!$/, '') !== r.scoreName ? r.announce : ''); }
   if (r.picked) big = 'PICKED UP';
   U.announce(big || null, sub.filter(Boolean).join('<br>'), 0);
+  if (r.tapIn) SFX.cup();
   if (big) SFX.stinger(r.holed && r.toPar < 0);
   if (!r.holed && r.out === 'ok' && r.lie === 'green' && r.club !== 'PT' && ft(r.endD) < 10) SFX.applause(1.1);
   else if (!r.holed && r.out === 'ok' && r.lie === 'fairway' && r.startLie === 'tee') SFX.applause(0.5);

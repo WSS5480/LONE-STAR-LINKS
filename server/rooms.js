@@ -159,7 +159,7 @@ function createRooms(cfg) {
     if (room.phase !== 'lobby') return err(conn, 'started', 'Already started.');
     if (room.seats.length < 2) return err(conn, 'few', 'Need at least 2 players.');
     const opts = (m && m.opts) || {};
-    room.o = { players: room.seats.map(s => ({ name: s.name, color: s.color })), seed: room.code + '-' + crypto.randomBytes(4).toString('hex'), opts: { skins: opts.skins !== false, ctp: opts.ctp !== false } };
+    room.o = { players: room.seats.map(s => ({ name: s.name, color: s.color })), seed: room.code + '-' + crypto.randomBytes(4).toString('hex'), opts: { skins: opts.skins !== false, ctp: opts.ctp !== false, course: opts.course === 'putt' ? 'putt' : 'main' } };
     room.state = G.newMatch(room.o); room.phase = 'play'; setDeadline(room);
     broadcast(room, { t: 'start', o: room.o, state: room.state, room: view(room) });
     notify(room, others(room, seat).filter(i => !(room.mode === 'live' && room.seats[i].conn)), { kind: 'start', title: room.title, body: room.seats[seat].name + ' started the game' + (room.state.turn !== seat ? ' — ' + room.seats[room.state.turn].name + ' is up' : '') });

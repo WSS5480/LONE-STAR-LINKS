@@ -137,3 +137,5 @@ Three original holes at "Resaca Ranch" (Rio Grande Valley, Texas), fully playabl
 
 
 - Dec 6 2026 (manager): server now makes its own Web Push key pair on first boot and keeps it in Postgres (games_config key "vapid") when VAPID_* env vars are absent, so no secret is typed into Render. Round 8 (pad moved up, short travel, edge guards, HOW TO PLAY) + online round 2 (named games, My Games, anytime mode, invite link, push) verified: 129 / 71 / e2e 34. Shipped to /golf/ under the always-ship rule. Next: putting course of nine famous holes listed by course and hole number (Steve approved the list Dec 6; he should have an attorney confirm the naming before App Store sale).
+
+- Dec 6 2026 (manager): round 9 part A (forgiving + more real putting: pace window, default aim reads break, kinder cup, tap-ins inside 2 ft, rolling ball, lower putt camera) verified 167 / 72 / e2e 34 and shipped to /golf/. Putting-course rules are in golf.js (course "putt", nine holes with modelledOn data) but there is no button yet; part B builds the screens.
