@@ -312,7 +312,7 @@
     // the full wrinkle (rolls on up under the edging, then down to the paths) and the low lip (narrow, back down to the ground beyond),
     // blended where a lip zone ends (f 0.42-0.58) so the ground has no step there (round 11b: a step showed as a stair on the mesh)
     var k = sstep(0.42, 0.58, f), h = 0;
-    if (k > 0) { var pr1 = Math.pow(Math.min(e, bw + RAILW) / bw, WRINKLE), h1 = base + bh * pr1; if (e > bw) h1 -= (bh * pr1 + base + 0.04) * sstep(bw + RAILW + 0.02, bw + RAILW + 0.4, e); h += h1 * k; }
+    if (k > 0) { var h1; if (e <= bw) h1 = base + bh * Math.pow(e / bw, WRINKLE); else { var u = e - bw, rr = bh * WRINKLE / bw * 0.15 * (1 - Math.exp(-u / 0.15)); h1 = base + bh + rr - (base + bh + rr + 0.04) * sstep(0.1, RAILW + 0.42, u); } h += h1 * k; } // round 11c: a rounded crest under the edging (a sharp crest drew a sawtooth silhouette on the mesh)
     if (k < 1) { var lw2 = bw * Math.max(0.2, Math.min(1, f * 2)), pr2 = Math.pow(Math.min(1, e / lw2), WRINKLE), h2 = base + bh * pr2; if (e > lw2) h2 -= (bh + 0.03) * sstep(lw2, lw2 + 0.3, e); h += h2 * (1 - k); }
     if (!dry && H.def.water && e > 0) { var wq = waterQ(H, x, y); if (wq < 1 && ((f < 0.5 && e > lw * 0.98) || e > bw + RAILW + 0.2)) h = Math.min(h, H.waterLevel - 0.05 - 0.25 * sstep(1, 0.6, wq)); }
     return h;

@@ -217,7 +217,7 @@ export function createWorld(renderer, T) {
     for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) { const a = j * nx + i, c = a + nx; idx[q++] = a; idx[q++] = a + 1; idx[q++] = c; idx[q++] = a + 1; idx[q++] = c + 1; idx[q++] = c; }
     const tg = new THREE.BufferGeometry(); tg.setAttribute('position', new THREE.BufferAttribute(pos, 3)); tg.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); tg.setIndex(new THREE.BufferAttribute(idx, 1)); tg.computeVertexNormals();
     // -- splat maps from the engine's own surface function (what you see is the lie you get) + stripes / shade / lips
-    const res = H.kind === 'putt' ? 0.25 : 0.7, sw = Math.ceil(Wd / res), sh = Math.ceil(Ld / res);
+    const res = H.kind === 'putt' ? 0.125 : 0.7, sw = Math.ceil(Wd / res), sh = Math.ceil(Ld / res); // putt holes: 12.5 cm texels (round 11c: the follow cam gets close; 25 cm texels showed teeth along the edging)
     const A = new Uint8Array(sw * sh * 4), B = new Uint8Array(sw * sh * 4), C = new Uint8Array(sw * sh * 4);
     const CH = { fairway: [A, 0], rough: [A, 1], deep: [A, 2], ob: [A, 2], sand: [A, 3], green: [B, 0], fringe: [B, 1], tee: [B, 1], path: [B, 2], water: [B, 3], bank: [B, 1], rail: [A, 2] };
     if (H.kind === 'putt') { CH.ob = [B, 2]; CH.tee = [B, 0]; } // putting venue: outside the kerb = paved paths; the tee mat is its own mesh
@@ -240,7 +240,7 @@ export function createWorld(renderer, T) {
       else if (s !== 'sand' && s !== 'green' && bq < 1.1) C[k + 2] = 255;
     }
     // smooth the surface masks (tent blur, ~1 m) so the shader's 0.5 threshold traces round, clean edges instead of texel steps
-    const blur = (arr, chans) => { const tmp = new Float32Array(sw * sh), Kw = H.kind === 'putt' ? [0, 1, 2, 1, 0] : [1, 2, 3, 2, 1], KS = H.kind === 'putt' ? 4 : 9; // putt holes: finer texels, so a tighter blur keeps the same ~0.5 m softness
+    const blur = (arr, chans) => { const tmp = new Float32Array(sw * sh), Kw = [1, 2, 3, 2, 1], KS = 9; // putt holes: finer texels, so a tighter blur keeps the same ~0.5 m softness
       chans.forEach(ch => { for (let j = 0; j < sh; j++) for (let i = 0; i < sw; i++) { let a = 0; for (let t = -2; t <= 2; t++) a += arr[(j * sw + clamp(i + t, 0, sw - 1)) * 4 + ch] * Kw[t + 2]; tmp[j * sw + i] = a / KS; }
         for (let j = 0; j < sh; j++) for (let i = 0; i < sw; i++) { let a = 0; for (let t = -2; t <= 2; t++) a += tmp[clamp(j + t, 0, sh - 1) * sw + i] * Kw[t + 2]; arr[(j * sw + i) * 4 + ch] = Math.round(a / KS); } }); };
     blur(A, [0, 1, 2, 3]); blur(B, [0, 1, 2, 3]); blur(C, [2]);
