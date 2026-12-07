@@ -209,29 +209,40 @@ function holeExtent(h) { if (h._ext) return h._ext; const pts = [], bw = h.bankW
   [h.def.route].concat(h.def.pads || []).forEach(l => l.forEach(p => { const w = p[2] + bw; pts.push([p[0] - w, p[1]], [p[0] + w, p[1]], [p[0], p[1] - w], [p[0], p[1] + w]); }));
   (h.def.areas || []).forEach(a => { for (let k = 0; k < 12; k++) { const t = k / 12 * 6.283, u = Math.cos(t) * (a[2] + bw), v = Math.sin(t) * (a[3] + bw), c = Math.cos(a[4] || 0), sn = Math.sin(a[4] || 0); pts.push([a[0] + u * c - v * sn, a[1] + u * sn + v * c]); } });
   return (h._ext = pts.map(p => V3(p[0], p[1], G.heightAt(h, p[0], p[1]) + 0.2))); }
-function puttFrame(bp, d) {
-  const h = H(), gc = V3(h.green.c[0], h.green.c[1], h.gElev), f = gc.clone().sub(bp); f.y = 0; if (f.lengthSq() < 0.01) f.copy(d); f.normalize();
-  const dd = d.clone(); dd.y = 0; dd.normalize(); f.lerp(dd, 0.25).normalize();
-  const pts = holeExtent(h).concat([bp]), c = new THREE.Vector3(); pts.forEach(p => c.add(p)); c.multiplyScalar(1 / pts.length);
+// o.short: frame just the ball, the cup and the line between them (a follow-up putt), looking along the aim, from higher up
+const _tr = new THREE.Raycaster();
+function terrainBlocks(from, to) { if (!world.terrain) return false; const dir = to.clone().sub(from), L = dir.length(); dir.normalize(); _tr.set(from, dir); _tr.near = 0.05; _tr.far = Math.max(0.01, L - 0.08); return _tr.intersectObject(world.terrain, false).length > 0; }
+function puttFrame(bp, d, o) {
+  o = o || {}; const h = H(), gc = V3(h.green.c[0], h.green.c[1], h.gElev), dd = d.clone(); dd.y = 0; dd.normalize();
+  let f, pts;
+  if (o.short) { const pin = V3(h.pin.x, h.pin.y, G.heightAt(h, h.pin.x, h.pin.y)), r = new THREE.Vector3().crossVectors(dd, UP), far = pin.clone().addScaledVector(dd, 1.6);
+    f = dd.clone(); pts = [bp, pin, far, bp.clone().addScaledVector(dd, -1.2), bp.clone().addScaledVector(r, 2), bp.clone().addScaledVector(r, -2), pin.clone().addScaledVector(r, 2), pin.clone().addScaledVector(r, -2)]; } // roomy, like the READ view: the ball, its line and the cup with the turf round them
+  else { f = gc.clone().sub(bp); f.y = 0; if (f.lengthSq() < 0.01) f.copy(dd); f.normalize(); f.lerp(dd, 0.25).normalize(); pts = holeExtent(h).concat([bp]); }
+  const c = new THREE.Vector3(); pts.forEach(p => c.add(p)); c.multiplyScalar(1 / pts.length);
   _fc.fov = camera.fov; _fc.aspect = camera.aspect; _fc.near = 0.05; _fc.far = 500; _fc.updateProjectionMatrix();
-  const pitch = 0.88, Y0 = -0.32, Y1 = 0.86, X = 0.9; let shift = 0, best = null;
-  for (let dist = 4; dist < 80; dist *= 1.06) {
-    for (let it = 0; it < 4; it++) {
-      const look = c.clone().addScaledVector(f, shift); _fc.position.copy(look).addScaledVector(f, -dist * Math.cos(pitch)).add(new THREE.Vector3(0, dist * Math.sin(pitch), 0)); _fc.lookAt(look); _fc.updateMatrixWorld();
-      let x0 = 9, x1 = -9, y0 = 9, y1 = -9; pts.forEach(p => { const q = p.clone().project(_fc); x0 = Math.min(x0, q.x); x1 = Math.max(x1, q.x); y0 = Math.min(y0, q.y); y1 = Math.max(y1, q.y); });
-      best = { pos: _fc.position.clone(), look };
-      if (x1 - x0 <= 2 * X && y1 - y0 <= Y1 - Y0 && x0 >= -0.97 && x1 <= 0.97) { const mid = (y0 + y1) / 2, want = (Y0 + Y1) / 2; if (Math.abs(mid - want) < 0.03) return best; shift += (mid - want) * dist * 0.35; }
-      else break;
+  const Y0 = -0.32, Y1 = 0.86, X = 0.9;
+  // pitch steepens until neither the banks nor the ground stand between the camera and the ball (look from above, not from beside)
+  for (let pitch = o.short ? 1.1 : 0.88; ; pitch += 0.08) {
+    let shift = 0, best = null, done = false;
+    for (let dist = 2.5; dist < 80 && !done; dist *= 1.06) {
+      for (let it = 0; it < 4; it++) {
+        const look = c.clone().addScaledVector(f, shift); _fc.position.copy(look).addScaledVector(f, -dist * Math.cos(pitch)).add(new THREE.Vector3(0, dist * Math.sin(pitch), 0)); _fc.lookAt(look); _fc.updateMatrixWorld();
+        let x0 = 9, x1 = -9, y0 = 9, y1 = -9; pts.forEach(p => { const q = p.clone().project(_fc); x0 = Math.min(x0, q.x); x1 = Math.max(x1, q.x); y0 = Math.min(y0, q.y); y1 = Math.max(y1, q.y); });
+        best = { pos: _fc.position.clone(), look };
+        if (x1 - x0 <= 2 * X && y1 - y0 <= Y1 - Y0 && x0 >= -0.97 && x1 <= 0.97) { const mid = (y0 + y1) / 2, want = (Y0 + Y1) / 2; if (Math.abs(mid - want) < 0.03) { done = true; break; } shift += (mid - want) * dist * 0.35; }
+        else break;
+      }
     }
+    const ground = world.hAt ? world.hAt(best.pos.x, -best.pos.z) : 0;
+    if (pitch > 1.45 || (best.pos.y > ground + 0.8 && !terrainBlocks(best.pos, bp.clone().add(new THREE.Vector3(0, 0.03, 0))))) return best;
   }
-  return best;
 }
 function setAimCam(cut) {
   const b = ballPos(), d = aimDir(A.aim), r = new THREE.Vector3().crossVectors(d, UP), bp = V3(b.x, b.y, b.z), putt = A.club === 'PT';
   if (putt && A.read) { // green read: high over the line
     const h = H(), pin = V3(h.pin.x, h.pin.y, G.heightAt(h, h.pin.x, h.pin.y)), mid = bp.clone().lerp(pin, 0.5), dist = bp.distanceTo(pin);
     cam.tPos.copy(mid).addScaledVector(d, -(dist * 0.35 + 3)).add(new THREE.Vector3(0, dist * 0.9 + 6, 0)); cam.tLook.copy(mid); cam.k = 3;
-  } else if (putt && H().kind === 'putt' && Math.hypot(H().pin.x - b.x, H().pin.y - b.y) > 2.2) { const fr = puttFrame(bp, d); cam.tPos.copy(fr.pos); cam.tLook.copy(fr.look); cam.k = 4; A.frame = fr; } // putting course: the whole hole in view
+  } else if (putt && H().kind === 'putt') { const fr = puttFrame(bp, d, { short: Math.hypot(H().pin.x - b.x, H().pin.y - b.y) <= 2.2 }); cam.tPos.copy(fr.pos); cam.tLook.copy(fr.look); cam.k = 4; A.frame = fr; } // putting course: always from above — the whole hole, or for a short putt the ball, the line and the cup (a low camera behind the ball sat inside the steep banks)
   else if (putt) { const h = H(), dist = Math.hypot(h.pin.x - b.x, h.pin.y - b.y), kk = 1; cam.tPos.copy(bp).addScaledVector(d, -3.4 - Math.min(dist, 20) * 0.1 * kk).addScaledVector(r, -0.15).add(new THREE.Vector3(0, 1.15 + Math.min(dist, 20) * 0.05 * kk, 0)); cam.tLook.copy(bp).addScaledVector(d, Math.min(dist, 14) * 0.9 + 0.8).add(new THREE.Vector3(0, -0.35, 0)); cam.k = 5; } // low behind the ball, cup in view
   else { const carry = A.pred ? A.pred.carry : 150; cam.tPos.copy(bp).addScaledVector(d, -6.1).addScaledVector(r, 0.2).add(new THREE.Vector3(0, 1.85, 0)); cam.tLook.copy(bp).addScaledVector(d, 5).addScaledVector(r, 0.2).add(new THREE.Vector3(0, 0.15, 0)); cam.k = 6; }
   cam.kl = cam.k; if (cut) snap();
@@ -517,7 +528,7 @@ const res = () => A.res;
 function flightCam(x, y, z, dt) {
   const pb = A.pb, bp = V3(x, y, z), h = H(), inp = A.inp, d = aimDir(inp.aim), r = new THREE.Vector3().crossVectors(d, UP);
   world.focus = bp;
-  if (inp.club === 'PT' && h.kind === 'putt' && A.frame && pb.framed !== false) { if (pb.framed == null) pb.framed = Math.hypot(h.pin.x - A.res.sim.samples[0], h.pin.y - A.res.sim.samples[1]) > 2.2; if (pb.framed) { cam.tPos.copy(A.frame.pos); cam.tLook.copy(A.frame.look).lerp(bp, 0.3); cam.k = 2; cam.kl = 2.2; return; } }
+  if (inp.club === 'PT' && h.kind === 'putt' && A.frame && pb.framed !== false) { if (pb.framed == null) pb.framed = true; if (pb.framed) { cam.tPos.copy(A.frame.pos); cam.tLook.copy(A.frame.look).lerp(bp, 0.3); cam.k = 2; cam.kl = 2.2; return; } }
   if (inp.club === 'PT') { // putts: one gentle follow that keeps the address camera's offset (closing in a little), no swoop or cut
     if (!pb.off) { pb.off = cam.pos.clone().sub(bp); pb.lk = cam.look.clone().sub(bp); }
     const u = ease(Math.min(1, pb.t / 1.6)), off = pb.off.clone().multiplyScalar(lerp(1, 0.78, u));
@@ -705,6 +716,8 @@ function step(dt, noRender) {
   cam.pos.lerp(cam.tPos, kp); cam.look.lerp(cam.tLook, kl);
   // keep the camera above ground
   if (world.hAt) { const gz = world.hAt(cam.pos.x, -cam.pos.z) + 0.6; if (cam.pos.y < gz) cam.pos.y = gz; }
+  if (A.s && H().kind === 'putt' && world.hAt && ['aim', 'swing', 'downswing', 'flight', 'settle', 'handoff'].includes(A.mode)) { // never inside or behind a bank: lift until the ball is in clear view
+    const bpos = world.ball.position.clone().add(new THREE.Vector3(0, 0.03, 0)); for (let k = 0; k < 30 && terrainBlocks(cam.pos, bpos); k++) cam.pos.y += 0.2; }
   camera.position.copy(cam.pos);
   if ((A.mode === 'flight' || A.mode === 'replay') && !(A.res && A.res.club === 'PT')) camera.position.add(new THREE.Vector3(Math.sin(A.t * 1.3) * 0.07 + Math.sin(A.t * 3.1) * 0.025, Math.sin(A.t * 1.7 + 1) * 0.05, Math.cos(A.t * 1.1) * 0.06));
   if (A.shake > 0) { A.shake -= dt; const s = A.shake * 0.35; camera.position.add(new THREE.Vector3((Math.random() - 0.5) * s, (Math.random() - 0.5) * s, (Math.random() - 0.5) * s)); }
@@ -772,6 +785,7 @@ function ballCheck() {
   // 2) in the frustum and past the near plane
   camera.updateMatrixWorld(); const ndc = B.position.clone().project(camera), dist = camera.position.distanceTo(B.position);
   if (Math.abs(ndc.x) > 1 || Math.abs(ndc.y) > 1 || ndc.z > 1 || dist < camera.near + 0.05) fail('offscreen', [+ndc.x.toFixed(2), +ndc.y.toFixed(2), +dist.toFixed(2)]);
+  if (h.kind === 'putt' && world.hAt) { const gz = world.hAt(camera.position.x, -camera.position.z); if (camera.position.y < gz + 0.5) fail('camLow', +(camera.position.y - gz).toFixed(2)); if (terrainBlocks(camera.position, B.position.clone().add(new THREE.Vector3(0, 0.03, 0)))) fail('terrainBlocks', 1); }
   // 3) not occluded (at address and on putts): the first opaque thing on the camera->ball ray is the ball
   if (atAddr || (rolling && A.res.club === 'PT' && A.pb.t > 0.3) || resting) { const dir = B.position.clone().sub(camera.position).normalize(); _rc.set(camera.position, dir); _rc.near = camera.near; _rc.far = dist + 1;
     const cands = []; world.scene.traverseVisible(ob => { const mt = ob.material; if (!ob.isMesh || ob === B || ob === world.blob || ob.userData.thin || (ob.geometry && ob.geometry.isInstancedBufferGeometry)) return; if (mt && (mt.transparent || mt.depthWrite === false)) return; cands.push(ob); }); _rc.camera = camera;

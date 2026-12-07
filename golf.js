@@ -212,7 +212,7 @@
       else if (f[0] === 'tilt') h += f[1] * x + f[2] * y;
       else if (f[0] === 'ridge') { var q = segInfo([[f[1], f[2], 0], [f[3], f[4], 0]], x, y); h += f[6] * Math.exp(-(q.d * q.d) / (f[5] * f[5])); }
       else if (f[0] === 'volcano') { dx = x - f[1]; dy = y - f[2]; var rr = Math.sqrt(dx * dx + dy * dy); h += f[4] * (1 - sstep(f[5], f[3], rr)); } }
-    var B = D.bunkers || []; for (var k = 0; k < B.length; k++) { var bq = ell(B[k], x, y); if (bq < 1) h -= 0.13 * (1 - sstep(0.2, 1.0, bq)); }
+    var B = D.bunkers || []; for (var k = 0; k < B.length; k++) { var bq = ell(B[k], x, y); if (bq < 1) h -= 0.09 * (1 - sstep(0, 1.0, bq)); } // shallow smooth bowl (a deeper, tighter one bent more than the drawn turf could follow)
     return h;
   }
   function puttHeight(H, x, y, dry) { // dry: the height without the drop into water (renderer's shoreline only)

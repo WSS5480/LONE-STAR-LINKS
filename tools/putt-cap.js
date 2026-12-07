@@ -30,8 +30,12 @@ const VW = +process.argv[2] || 390, VH = +process.argv[3] || 844, COURSE = proce
     if (m !== 'aim') { await adv(4); continue; }
     const st = await G(() => { const s = __golf.A.s; return { h: s.h, n: s.balls[s.turn].strokes, p: s.turn }; });
     if (st.n === 0 && !seenMid['t' + st.h]) { seenMid['t' + st.h] = 1; await adv(4); await shot(String(10 + st.h * 2) + '-h' + (st.h + 1) + '-tee'); console.log('perf h' + (st.h + 1), JSON.stringify(await G(() => __golf.info()))); }
-    if (st.n === 1 && !seenMid[st.h]) { seenMid[st.h] = 1; await adv(4); await shot(String(11 + st.h * 2) + '-h' + (st.h + 1) + '-mid'); }
-    const t0 = Date.now(); const plan = await G(() => __golf.auto.plan({})); plan_ms.push(Date.now() - t0);
+    if (st.n === 1 && !seenMid[st.h]) { seenMid[st.h] = 1; await adv(4); await shot(String(11 + st.h * 2) + '-h' + (st.h + 1) + '-second'); }
+    const t0 = Date.now(); let plan = await G(() => __golf.auto.plan({}));
+    // player 1's tee shot is played to finish against a bank / in a bowl, so the second putt starts from an awkward spot
+    if (st.n === 0 && st.p === 0) { const bk = await G(() => { const Gx = window.Golf, s = __golf.A.s, H = Gx.holeOf(s), b = s.balls[s.turn], sd = __golf.nextSeed(); let best = null;
+        for (let a = -1.3; a <= 1.3001; a += 0.05) for (let pw = 0.12; pw <= 1.0001; pw += 0.04) { const r = Gx.applyShot(s, { p: s.turn, club: 'PT', aim: H.teeHead + a, power: +pw.toFixed(2), seed: sd }).result; if (r.holed || r.penalty || r.endD < 0.9 || r.endD > 2.2) continue; const e = Gx.playE(H, r.sim.rest.x, r.sim.rest.y), rode = r.sim.events.some(ev => ev.type === 'rail') ? 0.3 : 0; const sc = Math.abs(e + 0.12) - rode; if (!best || sc < best.sc) best = { sc, aim: +(H.teeHead + a).toFixed(5), power: +pw.toFixed(2), e }; }
+        return best; }); if (bk) { plan = { aim: bk.aim, power: bk.power }; } } plan_ms.push(Date.now() - t0);
     const cur = await G(() => __golf.A.aim), dx = (plan.aim - cur) / 0.0011;
     if (Math.abs(dx) > 0.01) { const y = VH * 0.36, x0 = VW * 0.5; await G(([x, y]) => __golf.down(x, y), [x0, y]); for (let i = 1; i <= 6; i++) { await G(([x, y]) => __golf.move(x, y), [x0 + dx * i / 6, y]); await adv(1); } await G(([x, y]) => __golf.up(x, y), [x0 + dx, y]); await adv(2); }
     const pad = await rect('#pad'), R = pad.w / 2, x0 = pad.x, y0 = pad.y - R * 0.45, back = plan.power * R * 0.85;
