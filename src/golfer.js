@@ -31,8 +31,8 @@ function ik(a, c, l1, l2, pole) { // two-bone IK: root a, target c, returns the 
 export class Golfer {
   constructor(T) {
     this.group = new THREE.Group(); this.u = 0; this.putt = false; this.club = '7I'; this.len = 0.95; this.look = 0;
-    const L = c => new THREE.MeshLambertMaterial({ color: c });
-    this.mShirt = L(0xffffff); this.mPants = L(0xd8c9a4); this.mSkin = L(0xc98f68); this.mShoe = L(0xf3f0ea); this.mCap = L(0x1d2733); this.mGlove = L(0xf8f8f8); this.mHair = L(0x5a4330);
+    const L = (c, r) => new THREE.MeshStandardMaterial({ color: c, roughness: r == null ? 0.85 : r, metalness: 0 });
+    this.mShirt = L(0xffffff, 0.9); this.mPants = L(0xb3a27c, 0.92); this.mSkin = L(0xb97a55, 0.6); this.mShoe = L(0xf3f0ea, 0.5); this.mCap = L(0x1d2733); this.mGlove = L(0xf8f8f8, 0.7); this.mHair = L(0x3b2a1d, 0.7); this.mTrim = L(0x1d2733, 0.8);
     this.mShaft = new THREE.MeshStandardMaterial({ color: 0xc8ccd2, metalness: 0.8, roughness: 0.3 }); this.mHead = new THREE.MeshStandardMaterial({ color: 0x22252a, metalness: 0.6, roughness: 0.35 });
     // limbs: unit cylinders (base at 0, top at 1) stretched between joints, with spheres at the joints
     const cyl = (r0, r1, m) => { const g = new THREE.CylinderGeometry(r1, r0, 1, 14, 1); g.translate(0, 0.5, 0); const mesh = new THREE.Mesh(g, m); mesh.castShadow = true; this.group.add(mesh); return mesh; };
@@ -43,19 +43,23 @@ export class Golfer {
       pelvis: lathe([[0.02, -0.13], [0.11, -0.12], [0.15, -0.04], [0.145, 0.06], [0.135, 0.1], [0.02, 0.11]], this.mPants),
       belt: lathe([[0.139, 0.045], [0.141, 0.075]], L(0x2a1d14)),
       uArmL: cyl(0.05, 0.043, this.mSkin), uArmR: cyl(0.05, 0.043, this.mSkin), fArmL: cyl(0.042, 0.033, this.mSkin), fArmR: cyl(0.042, 0.033, this.mSkin),
-      slvL: cyl(0.066, 0.06, this.mShirt), slvR: cyl(0.066, 0.06, this.mShirt),
+      slvL: cyl(0.066, 0.06, this.mShirt), slvR: cyl(0.066, 0.06, this.mShirt), bandL: cyl(0.0615, 0.0615, this.mTrim), bandR: cyl(0.0615, 0.0615, this.mTrim),
       thighL: cyl(0.088, 0.066, this.mPants), thighR: cyl(0.088, 0.066, this.mPants), shinL: cyl(0.064, 0.048, this.mPants), shinR: cyl(0.064, 0.048, this.mPants), neck: cyl(0.05, 0.045, this.mSkin)
     };
+    this.collar = new THREE.Mesh(new THREE.TorusGeometry(0.068, 0.02, 8, 18), this.mShirt); this.collar.castShadow = true; this.group.add(this.collar);
     this.joints = { shL: ball(0.072, this.mShirt), shR: ball(0.072, this.mShirt), elL: ball(0.044, this.mSkin), elR: ball(0.044, this.mSkin), knL: ball(0.068, this.mPants), knR: ball(0.068, this.mPants), hpL: ball(0.09, this.mPants), hpR: ball(0.09, this.mPants) };
     const add = (g, m) => { const o = new THREE.Mesh(g, m); o.castShadow = true; this.group.add(o); return o; };
     this.head = new THREE.Group(); this.group.add(this.head);
     const hd = new THREE.Mesh(new THREE.SphereGeometry(0.105, 16, 12), this.mSkin); hd.scale.set(0.92, 1.08, 1); hd.castShadow = true; this.head.add(hd);
+    [-1, 1].forEach(sd => { const ear = new THREE.Mesh(new THREE.SphereGeometry(0.025, 8, 6), this.mSkin); ear.scale.set(0.5, 1, 0.8); ear.position.set(sd * 0.095, -0.005, -0.005); this.head.add(ear); });
+    const nose = new THREE.Mesh(new THREE.SphereGeometry(0.022, 8, 6), this.mSkin); nose.scale.set(0.8, 1, 1.2); nose.position.set(0, -0.015, 0.1); this.head.add(nose);
+    const back = new THREE.Mesh(new THREE.SphereGeometry(0.104, 14, 10, 0, Math.PI * 2, Math.PI * 0.35, Math.PI * 0.4), this.mHair); back.rotation.x = 0.5; back.position.set(0, -0.005, -0.012); this.head.add(back);
     const capTop = new THREE.Mesh(new THREE.SphereGeometry(0.112, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), this.mCap); capTop.position.y = 0.025; capTop.castShadow = true; this.head.add(capTop);
     const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.012, 16, 1, false, -Math.PI / 2, Math.PI), this.mCap); brim.scale.set(1, 1, 1.4); brim.position.set(0, 0.03, 0); brim.rotation.y = Math.PI / 2; this.head.add(brim); this.brim = brim;
     const hair = new THREE.Mesh(new THREE.SphereGeometry(0.108, 12, 8, 0, Math.PI * 2, Math.PI / 2, Math.PI / 4), this.mHair); hair.position.y = 0.01; this.head.add(hair);
-    const shoeG = new THREE.SphereGeometry(0.075, 14, 8); shoeG.scale(0.8, 0.55, 1.75); shoeG.translate(0, 0.0, 0.05); this.shoeL = add(shoeG, this.mShoe); this.shoeR = add(shoeG, this.mShoe);
-    this.handL = add(new THREE.SphereGeometry(0.045, 10, 8), this.mGlove); this.handR = add(new THREE.SphereGeometry(0.043, 10, 8), this.mSkin);
-    this.shaft = add(new THREE.CylinderGeometry(0.0075, 0.0055, 1, 6), this.mShaft); this.grip = add(new THREE.CylinderGeometry(0.014, 0.012, 0.26, 8), L(0x111111));
+    const shoeG = new THREE.SphereGeometry(0.075, 14, 8); shoeG.scale(0.8, 0.55, 1.75); shoeG.translate(0, 0.0, 0.05); this.shoeL = add(shoeG, this.mShoe); this.shoeR = add(shoeG, this.mShoe); const soleG = new THREE.BoxGeometry(0.1, 0.022, 0.27); soleG.translate(0, -0.035, 0.05); [this.shoeL, this.shoeR].forEach(sh => sh.add(new THREE.Mesh(soleG, L(0x2a2420))));
+    const hG = new THREE.SphereGeometry(0.044, 12, 9); hG.scale(0.85, 1.25, 1); this.handL = add(hG, this.mGlove); this.handR = add(hG, this.mSkin);
+    this.shaft = add(new THREE.CylinderGeometry(0.0085, 0.006, 1, 8), this.mShaft); this.grip = add(new THREE.CylinderGeometry(0.014, 0.012, 0.26, 8), L(0x111111));
     this.clubHead = new THREE.Group(); this.group.add(this.clubHead);
     this.heads = {
       wood: new THREE.Mesh(new THREE.SphereGeometry(0.06, 14, 10), this.mHead), iron: new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.05, 0.016), new THREE.MeshStandardMaterial({ color: 0xd9dde2, metalness: 0.9, roughness: 0.25 })),
@@ -65,7 +69,7 @@ export class Golfer {
     this.sprite = null;
     this.pose();
   }
-  setColor(c) { this.mShirt.color.set(c); const k = new THREE.Color(c); const lum = k.r * 0.3 + k.g * 0.59 + k.b * 0.11; this.mCap.color.set(lum > 0.75 ? 0x1d2733 : 0xf4f2ec); }
+  setColor(c) { this.mShirt.color.set(c); const k = new THREE.Color(c); const lum = k.r * 0.3 + k.g * 0.59 + k.b * 0.11; const acc = lum > 0.75 ? 0x1d2733 : 0xf4f2ec; this.mCap.color.set(acc); this.mTrim.color.set(acc); }
   setClub(id) { this.club = id; const C = window.Golf.CLUB[id]; this.len = C ? C.len : 0.95; this.putt = id === 'PT'; this.heads.wood.visible = /DR|3W|5W/.test(id); this.heads.iron.visible = !this.heads.wood.visible && !this.putt; this.heads.putter.visible = this.putt; }
   // place at the ball (three coords) facing the aim (engine heading)
   place(pos, aim) { this.group.position.copy(pos); this.group.rotation.y = Math.PI - aim; }
@@ -96,7 +100,7 @@ export class Golfer {
     const elL = ik(shL, gripL, 0.29, 0.27, pole.clone().add(V(0, 0, 0.4))), elR = ik(shR, gripR, 0.29, 0.27, pole.clone().add(V(0, 0, -0.4)));
     const P = this.parts;
     this.limb(P.uArmL, shL, elL); this.limb(P.fArmL, elL, gripL); this.limb(P.uArmR, shR, elR); this.limb(P.fArmR, elR, gripR);
-    this.limb(P.slvL, shL, shL.clone().lerp(elL, 0.5)); this.limb(P.slvR, shR, shR.clone().lerp(elR, 0.5));
+    this.limb(P.slvL, shL, shL.clone().lerp(elL, 0.5)); this.limb(P.slvR, shR, shR.clone().lerp(elR, 0.5)); this.limb(P.bandL, shL.clone().lerp(elL, 0.46), shL.clone().lerp(elL, 0.51)); this.limb(P.bandR, shR.clone().lerp(elR, 0.46), shR.clone().lerp(elR, 0.51));
     const J = this.joints; J.shL.position.copy(shL); J.shR.position.copy(shR); J.elL.position.copy(elL); J.elR.position.copy(elR);
     this.handL.position.copy(gripL); this.handR.position.copy(gripR);
     // legs: knees flexed forward, trail heel up in the finish
@@ -112,6 +116,7 @@ export class Golfer {
     P.pelvis.position.copy(pel); P.pelvis.quaternion.copy(qs).multiply(new THREE.Quaternion().setFromAxisAngle(V(0, 1, 0), hp)); P.pelvis.scale.set(0.78, 1, 1);
     P.belt.position.copy(pel); P.belt.quaternion.copy(P.pelvis.quaternion); P.belt.scale.set(0.8, 1, 1.02);
     P.torso.position.copy(pel).addScaledVector(spineDir, 0.08); P.torso.quaternion.copy(qs).multiply(new THREE.Quaternion().setFromAxisAngle(V(0, 1, 0), sh)); P.torso.scale.set(0.7, 1, 1.05);
+    this.collar.position.copy(chest).addScaledVector(spineDir, 0.01); this.collar.quaternion.setFromUnitVectors(V(0, 0, 1), spineDir);
     const neckTop = chest.clone().addScaledVector(spineDir, 0.14).add(V(-0.03, 0.02, 0));
     this.limb(P.neck, chest.clone().addScaledVector(spineDir, 0.0), neckTop);
     this.head.position.copy(neckTop).add(V(-0.04, 0.09, 0));

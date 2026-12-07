@@ -77,7 +77,7 @@
         bunkers: [[-15, 236, 10, 5, 0.25, 1], [33, 366, 5.5, 10, -0.3, 1], [56, 386, 10, 4, -0.4, 1], [8, 288, 4, 6, 0.4, 1]],
         water: { shapes: [[54, 175, 14, 34, -0.12], [62, 228, 18, 32, -0.2], [70, 284, 22, 30, -0.1], [69, 330, 16, 22, 0.2], [67, 349, 9, 8, 0]], depth: 1.4 },
         path: [[-14, 8], [-20, 80], [-28, 170], [-24, 250], [-6, 320], [18, 360]],
-        trees: { n: 170, mix: { oak: 0.45, mesq: 0.35, palm: 0.2 }, keep: [[54, 352, 18]], rows: [[[-34, 30], [-38, 140], [-40, 250], [-20, 340]], [[44, 40], [42, 120]]] },
+        trees: { n: 330, mix: { oak: 0.45, mesq: 0.35, palm: 0.2 }, keep: [[54, 352, 18]], rows: [[[-34, 30], [-38, 140], [-40, 250], [-20, 340]], [[44, 40], [42, 120]]] },
         palmsAt: [[46, 150], [82, 200], [92, 260], [96, 320], [86, 352], [60, 395], [70, 392]],
         ob: 62, elev: { a: 3.5, trend: -1.5 }
       },
@@ -90,7 +90,7 @@
         waste: [[-2, 48, 16, 9, 0.3], [6, 66, 10, 6, -0.5]],
         water: null,
         path: [[14, 6], [20, 60], [22, 120], [16, 160]],
-        trees: { n: 120, mix: { mesq: 0.65, oak: 0.25, palm: 0.1 }, keep: [], rows: [[[-26, 20], [-30, 90], [-30, 150]], [[22, 30], [28, 100]]] },
+        trees: { n: 240, mix: { mesq: 0.65, oak: 0.25, palm: 0.1 }, keep: [], rows: [[[-26, 20], [-30, 90], [-30, 150]], [[22, 30], [28, 100]]] },
         palmsAt: [[-34, 172], [24, 176]],
         ob: 52, elev: { a: 2.5, trend: 0 }
       },
@@ -103,7 +103,7 @@
         waste: [[-30, 150, 10, 30, 0.35], [-46, 200, 9, 22, 0.6]],
         water: { shapes: [[-166, 398, 17, 12, 0.4], [-146, 396, 12, 7, 0.1], [-178, 412, 8, 9, 0]], depth: 1.2 },
         path: [[14, 8], [20, 100], [22, 200], [6, 270], [-40, 330], [-100, 380], [-128, 404]],
-        trees: { n: 230, mix: { mesq: 0.5, oak: 0.35, palm: 0.15 }, keep: [], rows: [], thicket: [[-40, 175, 22, 60, 0.45], [-62, 210, 14, 22, 0.5]] },
+        trees: { n: 400, mix: { mesq: 0.5, oak: 0.35, palm: 0.15 }, keep: [], rows: [], thicket: [[-40, 175, 22, 60, 0.45], [-62, 210, 14, 22, 0.5]] },
         palmsAt: [[-180, 384], [-186, 430], [-120, 448], [30, 170]],
         ob: 60, elev: { a: 4, trend: 3.5 }
       }
@@ -157,7 +157,9 @@
     if (raw) return h;
     var c = corr(H, x, y);
     var fw = sstep(c.w + 6, c.w - 2, c.d); // 1 inside fairway: smoother there
-    h -= fbm(x / 34, y / 34, s + 5, 3) * 0.55 * fw;
+    h -= fbm(x / 34, y / 34, s + 5, 3) * 0.3 * fw;
+    h += fbm(x / 58, y / 58, s + 11, 2) * 1.1; // rolling fairways
+    h += Math.max(0, Math.sin(clamp((c.d - c.w - 2) / 14, 0, 1) * Math.PI)) * 1.3 * (0.55 + 0.45 * vnoise(c.along / 30, 3.3, s + 13)); // mounds along the rough
     h += sstep(c.w + 14, c.w + 60, c.d) * 5 + sstep(D.ob - 5, D.ob + 40, c.d) * 9 * (0.6 + 0.4 * vnoise(x / 40, y / 40, s + 9));
     return h;
   }
@@ -168,10 +170,10 @@
     var D = H.def, h = baseH(H, x, y);
     // tee box
     var tdx = x - H.tee.x, tdy = y - H.tee.y, ch = Math.cos(H.teeHead), sh = Math.sin(H.teeHead), tu = Math.abs(tdx * ch - tdy * sh), tv = Math.abs(tdx * sh + tdy * ch) - 2;
-    var td = Math.max(tu - 6, tv - 6, 0); h = lerp(h, H.teeH, 1 - sstep(0, 7, td));
+    var td = Math.max(tu - 6, tv - 6, 0), k1 = 1 - sstep(0, 2.2, td); h = lerp(h, H.teeH - 0.9, (1 - sstep(2.2, 8, td)) * (1 - k1)); h = lerp(h, H.teeH, k1);
     // bunkers: scooped bowls with a raised lip on the green side
     var B = D.bunkers || [];
-    for (var i = 0; i < B.length; i++) { var bq = ell(B[i], x, y) * (1 + 0.06 * vnoise(x / 3, y / 3, i + H.seed)); if (bq < 1.5) h += -0.9 * (B[i][5] || 1) * (1 - sstep(0.3, 1.02, bq)) + 0.35 * Math.max(0, 1 - Math.abs(bq - 1.12) / 0.18); }
+    for (var i = 0; i < B.length; i++) { var bq = ell(B[i], x, y) * (1 + 0.06 * vnoise(x / 3, y / 3, i + H.seed)); if (bq < 1.5) h += -1.15 * (B[i][5] || 1) * (1 - sstep(0.45, 1.0, bq)) + 0.55 * Math.max(0, 1 - Math.abs(bq - 1.1) / 0.2); }
     // waste / dry arroyo: shallow sandy wash
     var W = D.waste || [];
     for (var k = 0; k < W.length; k++) { var wq = ell(W[k], x, y); if (wq < 1.4) h -= 0.6 * (1 - sstep(0.4, 1.3, wq)); }
@@ -180,6 +182,7 @@
     // green + its collar
     var gq = ell([H.green.c[0], H.green.c[1], H.green.rx, H.green.ry, H.green.rot], x, y);
     if (gq < 2.2) h = lerp(h, greenPlane(H, x, y), 1 - sstep(1.0, 1.0 + 9 / H.gMin, gq));
+    if (gq > 1.12 && gq < 2.3) h += 1.0 * Math.max(0, 1 - Math.abs(gq - 1.55) / 0.4) * (0.5 + 0.5 * vnoise(Math.atan2(y - H.green.c[1], x - H.green.c[0]) * 2, 1.7, H.seed + 21));
     if (D.water && waterQ(H, x, y) < 1) h = Math.min(h, H.waterLevel - 0.12);
     return h;
   }
@@ -209,9 +212,9 @@
   }
   // ------------------------------------------------------------------ trees (deterministic per hole; physics and the renderer share them)
   var TREE = {
-    oak: { trunkR: 0.38, base: 2.4, cz: 5.6, R: 5.2, Rz: 3.3 },
-    mesq: { trunkR: 0.22, base: 1.4, cz: 3.4, R: 4.2, Rz: 1.9 },
-    palm: { trunkR: 0.24, base: 10.5, cz: 11.4, R: 3.1, Rz: 1.6 }
+    oak: { trunkR: 0.4, base: 2.2, cz: 5.4, R: 5.6, Rz: 3.2 },
+    mesq: { trunkR: 0.22, base: 1.6, cz: 4.4, R: 3.6, Rz: 2.4 },
+    palm: { trunkR: 0.22, base: 10.8, cz: 11.8, R: 2.4, Rz: 1.4 }
   };
   function mkTree(type, x, y, s) { var t = TREE[type]; return { type: type, x: x, y: y, s: s, trunkR: t.trunkR * s, base: t.base * s, cz: t.cz * s, R: t.R * s, Rz: t.Rz * s, rot: h2(x * 7, y * 7, 5) * 6.283 }; }
   function plantTrees(H) {
@@ -227,7 +230,11 @@
     }
     function pick() { var u = r(), a = 0; for (var k in T.mix) { a += T.mix[k]; if (u < a) return k; } return 'mesq'; }
     (D.palmsAt || []).forEach(function (p) { out.push(mkTree('palm', p[0], p[1], 0.9 + r() * 0.3)); });
-    (T.rows || []).forEach(function (row) { for (var i = 0; i < row.length - 1; i++) { var a = row[i], c = row[i + 1], L = Math.hypot(c[0] - a[0], c[1] - a[1]); for (var d = 0; d < L; d += 13) { var t = d / L, x = lerp(a[0], c[0], t) + gauss(r) * 2.5, y = lerp(a[1], c[1], t) + gauss(r) * 3; if (ok(x, y)) out.push(mkTree(r() < 0.6 ? 'oak' : 'mesq', x, y, 0.85 + r() * 0.35)); } } });
+    (T.rows || []).forEach(function (row) { for (var i = 0; i < row.length - 1; i++) { var a = row[i], c = row[i + 1], L = Math.hypot(c[0] - a[0], c[1] - a[1]); for (var d = 0; d < L; d += 8) { var t = d / L, x = lerp(a[0], c[0], t) + gauss(r) * 2.5, y = lerp(a[1], c[1], t) + gauss(r) * 3; if (ok(x, y)) out.push(mkTree(r() < 0.6 ? 'oak' : 'mesq', x, y, 0.85 + r() * 0.35)); } } });
+    // tree lines framing the hole: both sides of the route, beyond the rough
+    for (var fi = 0; fi < D.route.length - 1; fi++) { var A0 = D.route[fi], A1 = D.route[fi + 1], FL = Math.hypot(A1[0] - A0[0], A1[1] - A0[1]), nx = (A1[1] - A0[1]) / FL, ny = -(A1[0] - A0[0]) / FL;
+      for (var fd = 0; fd < FL; fd += 7) { var ft = fd / FL, cx0 = lerp(A0[0], A1[0], ft), cy0 = lerp(A0[1], A1[1], ft), fw = lerp(A0[2], A1[2], ft);
+        [-1, 1].forEach(function (sd) { for (var layer = 0; layer < 2; layer++) { var off = fw + 24 + layer * 11 + r() * 8, x = cx0 + nx * off * sd + gauss(r) * 2, y = cy0 + ny * off * sd + gauss(r) * 2; if (ok(x, y, 5.5)) out.push(mkTree(r() < 0.5 ? 'oak' : 'mesq', x, y, 0.85 + r() * 0.4)); } }); } }
     (T.thicket || []).forEach(function (e) { for (var n = 0; n < 160; n++) { var a = r() * 6.283, q = Math.sqrt(r()), u = Math.cos(a) * q * e[2], v = Math.sin(a) * q * e[3], c = Math.cos(e[4]), s = Math.sin(e[4]); var x = e[0] + u * c - v * s, y = e[1] + u * s + v * c; if (ok(x, y, 4.2)) out.push(mkTree('mesq', x, y, 0.75 + r() * 0.45)); } });
     var tries = 0, n0 = out.length;
     while (out.length - n0 < T.n && tries++ < T.n * 40) {
@@ -365,12 +372,12 @@
           if (surf === 'sand' && first) ev.push({ t: t, type: 'sand', x: p[0], y: p[1], z: p[2] });
           bounces++;
           var tx = v[0] - vn2 * n[0], ty = v[1] - vn2 * n[1], tz = v[2] - vn2 * n[2];
-          var e = sp.e * clamp(1.15 - spd2 / 90, 0.45, 1.1), keepT = 1 - sp.fr * (first ? 1 : 0.6);
+          var e = sp.e * clamp(1.15 - spd2 / 90, 0.45, 1.1), keepT = 1 - Math.min(0.92, sp.fr * (first ? 1 : 0.6) * (1 + (surf === 'green' || surf === 'fringe' ? 0.9 : 0.3) * Math.sin(inAng)));
           // backspin bites: with a wedge on the green the ball checks and can even suck back
-          var tm = Math.hypot(tx, ty, tz) || 1, back = Math.hypot(w[0], w[1], w[2]) * BALL_R * sp.grab * (first ? 0.45 : 0.16);
+          var tm = Math.hypot(tx, ty, tz) || 1, back = Math.hypot(w[0], w[1], w[2]) * BALL_R * sp.grab * (first ? 0.3 : 0.1);
           var sideSign = (w[0] * ty - w[1] * tx) >= 0 ? 1 : -1; // spin axis vs travel: positive = backspin for this direction
           var newT = tm * keepT - back * sideSign;
-          newT = Math.max(newT, -Math.min(tm * 0.3, 1.3));
+          newT = Math.max(newT, -Math.min(tm * 0.3, 0.9));
           var k = newT / tm;
           v[0] = tx * k - vn2 * e * n[0]; v[1] = ty * k - vn2 * e * n[1]; v[2] = tz * k - vn2 * e * n[2];
           w[0] *= 0.45; w[1] *= 0.45; w[2] *= 0.45;

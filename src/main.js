@@ -7,6 +7,7 @@ import { Golfer } from './golfer.js';
 import { createUI, yd, ft, toPar } from './ui.js';
 import { createAuto } from './auto.js';
 
+var post = null;
 const G = window.Golf, SFX = window.SFX, QS = new URLSearchParams(location.search);
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v, lerp = (a, b, t) => a + (b - a) * t, ease = t => t * t * (3 - 2 * t);
 const UP = new THREE.Vector3(0, 1, 0);
@@ -14,11 +15,34 @@ const UP = new THREE.Vector3(0, 1, 0);
 const canvas = document.getElementById('gl');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
 let DPR = Math.min(window.devicePixelRatio || 1, 2); renderer.setPixelRatio(DPR);
-renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0; renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.1; renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 const camera = new THREE.PerspectiveCamera(58, 1, 0.05, 9000);
-function resize() { const w = window.innerWidth, h = window.innerHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.fov = w / h < 0.7 ? 60 : 48; camera.updateProjectionMatrix(); }
+function resize() { const w = window.innerWidth, h = window.innerHeight; renderer.setSize(w, h, false); if (typeof post !== 'undefined' && post) { post.rt.dispose(); post = null; } camera.aspect = w / h; camera.fov = w / h < 0.7 ? 60 : 48; camera.updateProjectionMatrix(); }
 window.addEventListener('resize', resize); resize();
+// post: scene -> HDR target (MSAA) -> bloom from its mips + vignette + ACES on the way to the screen
+
+function makePost() {
+  if (post) post.rt.dispose();
+  const s = renderer.getDrawingBufferSize(new THREE.Vector2());
+  const rt = new THREE.WebGLRenderTarget(s.x, s.y, { type: THREE.HalfFloatType, samples: 4 }); rt.texture.generateMipmaps = true; rt.texture.minFilter = THREE.LinearMipmapLinearFilter;
+  const mat = new THREE.ShaderMaterial({ uniforms: { tex: { value: rt.texture } }, depthTest: false, depthWrite: false,
+    vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }',
+    fragmentShader: `uniform sampler2D tex; varying vec2 vUv;
+      void main(){ vec3 c = texture2D(tex, vUv).rgb; vec3 b = textureLod(tex, vUv, 3.0).rgb * 0.45 + textureLod(tex, vUv, 5.0).rgb * 0.55;
+        c += max(b - vec3(0.9), vec3(0.0)) * 0.6; float v = length((vUv - 0.5) * vec2(1.0, 1.15)); c *= mix(1.0, 0.7, smoothstep(0.38, 0.9, v));
+        gl_FragColor = vec4(c, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }` });
+  const sc = new THREE.Scene(); sc.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat));
+  post = { rt, scene: sc, cam: new THREE.Camera() };
+}
+function renderFrame() {
+  renderer.info.autoReset = false; renderer.info.reset();
+  if (A.q < 2 && !QS.has('nopost')) { if (!post) makePost(); renderer.setRenderTarget(post.rt); renderer.render(world.scene, camera); renderer.setRenderTarget(null); renderer.render(post.scene, post.cam); }
+  else renderer.render(world.scene, camera);
+}
 const T = makeTextures();
 const world = createWorld(renderer, T);
 loadArt(T, (got) => { if (got.length) { world.applyArt(); console.log('painted textures:', got.join(', ')); } });
@@ -134,7 +158,7 @@ function setAimCam(cut) {
     const h = H(), pin = V3(h.pin.x, h.pin.y, G.heightAt(h, h.pin.x, h.pin.y)), mid = bp.clone().lerp(pin, 0.5), dist = bp.distanceTo(pin);
     cam.tPos.copy(mid).addScaledVector(d, -(dist * 0.35 + 3)).add(new THREE.Vector3(0, dist * 0.9 + 6, 0)); cam.tLook.copy(mid); cam.k = 3;
   } else if (putt) { const h = H(), dist = Math.hypot(h.pin.x - b.x, h.pin.y - b.y); cam.tPos.copy(bp).addScaledVector(d, -3.9 - dist * 0.12).addScaledVector(r, -0.1).add(new THREE.Vector3(0, 1.75 + dist * 0.06, 0)); cam.tLook.copy(bp).addScaledVector(d, Math.min(dist, 14) * 0.75 + 1.2).add(new THREE.Vector3(0, -0.6, 0)); cam.k = 5; }
-  else { const carry = A.pred ? A.pred.carry : 150; cam.tPos.copy(bp).addScaledVector(d, -5.0).addScaledVector(r, -0.25).add(new THREE.Vector3(0, 2.45, 0)); cam.tLook.copy(bp).addScaledVector(d, 5.5).addScaledVector(r, -0.25); cam.k = 6; }
+  else { const carry = A.pred ? A.pred.carry : 150; cam.tPos.copy(bp).addScaledVector(d, -5.4).addScaledVector(r, 0.15).add(new THREE.Vector3(0, 1.75, 0)); cam.tLook.copy(bp).addScaledVector(d, 5).addScaledVector(r, 0.15); cam.k = 6; }
   cam.kl = cam.k; if (cut) snap();
   world.focus = bp;
 }
@@ -270,9 +294,9 @@ function flightCam(x, y, z, dt) {
   const pb = A.pb, bp = V3(x, y, z), h = H(), inp = A.inp, d = aimDir(inp.aim), r = new THREE.Vector3().crossVectors(d, UP);
   world.focus = bp;
   if (inp.club === 'PT' || !pb.long) { // short game: ride behind and above the ball
-    const back = inp.club === 'PT' ? 2.8 : 7, up = inp.club === 'PT' ? 1.3 : 3.2;
+    const back = inp.club === 'PT' ? 2.3 : 7, up = inp.club === 'PT' ? 0.9 : 3.2;
     if (pb.t < 0.2) return;
-    cam.tPos.copy(bp).addScaledVector(d, -back).add(new THREE.Vector3(0, up, 0)); cam.tLook.copy(bp).addScaledVector(d, 3); cam.k = 2.6; cam.kl = 8; return;
+    cam.tPos.copy(bp).addScaledVector(d, -back).addScaledVector(r, inp.club === 'PT' ? 1.2 : 0).add(new THREE.Vector3(0, up, 0)); cam.tLook.copy(bp).addScaledVector(d, 3); cam.k = 2.6; cam.kl = 8; return;
   }
   // long shots: hold on the golfer a beat, chase, then cut to a camera waiting near the landing
   if (pb.t < 0.32) { cam.tLook.lerp(bp, 0.15); cam.k = 1; return; }
@@ -289,7 +313,7 @@ function flightCam(x, y, z, dt) {
       const surf = G.surfaceAt(h, ex, ey), pen = world.treeNear(ex, ey, 5) * 50 + (surf === 'ob' ? 30 : 0) + (surf === 'deep' ? 4 : 0) + (surf === 'water' ? 2 : 0) + q[2] + Math.abs(q[0]) * 0.05;
       if (pen < best) { best = pen; cp = c; }
     }
-    const gz = world.hAt ? world.hAt(cp.x, -cp.z) : 0; cp.y = Math.max(cp.y, gz) + 4.5;
+    const gz = world.hAt ? world.hAt(cp.x, -cp.z) : 0; cp.y = Math.max(cp.y, gz) + 1.4;
     cam.pos.copy(cp); cam.tPos.copy(cp); cam.look.copy(bp); cam.tLook.copy(bp); cam.k = 0.4; cam.kl = 10; A.cutFlash = 1;
   }
   if (!pb.cut) { const v = new THREE.Vector3(); const S = A.res.sim.samples, i = Math.min(Math.floor(pb.t * 60) + 6, pb.n - 1); v.copy(V3(S[i * 3], S[i * 3 + 1], S[i * 3 + 2])).sub(bp); v.y = 0; if (v.lengthSq() < 1e-4) v.copy(d); v.normalize();
@@ -392,7 +416,7 @@ function step(dt, noRender) {
     case 'downswing': { A.dsT += wdt; const dur = A.inp.club === 'PT' ? 0.22 : 0.16, u = lerp(A.dsFrom, 0.62, Math.min(1, Math.pow(A.dsT / dur, 1.6))); golfer.set(u); if (A.dsT >= dur) { golfer.set(0.62); impact(); } break; }
     case 'flight': playback(wdt); if (golfer.u < 1) golfer.set(Math.min(1, golfer.u + wdt * (A.inp.club === 'PT' ? 0.9 : 0.75))); break;
     case 'settle': A.settleT += dt; if (golfer.u < 1) golfer.set(Math.min(1, golfer.u + dt * 0.8)); { const b = A.res.sim.rest; const bp = V3(b.x, b.y, b.z);
-      if (A.settleT > 0.7 && A.res.out === 'ok' && !A.res.holed && A.res.club !== 'PT') { const h = H(), dp = new THREE.Vector3(h.pin.x - b.x, 0, -(h.pin.y - b.y)).normalize(); cam.tPos.copy(bp).addScaledVector(dp, -9).add(new THREE.Vector3(0, 3.2, 0)); cam.tLook.copy(bp).addScaledVector(dp, 14); cam.k = 1.3; cam.kl = 1.5; }
+      if (A.settleT > 0.7 && A.res.out === 'ok' && !A.res.holed && A.res.club !== 'PT') { const h = H(), dp = new THREE.Vector3(h.pin.x - b.x, 0, -(h.pin.y - b.y)).normalize(); cam.tPos.copy(bp).addScaledVector(dp, -11).add(new THREE.Vector3(0, 4.6, 0)); cam.tLook.copy(bp).addScaledVector(dp, 12); cam.k = 1.3; cam.kl = 1.5; }
       else cam.tLook.lerp(bp, 0.05); } if (A.settleT > (A.great ? 3.4 : A.res.holed ? 2.6 : 2.0)) afterShot(); break;
     case 'replay': replayTick(dt); break;
     case 'drop': A.dropT += dt; if (A.dropT > 1.6) { U.announce(null); beginTurn(); } break;
@@ -403,6 +427,7 @@ function step(dt, noRender) {
   // keep the camera above ground
   if (world.hAt) { const gz = world.hAt(cam.pos.x, -cam.pos.z) + 0.6; if (cam.pos.y < gz) cam.pos.y = gz; }
   camera.position.copy(cam.pos);
+  if (A.mode === 'flight' || A.mode === 'replay') camera.position.add(new THREE.Vector3(Math.sin(A.t * 1.3) * 0.07 + Math.sin(A.t * 3.1) * 0.025, Math.sin(A.t * 1.7 + 1) * 0.05, Math.cos(A.t * 1.1) * 0.06));
   if (A.shake > 0) { A.shake -= dt; const s = A.shake * 0.35; camera.position.add(new THREE.Vector3((Math.random() - 0.5) * s, (Math.random() - 0.5) * s, (Math.random() - 0.5) * s)); }
   camera.lookAt(cam.look);
   golfer.group.visible = !['flyover'].includes(A.mode);
@@ -410,7 +435,7 @@ function step(dt, noRender) {
   world.update(wdt, camera, wind);
   if (A.mode === 'flight' || A.mode === 'settle' || A.mode === 'replay') world.updTrail(camera, A.mode === 'settle' ? Math.max(0, 1 - A.settleT) : 1); else world.updTrail(camera, 0);
   if (['aim', 'swing', 'handoff', 'title', 'downswing'].includes(A.mode) && A.s) { const b = ballPos(A.mode === 'title' ? 0 : null); world.setBall(b.x, b.y, b.z, camera); }
-  if (!noRender) renderer.render(world.scene, camera);
+  if (!noRender) renderFrame();
 }
 function quality(raw) { // judged on real elapsed time, never in frame-stepped captures
   if (A.manual || A.q >= 3) return; const q = qAcc; q.cool -= raw; if (raw > 250) return; q.n++; q.sum += raw; if (q.n < 90 && q.sum < 1500) return;
@@ -427,9 +452,7 @@ function loop() {
   requestAnimationFrame(loop);
 }
 if (QS.has('q')) { const q = +QS.get('q'); for (let i = 0; i < q; i++) stepDown(); }
-title();
-document.getElementById('boot').classList.add('off');
-requestAnimationFrame(loop);
+world.load().then(() => { title(); document.getElementById('boot').classList.add('off'); requestAnimationFrame(loop); });
 
 // ------------------------------------------------------------------ debug hook (capture scripts)
 function at(x, y) { return document.elementFromPoint(x, y) || canvas; }
@@ -439,7 +462,7 @@ window.__golf = {
   A, G, world, golfer, camera, swingFrom, auto,
   mode: () => A.mode, s: () => A.s, res: () => A.res, evc: () => Object.assign({}, A.evc), nextSeed: () => QS.has('seed') ? 'cap' + QS.get('seed') + '-' + A.seedN : null,
   advance(n, ms, norender) { if (!A.manual) { A.manual = true; } ms = ms || 1000 / 30; for (let i = 0; i < n; i++) step(ms / 1000, norender || i < n - 1); },
-  render: () => renderer.render(world.scene, camera),
+  render: () => renderFrame(),
   info: () => ({ calls: renderer.info.render.calls, tris: renderer.info.render.triangles, geos: renderer.info.memory.geometries, tex: renderer.info.memory.textures }),
   down(x, y) { downEl = at(x, y); pe('pointerdown', x, y, downEl); }, move(x, y) { pe('pointermove', x, y, window); }, up(x, y) { pe('pointerup', x, y, window); },
   tap(x, y) { const el = at(x, y); pe('pointerdown', x, y, el); pe('pointerup', x, y, window); el.click && el.click(); },

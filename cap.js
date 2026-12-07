@@ -76,7 +76,7 @@ const SEED = process.env.SEED || 7;
       for (const kk of ['tree', 'splash', 'cup', 'sand']) if ((e[kk] || 0) > (lastEv[kk] || 0) && caps[kk]) { await adv(kk === 'cup' ? 4 : 5); await shot(caps[kk]); caps[kk] = null; }
       lastEv = e;
       if (VIDEO && m === 'settle') { settleF = (settleF || 0) + 1; if (settleF > 40) rec = false; }
-      if (m === 'settle' && caps.result) { await adv(10); await shot(caps.result); caps.result = null; }
+      if (m === 'settle' && caps.result) { await adv(45); await shot(caps.result); caps.result = null; }
       if (!VIDEO && m === 'settle' && !did.replay && await rect('#replay')) { did.replay = 1; await adv(6); await tap('#replay'); await adv(VIDEO ? 1 : 40); await shot('replay'); }
     }
     if (caps.drop) { const m = await M(); if (m === 'drop') { await adv(10); await shot(caps.drop); } }

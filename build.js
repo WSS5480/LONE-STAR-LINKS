@@ -6,11 +6,12 @@ const fs = require('fs'), path = require('path');
 const out = 'dist';
 fs.rmSync(out, { recursive: true, force: true });
 const cp = (a, b) => { fs.mkdirSync(path.dirname(path.join(out, b)), { recursive: true }); fs.copyFileSync(a, path.join(out, b)); };
-const art = { tex: {}, golfer: null };
+const art = { tex: {}, trees: {}, golfer: null };
 if (fs.existsSync('art/tex')) for (const f of fs.readdirSync('art/tex')) {
   const m = f.match(/^([a-z_]+)\.(jpg|jpeg|png|webp)$/i); if (!m) continue;
   cp('art/tex/' + f, 'art/tex/' + f); art.tex[m[1].toLowerCase()] = 'art/tex/' + f;
 }
+if (fs.existsSync('art/trees')) for (const f of fs.readdirSync('art/trees')) { const m = f.match(/^([a-z_]+)\.(webp|png)$/i); if (!m) continue; cp('art/trees/' + f, 'art/trees/' + f); art.trees[m[1].toLowerCase()] = 'art/trees/' + f; }
 if (fs.existsSync('art/golfer.webp')) { cp('art/golfer.webp', 'art/golfer.webp'); art.golfer = { src: 'art/golfer.webp' }; if (fs.existsSync('art/golfer.json')) art.golfer.sheet = JSON.parse(fs.readFileSync('art/golfer.json', 'utf8')); }
 cp('src/vendor/three.module.min.js', 'three.module.min.js');
 const JS = ['golf.js', 'net.js', 'src/sfx.js', 'src/tex.js', 'src/world.js', 'src/golfer.js', 'src/ui.js', 'src/auto.js', 'src/main.js'];

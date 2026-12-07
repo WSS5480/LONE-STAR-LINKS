@@ -26,7 +26,7 @@ Three original holes at "Resaca Ranch" (Rio Grande Valley, Texas), fully playabl
 - `golf.test.js` — `node golf.test.js` (97 checks incl. net). Run before every commit.
 - `net.js` — online seam, no network calls: transport interface (`join/leave/sendShot/onShot/onPresence`), in-memory loopback hub, `ghost` replayer, `matchSync` glue, `roomCode`.
 - `src/index.html` — shell + all CSS. `src/main.js` — app: loop, screens/flow, trackball input, shot playback, cameras, cues, auto quality, practice tee, debug hook `window.__golf`.
-- `src/world.js` — Three.js world per hole (terrain mesh + splat shader, water shader, sky shader, hills, instanced trees/brush, flag/cup/tee markers, ball/shadow/trail, aim marker/arc, green-read grid + slope flow dots, particles, decals).
+- `src/world.js` — Three.js world per hole: terrain mesh + splat shader (crisp antialiased surface edges, first-cut band, mow stripes that follow the route, two-scale photo grass + macro colour, baked long tree shadows/AO/bunker lips), photo sky dome (fog/ambient colours sampled from it), water reflecting the same sky with reeds and a wet edge, far ridges with tree lines, photo cut-out trees/brush/reeds/tufts as camera-facing instanced billboards from one atlas (one draw call, wind sway), landmarks (windmill, water tower, ranch fence on the OB line, yardage posts, gallery rope, cart), flag/cup/tee markers, ball/shadow/trail, aim marker/arc, green-read grid + slope flow dots, particles, decals.
 - `src/golfer.js` — the golfer rig (IK arms/legs, swing-plane model, keyframed swing u: 0 address, 0.5 top, 0.62 impact, 1 finish; putting stroke).
 - `src/tex.js` — procedural textures + painted-art data swap. `src/sfx.js` — WebAudio synth (no audio files). `src/ui.js` — HUD and screens. `src/auto.js` — shot planner for the capture scripts.
 - `src/vendor/three.module.min.js` — Three.js r170, vendored (MIT). No npm at build time.
@@ -40,6 +40,8 @@ Three original holes at "Resaca Ranch" (Rio Grande Valley, Texas), fully playabl
 - **Aim**: drag left/right anywhere on the course (0.0026 rad/px, putts 0.0011). Club ▲▼, shot type NORMAL / PUNCH / FLOP (flop only with wedges). Putting shows distance, uphill/downhill in inches and which way it breaks, with slope flow dots on the green; READ adds the height-coloured grid and an overhead camera.
 - **Cameras**: flyover (Catmull-Rom over the route, skippable), aim (behind the golfer), chase (ball gets a soft glow + min 3.4 px size in flight), landing cut for shots over ~110 m (camera waits ahead of / beside the landing spot, chosen to avoid trees), short-game ride-along, putt cam, green read (READ), settle view behind the ball looking at the pin. Great shots (style ≥ 25, hole-outs, long putts) offer ▶ REPLAY: same flight from a tower cam down the line (putts: low cam behind the cup). Hit-stop 75 ms + camera kick + haptics on impact; slow motion near the cup.
 - **Auto quality**: real elapsed frame time averaged ~1.5 s; over 22 ms steps down: L1 DPR ≤1.5 + 512 shadow map, L2 DPR ≤1.25, 70% trees, no tufts, simple water, L3 DPR 1, no real-time shadows. `?q=N` forces a level, `?fps=1` shows fps. Frame-stepped captures never step down.
+- **Art in the repo** (Dec 6 round 2): `art/tex/{grass_fairway,grass_rough,grass_deep,green,sand,cart_path}.jpg` (512 px seamless) and `art/tex/sky.jpg` (wide photo, sun low on the right; mapped as a dome mirrored every 180°, its sun placed at the light's azimuth — `SUN_AZ`/`SUN_EL` and `SKY` in world.js). `art/trees/{oak,mesquite,palm,bush}.webp` cut-outs are packed into the billboard atlas at boot (`W.load`); billboard sizes come from the engine tree colliders, so what you see is what the ball hits.
+- **Post**: scene renders to a 4x MSAA half-float target, then bloom (from its mips), vignette and ACES on the way to the screen (quality levels 0–1; `?nopost` disables).
 - **Data swaps** (no code change): drop `art/tex/<name>.jpg|png|webp` with names `grass_fairway, grass_rough, grass_deep, green, sand, bark, leaves, water_normal, sky, cart_path` and rebuild. Tiles should be seamless; `sky` is equirectangular; `leaves` is used as colour over the drawn leaf alpha. `art/golfer.webp` + `art/golfer.json` (`{cols, rows, frames, height, anchorX, offsetX}`, frames = the swing from address to finish seen from behind) replaces the procedural golfer with a billboard sheet (untested with real art).
 - **URL flags**: `?seed=N` deterministic seeds (captures), `?nopractice`, `?fps=1`, `?q=N`.
 
@@ -54,12 +56,13 @@ Three original holes at "Resaca Ranch" (Rio Grande Valley, Texas), fully playabl
 ## 6. Change log
 
 - Dec 6 2026 — Build 1 (vertical slice): engine + tests, net seam, renderer, golfer rig, HUD/screens, practice tee, pass & play, scorecard drill-down, great-shot replay, captures.
+- Dec 6 2026 — Round 2 realism pass (manager: "reads as a tech demo"): photo textures/sky/tree cut-outs wired, denser framing tree lines in the engine (~470/320/630 trees per hole, colliders match the billboards), rolling fairways, mounds along the rough and round the greens, raised tees, deeper bunkers with lips, landmarks, warm sun from the right at 30°, post bloom/vignette, rebuilt golfer details (polo with collar and sleeve bands, ears/nose/hair, soled shoes, glove, thicker shaft), lower tee camera, ground-level landing cam, handheld drift in flight, putt follow cam moved off the golfer, green roll tuned (hybrid ~13 yd, 5i ~9, 7i ~4, PW ~1, SW checks ~2).
 - Dec 6 2026 — Tuning from the captures: backspin sign fixed (it was adding roll), fairway/rough friction raised (drives roll ~10–45 yd, PW ~2 yd, SW checks), greens flattened to ~1–1.5% tilt, slow balls always drop, putt scale min 2.2 m so tap-ins are possible, tiny putt pulls allowed (2% of the pad), bunker-lip grace right after impact.
 
 ## 7. Open items / known issues
 
 1. Online mode: pick the transport (Supabase Realtime likely), lobby UI, host-authoritative resting spot.
-2. Painted textures: none had landed in `art/tex/` at the end of Build 1; procedural textures are in use.
+2. Golfer is still procedural geometry (no painted sheet); the generated sheet was unusable.
 3. Golfer is a procedural low-poly rig (no face detail); a painted sprite sheet or a rigged model would raise realism.
-4. Real-device FPS not measured yet (captures run on a software GPU). Aim view is ~290k triangles / ~60 draw calls.
+4. Real-device FPS not measured yet (captures run on a software GPU). Aim view (round 2) is ~137k triangles / ~132 draw calls including the shadow pass (the golfer is ~45 small meshes; merging them would cut calls).
 5. Name not locked; check trademarks/App Store before locking.
