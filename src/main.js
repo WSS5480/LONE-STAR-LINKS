@@ -66,7 +66,7 @@ const haptic = ms => { try { navigator.vibrate && navigator.vibrate(ms); } catch
 const nextSeed = () => QS.has('seed') ? 'cap' + QS.get('seed') + '-' + (A.seedN++) : Math.random().toString(36).slice(2, 10);
 function H() { return G.holeOf(A.s); }
 function ballPos(p) { const b = A.s.balls[p == null ? A.s.turn : p], h = H(); return { x: b.x, y: b.y, z: G.heightAt(h, b.x, b.y) }; }
-const groundPx = () => (A.s && H().kind === 'putt') ? 4.2 : 3.0; // on-the-ground minimum ball radius in px (phone readable)
+const groundPx = () => (A.s && H().kind === 'putt') ? 4.2 : 3.6; // on-the-ground minimum ball radius in px (phone readable; main course 3.0 -> 3.6 in round 12b so it reads as a white dot by the club)
 function aimDir(a) { return new THREE.Vector3(Math.sin(a), 0, -Math.cos(a)); }
 
 // ------------------------------------------------------------------ flow
@@ -260,6 +260,16 @@ function holeExtent(h) { if (h._ext) return h._ext; const pts = [], bw = h.bankW
 // o.short: frame just the ball, the cup and the line between them (a follow-up putt), looking along the aim, from higher up
 const _tr = new THREE.Raycaster();
 // round 13 (main course): line of sight over the drawn height field — sampled, no raycast against the big terrain mesh (cheap every frame)
+/* round 12b: trees in the camera clearance rule. treeAt: the tree whose canopy ellipsoid (or the column round its trunk), padded by pad
+   metres, holds the point (engine x, y, z), or null. canopyClear: moves a camera position out of every padded canopy, sideways or over the
+   top, whichever is the shorter move (the billboard canopies would otherwise fill the screen). */
+function treeAt(px, py, pz, pad) { const h = H(); if (!h || !h.trees || !h.grid) return null; const cell = h.grid[Math.floor(px / 10) + ',' + Math.floor(py / 10)]; if (!cell) return null;
+  for (let i = 0; i < cell.length; i++) { const t = h.trees[cell[i]], dx = px - t.x, dy = py - t.y, hd = Math.hypot(dx, dy); if (hd > t.R + pad) continue; const gz = G.heightAt(h, t.x, t.y), rz = pz - gz, eu = hd / (t.R + pad), ez = (rz - t.cz) / (t.Rz + pad);
+    if (eu * eu + ez * ez < 1 || (hd < t.trunkR + pad && rz < t.base + 0.5 && rz > -1)) return { t, dx, dy, hd, rz }; } return null; }
+function canopyClear(p, pad) { pad = pad == null ? 1.0 : pad;
+  for (let it = 0; it < 4; it++) { const c = treeAt(p.x, -p.z, p.y, pad); if (!c) return; const t = c.t, Rh = t.R + pad, Rv = t.Rz + pad, ez = (c.rz - t.cz) / Rv;
+    const side = Math.max(Math.abs(ez) < 1 ? Rh * Math.sqrt(1 - ez * ez) : 0, c.rz < t.base + 0.5 ? t.trunkR + pad : 0) - c.hd + 0.05, up = t.cz + Rv * Math.sqrt(Math.max(0, 1 - (c.hd / Rh) * (c.hd / Rh))) + 0.05 - c.rz;
+    if (side <= up) { const ux = c.hd > 1e-3 ? c.dx / c.hd : 1, uy = c.hd > 1e-3 ? c.dy / c.hd : 0; p.x += ux * side; p.z -= uy * side; } else p.y += up; } }
 function losClear(from, to) { const L = from.distanceTo(to), n = Math.min(80, Math.ceil(L / 0.3)); for (let k = 1; k < n; k++) { const t = k / n; if (L * (1 - t) < 0.2) break; const x = from.x + (to.x - from.x) * t, z = from.z + (to.z - from.z) * t, y = from.y + (to.y - from.y) * t; if (y < world.drawnH(x, -z) + 0.05) return false; } return true; }
 function terrainBlocks(from, to) { if (!world.terrain) return false; const dir = to.clone().sub(from), L = dir.length(); dir.normalize(); _tr.set(from, dir); _tr.near = 0.05; _tr.far = Math.max(0.01, L - 0.08); return _tr.intersectObject(world.terrain, false).length > 0; }
 function puttFrame(bp, d, o) {
@@ -303,7 +313,7 @@ function setAimCam(cut) {
     cam.tPos.copy(mid).addScaledVector(d, -(dist * 0.35 + 3)).add(new THREE.Vector3(0, dist * 0.9 + 6, 0)); cam.tLook.copy(mid); cam.k = 3;
   } else if (putt && H().kind === 'putt') { const hh = H(), tg = G.puttTarget(hh, b.x, b.y), first = A.s.balls[A.s.turn].strokes === 0, fr = puttFrame(bp, d, { short: Math.hypot(hh.pin.x - b.x, hh.pin.y - b.y) <= 2.2 || (!first && tg.x === hh.pin.x && tg.y === hh.pin.y) }); cam.tPos.copy(fr.pos); cam.tLook.copy(fr.look); cam.k = 4; A.frame = fr; } // putting course: always from above — the whole hole from the tee (or round a corner), else the ball, its line and the cup (round 11)
   else if (putt) { const h = H(), dist = Math.hypot(h.pin.x - b.x, h.pin.y - b.y), kk = 1; cam.tPos.copy(bp).addScaledVector(d, -3.4 - Math.min(dist, 20) * 0.1 * kk).addScaledVector(r, -0.15).add(new THREE.Vector3(0, 1.15 + Math.min(dist, 20) * 0.05 * kk, 0)); cam.tLook.copy(bp).addScaledVector(d, Math.min(dist, 14) * 0.9 + 0.8).add(new THREE.Vector3(0, -0.35, 0)); cam.k = 5; } // low behind the ball, cup in view
-  else { const carry = A.pred ? A.pred.carry : 150; cam.tPos.copy(bp).addScaledVector(d, -6.1).addScaledVector(r, 0.2).add(new THREE.Vector3(0, 1.85, 0)); cam.tLook.copy(bp).addScaledVector(d, 5).addScaledVector(r, 0.2).add(new THREE.Vector3(0, 0.15, 0)); cam.k = 6; }
+  else { const carry = A.pred ? A.pred.carry : 150; cam.tPos.copy(bp).addScaledVector(d, -6.1).addScaledVector(r, 0.2).add(new THREE.Vector3(0, 2.1, 0)); /* round 12b: a touch higher (1.85 -> 2.1 m) */ cam.tLook.copy(bp).addScaledVector(d, 5).addScaledVector(r, 0.2).add(new THREE.Vector3(0, 0.15, 0)); cam.k = 6; }
   if (!putt && H().kind !== 'putt' && world.terrain) { // round 12: in a bunker look down into the bowl, and never let a lip or bank hide the ball at address
     const lie = A.s.balls[A.s.turn].lie; if (lie === 'sand' || lie === 'plugged') { cam.tPos.y += 0.5; cam.tPos.addScaledVector(d, 0.6); cam.tLook.y -= 1.05; } // higher, closer, tilted down: the ball sits well clear of the HUD
     const tg = bp.clone().add(new THREE.Vector3(0, 0.05, 0)); for (let k = 0; k < 25 && !losClear(cam.tPos, tg); k++) cam.tPos.y += 0.2; }
@@ -326,12 +336,13 @@ function evTime(c) { return A.manual ? nowMs() : (c.timeStamp || performance.now
 // thumb LOCKS that backswing (zone + how far back) with the golfer holding at the top; (2) roll FORWARD in one of three zones;
 // forward speed = power. Back zone x forward zone = nine shapes (Golf.zoneShot). One continuous back-then-forward drag works too.
 // RESET (shown only while a backswing is locked) cancels it.
-const ZONE_DEG = 22 * Math.PI / 180, BACK_K = 0.85; // full backswing = 0.85 x pad radius (~71 px at 390 wide), saturating
+const BACK_K = 0.85; // full backswing = 0.85 x pad radius (~71 px at 390 wide), saturating. Zones: Golf.zoneOf / backZone / fwdZone (round 12b: 13 deg side zones, 22 on putts)
 let _safeB = null; function safeBottom() { if (_safeB == null) { const d = document.createElement('div'); d.style.cssText = 'position:fixed;bottom:0;height:env(safe-area-inset-bottom);visibility:hidden'; document.body.appendChild(d); _safeB = d.getBoundingClientRect().height || 0; d.remove(); } return _safeB; }
 pad.addEventListener('touchstart', e => { if (e.cancelable) e.preventDefault(); }, { passive: false });
 pad.addEventListener('touchmove', e => { if (e.cancelable) e.preventDefault(); }, { passive: false });
 pad.style.webkitTouchCallout = 'none'; pad.style.webkitUserSelect = 'none'; pad.style.userSelect = 'none';
-function zoneOf(dx, dy) { const a = Math.atan2(dx, Math.abs(dy) + 1e-6); return Math.hypot(dx, dy) < 10 ? 0 : a < -ZONE_DEG ? -1 : a > ZONE_DEG ? 1 : 0; }
+function zoneOf(dx, dy, putt) { return G.zoneOf(dx, dy, putt == null ? A.club === 'PT' : putt); }
+function zoneTick(old, now) { if (old !== now) haptic(6); } // round 12b: a light tick when the thumb crosses into another zone
 function padDown(e) {
   SFX.unlock();
   const locked = A.lockBS && A.mode === 'swing' && !sw;
@@ -341,8 +352,8 @@ function padDown(e) {
   try { pad.setPointerCapture(e.pointerId); } catch (er) {}
   padR = pad.getBoundingClientRect().width / 2; // one layout read, on touch-down only
   const t = evTime(e), P0 = { x: e.clientX, y: e.clientY, t };
-  if (locked) { const L = A.lockBS; sw = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, pts: [P0], phase: 'fwd', locked: true, maxBack: L.maxBack, back: L.maxBack, bz: L.bz, low: P0, fwd: P0, peak: 0, moved: 0 }; U.tip(null); return; }
-  sw = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, pts: [P0], phase: 'back', maxBack: 0, back: 0, bz: 0, low: P0, fwd: null, peak: 0, moved: 0 };
+  if (locked) { const L = A.lockBS; sw = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, pts: [P0], phase: 'fwd', locked: true, maxBack: L.maxBack, back: L.maxBack, bz: L.bz, fz: null, low: P0, fwd: P0, peak: 0, moved: 0 }; U.tip(null); return; }
+  sw = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, pts: [P0], bpts: [P0], phase: 'back', maxBack: 0, back: 0, bz: 0, fz: null, low: P0, fwd: null, peak: 0, moved: 0 };
   A.mode = 'swing'; U.tip(null); U.shotInfo(null); SFX.swingBack();
 }
 function winVel(t) { // px/ms over the last ~50 ms of samples (not just the last two)
@@ -356,13 +367,15 @@ function padSample(x, y, t) {
   if (sw.phase === 'back') {
     sw.back = clamp((y - sw.y0) / (r * BACK_K), 0, 1); if (sw.back > sw.maxBack) sw.maxBack = sw.back;
     if (!A.shortTip && y > window.innerHeight - 150 - safeBottom()) { A.shortTip = true; let seen = false; try { seen = localStorage.getItem('lsl-short') === '1'; localStorage.setItem('lsl-short', '1'); } catch (er) {} if (!seen) U.tip('Short rolls work — keep your thumb on the ball'); }
-    if (y >= sw.low.y) { sw.low = { x, y, t }; sw.bz = zoneOf(x - sw.x0, y - sw.y0); }
+    if (sw.bpts.length < 400) sw.bpts.push({ x, y }); if (y >= sw.low.y) sw.low = { x, y, t };
+    { const nb = G.backZone(sw.bpts, A.club === 'PT'); zoneTick(sw.bz, nb); sw.bz = nb; } // round 12b: the dominant direction of the back roll, live
     if (sw.low.y - y > 8 && sw.maxBack > (A.club === 'PT' ? 0.02 : 0.05)) { sw.phase = 'fwd'; sw.fwd = sw.low; }
     return;
   }
   // forward: the start point follows the thumb down until it begins to roll up (a locked forward stroke may start anywhere)
   if (sw.locked && sw.moved < 6) { if (y >= sw.fwd.y) { sw.fwd = { x, y, t }; } sw.moved = Math.max(0, sw.fwd.y - y); if (sw.moved < 6) return; }
   const w = winVel(t); if (w.v > sw.peak) sw.peak = w.v;
+  { const nf = G.fwdZone(x - sw.fwd.x, y - sw.fwd.y, w.x, w.y, A.club === 'PT'); if (sw.fz != null) zoneTick(sw.fz, nf); sw.fz = nf; sw.wv = w; } // round 12b: the forward zone, live
   const up = sw.fwd.y - y;
   if (up >= r * 0.4 || t - sw.fwd.t > 320) fire(); // power is speed over a short roll; the rest of the flick is ignored
 }
@@ -398,10 +411,10 @@ function puttSc() { const h = H(), b = A.s.balls[A.s.turn]; return h.kind === 'p
 function puttPace(sv) { return sv < 0.6 ? 1 - 0.25 * Math.min(1, (0.6 - sv) / 0.45) : sv > 1.5 ? 1 + 0.25 * Math.min(1, (sv - 1.5) / 1.5) : 1; }
 function swingFrom(maxBack, dx, dy, ms, putt, r) { return strokeFrom(maxBack, 0, zoneOf(dx, dy), Math.hypot(dx, dy) / Math.max(16, ms), putt, r); }
 function fire() {
-  const s0 = sw; sw = null; if (!s0) return;
+  const s0 = sw; if (!s0) return; const wv = s0.wv || winVel(s0.pts[s0.pts.length - 1].t); sw = null;
   const P = s0.pts, cur = P[P.length - 1], low = s0.fwd || s0.low;
   if (!s0.peak) { const o = P.length > 1 ? P[P.length - 2] : low; s0.peak = Math.hypot(cur.x - o.x, cur.y - o.y) / Math.max(16, cur.t - o.t); }
-  const fz = zoneOf(cur.x - low.x, low.y - cur.y), sh = strokeFrom(s0.maxBack, s0.bz, fz, s0.peak, A.club === 'PT', R());
+  const fz = G.fwdZone(cur.x - low.x, cur.y - low.y, wv.x, wv.y, A.club === 'PT'), sh = strokeFrom(s0.maxBack, s0.bz, fz, s0.peak, A.club === 'PT', R()); // round 12b: over the short fire window
   wheelZones(s0.bz, fz);
   TB.vx = (cur.x - low.x) / Math.max(30, cur.t - low.t) * 1000; TB.vy = (cur.y - low.y) / Math.max(30, cur.t - low.t) * 1000; // the ball keeps spinning after the flick
   U.power(0); world.showShape(null); A.shapeName = sh.name; A.lockBS = null; showLock(false);
@@ -450,10 +463,11 @@ function trackballFrame(dt) {
   const target = sw.phase === 'back' ? 0.5 * Math.pow(sw.back, 0.85) : 0.5 * Math.pow(sw.maxBack, 0.85);
   A.gU = (A.gU || 0) + (target - (A.gU || 0)) * (1 - Math.exp(-28 * dt)); golfer.set(A.gU);
   U.power(sw.maxBack);
-  if (sw.phase !== 'back') return;
-  wheelZones(sw.maxBack > 0.04 ? sw.bz : null, null);
-  const t = nowMs(), key = (sw.maxBack * 30 | 0) + ':' + sw.bz;
-  if (sw.maxBack < 0.04 || key === prevKey || t - prevT < 150) return; prevT = t; prevKey = key;
+  if (sw.phase !== 'back') { // round 12b: the forward zone lights as you roll, and the label names the shape you're making
+    wheelZones(sw.bz, sw.fz); const nm = G.zoneShot(sw.bz, sw.fz || 0, A.club === 'PT').name.toUpperCase(); if (sw.fz != null && A.liveName !== nm) { A.liveName = nm; U.shotInfo('<b>' + nm + '</b>'); } return; }
+  wheelZones(sw.maxBack > 0.04 ? sw.bz : null, null); A.liveName = null;
+  const t = nowMs(), key = (sw.maxBack * 30 | 0) + ':' + sw.bz, zoneChanged = prevKey.split(':')[1] !== String(sw.bz);
+  if (sw.maxBack < 0.04 || key === prevKey || (t - prevT < 150 && !zoneChanged)) return; prevT = t; prevKey = key; // a new back zone re-bends the preview at once
   const sh = strokeFrom(sw.maxBack, sw.bz, 0, 99, A.club === 'PT', R());
   if (A.club === 'PT') { const b = ballPos(), d = G.distToPin(A.s, A.s.turn); world.puttLine(b.x, b.y, A.aim + sh.aimOff, puttSc() * sw.maxBack); return; }
   const pr = G.predict(A.s, { club: A.club, aim: A.aim + sh.aimOff, power: sw.maxBack, path: sh.path, type: A.type, spin: A.spin, flightOnly: true, coarse: true });
@@ -491,17 +505,18 @@ const AP = (() => {
   arcMat.side = THREE.DoubleSide; rollMat.side = THREE.DoubleSide;
   const setG = (m, geo) => { m.geometry.dispose(); m.geometry = geo; };
   return {
+    group: g, // round 12b: the address visibility check treats the preview as something that can cover the ball
     hide() { g.visible = false; },
     shot(samples) { // samples: full predicted path (flight + bounces + roll)
       const h = H(), n = samples.length / 3, pts = [], rl = []; let land = -1;
-      for (let i = 0; i < n; i++) { const x = samples[i * 3], y = samples[i * 3 + 1], z = samples[i * 3 + 2]; if (land < 0 && i > 5 && z <= G.heightAt(h, x, y) + 0.05) land = i; if (land < 0) { if (i % 2 === 0) pts.push(V3(x, y, z)); } else if (i - land < 150 && (i - land) % 3 === 0) rl.push(V3(x, y, Math.max(z, G.heightAt(h, x, y)) + 0.06)); }
+      for (let i = 0; i < n; i++) { const x = samples[i * 3], y = samples[i * 3 + 1], z = samples[i * 3 + 2]; if (land < 0 && i > 5 && z <= G.heightAt(h, x, y) + 0.05) land = i; if (land < 0) { if (i % 2 === 0 && Math.hypot(x - samples[0], y - samples[1], z - samples[2]) > 0.9) pts.push(V3(x, y, z)); } /* round 12b: the arc starts clear of the ball */ else if (i - land < 150 && (i - land) % 3 === 0) rl.push(V3(x, y, Math.max(z, G.heightAt(h, x, y)) + 0.06)); }
       if (land < 0) land = n - 1; const lx = samples[land * 3], ly = samples[land * 3 + 1]; pts.push(V3(lx, ly, G.heightAt(h, lx, ly) + 0.03));
       const carry = Math.hypot(lx - samples[0], ly - samples[1]), r = clamp(carry * 0.0016, 0.03, 0.4);
       setG(arc, tube(pts, r, true)); setG(roll, rl.length > 1 ? tube([pts[pts.length - 1]].concat(rl), r * 0.4, false, r * 0.4) : new THREE.BufferGeometry());
       const nn = G.normalAt(h, lx, ly); ring.position.copy(V3(lx, ly, G.heightAt(h, lx, ly) + 0.05)); ring.quaternion.setFromUnitVectors(UP, new THREE.Vector3(nn[0], nn[2], -nn[1])); ring.scale.setScalar(Math.max(1.1, carry * 0.017));
       ring.visible = true; g.visible = true; world.showAim(null);
     },
-    putt(samples) { const h = H(), n = samples.length / 3, pts = []; for (let i = 0; i < n; i += 2) pts.push(V3(samples[i * 3], samples[i * 3 + 1], G.heightAt(h, samples[i * 3], samples[i * 3 + 1]) + 0.025));
+    putt(samples) { const h = H(), n = samples.length / 3, pts = []; for (let i = 0; i < n; i += 2) if (Math.hypot(samples[i * 3] - samples[0], samples[i * 3 + 1] - samples[1]) > 0.3 || i + 2 >= n) pts.push(V3(samples[i * 3], samples[i * 3 + 1], G.heightAt(h, samples[i * 3], samples[i * 3 + 1]) + 0.025));
       setG(arc, tube(pts, 0.02, true, 0.02)); setG(roll, new THREE.BufferGeometry()); ring.visible = false; g.visible = true; world.puttLine(null); }
   };
 })();
@@ -545,9 +560,9 @@ function impact() {
   if (inp.club !== 'PT') {
     const d = { x: Math.sin(inp.aim), y: Math.cos(inp.aim) };
     if (lie === 'sand' || lie === 'plugged') { // round 12: the splash: grains thrown out along the shot, a spray straight up, a small cloud, and the scar it leaves
-      const bz = world.drawnH ? world.drawnH(b.x, b.y) : b.z, k = 0.7 + 0.5 * Math.min(1, inp.power);
-      world.emit('sand', b.x + d.x * 0.08, b.y + d.y * 0.08, bz + 0.04, { n: 130, sp: 5 * k, up: 4.6 * k, dir: d }); world.emit('sand', b.x, b.y, bz + 0.03, { n: 45, sp: 1.6, up: 3.6 });
-      world.emit('puff', b.x + d.x * 0.25, b.y + d.y * 0.25, bz + 0.2, { n: 6, col: [0.8, 0.7, 0.53], size: 1.2, life: 1.3 }); world.decal('scar', b.x + d.x * 0.1, b.y + d.y * 0.1, inp.aim); world.ballSink = 0; SFX.land('sand', 20); }
+      const bz = world.drawnH ? world.drawnH(b.x, b.y) : b.z, k = 0.55 + 0.65 * Math.min(1, inp.power); // round 12b: grains thrown up and forward in an arc (more and further for a bigger swing), a few straight up, a short light cloud
+      world.emit('grain', b.x + d.x * 0.06, b.y + d.y * 0.06, bz + 0.03, { n: Math.round(120 + 140 * k), sp: 3.4 * k, up: 4.4 * k, dir: d }); world.emit('grain', b.x, b.y, bz + 0.03, { n: Math.round(30 + 30 * k), sp: 1.0, up: 3.0 * k });
+      world.emit('sand', b.x + d.x * 0.1, b.y + d.y * 0.1, bz + 0.04, { n: 14, sp: 2.4 * k, up: 3 * k, dir: d }); world.emit('puff', b.x + d.x * 0.25, b.y + d.y * 0.25, bz + 0.2, { n: 3, col: [0.66, 0.52, 0.3], sp: 1.2, up: 0.8, size: 0.6 + 0.3 * k, life: 0.5 }); world.decal('scar', b.x + d.x * 0.1, b.y + d.y * 0.1, inp.aim); world.ballSink = 0; SFX.land('sand', 20); }
     else if (lie !== 'tee' || G.CLUB[inp.club].i > 3) { world.emit('dirt', b.x + d.x * 0.15, b.y + d.y * 0.15, b.z + 0.03, { n: lie === 'deep' ? 40 : 26, sp: 3.5, up: 3.5, dir: d }); if (lie === 'fairway' || lie === 'tee') world.decal('divot', b.x + d.x * 0.25, b.y + d.y * 0.25, inp.aim); SFX.turf(); }
     else world.emit('puff', b.x, b.y, b.z + 0.03, { n: 4, col: [0.95, 0.95, 0.9] });
   }
@@ -577,7 +592,7 @@ function onEvent(e) {
   const h = H();
   switch (e.type) {
     case 'land': case 'bounce': {
-      if (e.surf === 'sand') { world.emit('sand', e.x, e.y, e.z, { n: e.type === 'land' ? 40 : 10, sp: 2.2, up: 2.6 }); world.emit('puff', e.x, e.y, e.z + 0.15, { n: e.type === 'land' ? 7 : 2, col: [0.94, 0.87, 0.72], size: 1.7 }); if (e.type === 'land' && H().kind !== 'putt') world.decal('pit', e.x, e.y); }
+      if (e.surf === 'sand') { world.emit('grain', e.x, e.y, e.z + 0.02, { n: e.type === 'land' ? 70 : 16, sp: 1.6, up: 2.2 }); world.emit('sand', e.x, e.y, e.z, { n: e.type === 'land' ? 10 : 3, sp: 1.8, up: 2.2 }); world.emit('puff', e.x, e.y, e.z + 0.15, { n: e.type === 'land' ? 7 : 2, col: [0.94, 0.87, 0.72], size: 1.7 }); if (e.type === 'land' && H().kind !== 'putt') world.decal('pit', e.x, e.y); }
       else if (e.type === 'land' && (e.surf === 'fairway' || e.surf === 'rough' || e.surf === 'deep')) world.emit('dirt', e.x, e.y, e.z, { n: 6, sp: 1.5, up: 2 });
       if (e.type === 'land' && e.surf === 'green') world.decal('mark', e.x, e.y);
       SFX.land(e.surf, e.speed || 8); break; }
@@ -585,7 +600,7 @@ function onEvent(e) {
     case 'tree': if (e.leaf) { world.emit('leaf', e.x, e.y, e.z, { n: 40, sp: 3, up: 1.5 }); SFX.leaves(); } else { SFX.trunk(); world.emit('dirt', e.x, e.y, e.z, { n: 8, sp: 2 }); } setTimeout(() => SFX.ooh(), 150); break;
     case 'pin': SFX.pin(); break;
     case 'rail': SFX.trunk(); break; // the kerb on top of a bank
-    case 'lip': world.emit('sand', e.x, e.y, e.z + 0.08, { n: 28, sp: 2, up: 2.4 }); world.emit('puff', e.x, e.y, e.z + 0.2, { n: 6, col: [0.9, 0.84, 0.7], size: 1.5 }); SFX.land('rough', 7); setTimeout(() => SFX.ooh(), 140); break; // round 12: caught the bunker face
+    case 'lip': world.emit('grain', e.x, e.y, e.z + 0.08, { n: 60, sp: 1.8, up: 2.4 }); world.emit('puff', e.x, e.y, e.z + 0.2, { n: 6, col: [0.9, 0.84, 0.7], size: 1.5 }); SFX.land('rough', 7); setTimeout(() => SFX.ooh(), 140); break; // round 12: caught the bunker face
     case 'sand': if (e.plugged) { world.decal('pit', e.x, e.y); world.emit('puff', e.x, e.y, e.z + 0.1, { n: 5, col: [0.94, 0.87, 0.72], size: 1.6 }); } break; // plugged: a fried egg
     case 'cup': SFX.cup(); world.emit('confetti', e.x, e.y, e.z + 0.2, { n: 50, sp: 2, up: 5 }); setTimeout(() => SFX.applause(res().strokes <= G.holeOf(A.s).par - 1 ? 2 : 1.2), 250); break;
     case 'lipout': SFX.lipout(); setTimeout(() => SFX.ooh(), 120); break;
@@ -807,6 +822,7 @@ function step(dt, noRender) {
   cam.pos.lerp(cam.tPos, kp); cam.look.lerp(cam.tLook, kl);
   // keep the camera above ground
   if (world.hAt) { const gz = world.hAt(cam.pos.x, -cam.pos.z) + 0.6; if (cam.pos.y < gz) cam.pos.y = gz; }
+  if (A.s && A.mode !== 'title' && A.mode !== 'pose') canopyClear(cam.pos); // round 12b: never inside a tree (settle, flight, flyover, FLY-BY, replay, address)
   if (A.s && H().kind !== 'putt' && world.drawnH && A.res && (A.mode === 'settle' || (A.mode === 'flight' && A.pb && A.pb.landT != null && A.pb.t > A.pb.landT)) && A.res.club !== 'PT') { // round 13 (main course): after the landing the ball stays in the frame and in sight
     { const dv = cam.pos.clone().sub(world.ball.position); dv.y = 0; const dl = dv.length(); if (dl < 6) { if (dl < 1e-3) dv.set(1, 0, 0); dv.normalize(); cam.pos.addScaledVector(dv, 6 - dl); cam.pos.y += (6 - dl) * 0.3; cam.tPos.copy(cam.pos); } } // a ball running up to a waiting camera: the camera backs off (never closer than 6 m)
     const bpos = world.ball.position.clone().add(new THREE.Vector3(0, -0.6 * G.BALL_R * world.ball.scale.x, 0)); for (let k = 0; k < 30 && !losClear(cam.pos, bpos); k++) { cam.pos.y += 0.25; cam.tPos.y = Math.max(cam.tPos.y, cam.pos.y); }
@@ -814,6 +830,7 @@ function step(dt, noRender) {
     if (nd.z > 1 || edge > 0.6) { const w = nd.z > 1 ? 1 : clamp((edge - 0.6) / 0.3, 0.12, 1); cam.tLook.lerp(world.ball.position, w); cam.look.lerp(world.ball.position, 1 - Math.exp(-dt * 7 * w)); } }
   if (A.s && H().kind === 'putt' && world.hAt && ['aim', 'swing', 'downswing', 'flight', 'settle', 'handoff'].includes(A.mode)) { // never inside or behind a bank: lift until the ball is in clear view
     const bpos = world.ball.position.clone().add(new THREE.Vector3(0, 0.03, 0)); for (let k = 0; k < 30 && terrainBlocks(cam.pos, bpos); k++) cam.pos.y += 0.2; }
+  if (A.s && A.mode !== 'title' && A.mode !== 'pose') canopyClear(cam.pos); // again after the line-of-sight lifts above
   camera.position.copy(cam.pos);
   if ((A.mode === 'flight' || A.mode === 'replay') && !(A.res && A.res.club === 'PT')) camera.position.add(new THREE.Vector3(Math.sin(A.t * 1.3) * 0.07 + Math.sin(A.t * 3.1) * 0.025, Math.sin(A.t * 1.7 + 1) * 0.05, Math.cos(A.t * 1.1) * 0.06));
   if (A.shake > 0) { A.shake -= dt; const s = A.shake * 0.35; camera.position.add(new THREE.Vector3((Math.random() - 0.5) * s, (Math.random() - 0.5) * s, (Math.random() - 0.5) * s)); }
@@ -826,8 +843,9 @@ function step(dt, noRender) {
   world.update(wdt, camera, wind);
   if (A.mode === 'flight' || A.mode === 'settle' || A.mode === 'replay') world.updTrail(camera, A.mode === 'settle' ? Math.max(0, 1 - A.settleT) : 1); else world.updTrail(camera, 0);
   if (['aim', 'swing', 'handoff', 'title', 'downswing'].includes(A.mode) && A.s) { const b = ballPos(A.mode === 'title' ? 0 : null); world.setBall(b.x, b.y, b.z, camera); }
+  { const onTop = !!A.s && H().kind !== 'putt' && ['aim', 'swing', 'downswing', 'handoff', 'wait'].includes(A.mode); world.ball.material.depthTest = !onTop; world.ball.renderOrder = onTop ? 3 : 0; } // round 12b: at address the ball is drawn over the soled club (from behind, a club head covers a 3 px ball); in play it hides normally
   golferFade(dt); flagFade(dt); flyBtnShow();
-  if (A.checkOn) ballCheck();
+  if (A.checkOn) { ballCheck(); canopyCheck(); }
   if (!noRender) renderFrame();
 }
 function quality(raw) { // judged on real elapsed time, never in frame-stepped captures
@@ -870,6 +888,9 @@ function flagFade(dt) {
   _fFade = want < _fFade ? want : _fFade + (want - _fFade) * (1 - Math.exp(-dt * 6)); if (Math.abs(_fFade - want) < 0.01) _fFade = want;
   const m = f.material, tr = _fFade < 0.99; if (m.transparent !== tr) { m.transparent = tr; m.depthWrite = !tr; m.needsUpdate = true; } m.opacity = tr ? _fFade : 1;
 }
+// capture/debug (round 12b): the camera that renders this frame is not inside a tree's canopy or hugging its trunk (unpadded)
+function canopyCheck() { if (!A.s || A.mode === 'title' || A.mode === 'pose') return; const p = camera.position, c = treeAt(p.x, -p.z, p.y, 0); A.canN = (A.canN || 0) + 1;
+  if (c) A.checkLog.push({ hole: A.s.h + 1, mode: A.mode, club: A.club, k: 'canopy', v: c.t.type + '@' + c.hd.toFixed(2) + '/' + c.rz.toFixed(2), x: +p.x.toFixed(1), y: +(-p.z).toFixed(1), surf: '' }); }
 // capture/debug: is the drawn ball sitting on the drawn turf, in view and unoccluded, on the surface the engine reports?
 // Enabled by the capture harness (A.checkOn); failures pile up in A.checkLog. Runs once per frame.
 const _rc = new THREE.Raycaster(), _dn = new THREE.Vector3(0, -1, 0);
@@ -897,6 +918,13 @@ function ballCheck() {
     const cands = []; world.scene.traverseVisible(ob => { const mt = ob.material; if (!ob.isMesh || ob === B || ob === world.blob || ob.userData.thin || (ob.geometry && ob.geometry.isInstancedBufferGeometry)) return; if (mt && (mt.transparent || mt.depthWrite === false)) return; cands.push(ob); }); _rc.camera = camera;
     const hits = _rc.intersectObjects(cands, false);
     if (hits.length && hits[0].distance < dist - G.BALL_R * sc * 1.2) fail('occluded', (hits[0].object.name || ((() => { let p = hits[0].object; while (p) { if (p === golfer.group) return 'golfer-' + hits[0].object.geometry.type; p = p.parent; } return ''; })()) || hits[0].object.type + ':' + hits[0].object.geometry.type + ':' + hits[0].object.material.type + ':' + (hits[0].object.material.color ? hits[0].object.material.color.getHexString() : '')) + '/' + ((hits[0].object.parent && hits[0].object.parent.name) || '') + '@' + hits[0].distance.toFixed(2) + '/' + dist.toFixed(2) + ' at ' + hits[0].point.toArray().map(v => v.toFixed(2)).join(',')); }
+  // 3b) round 12b (main course): at address the ball reads by the clubface — sample 7 points across its on-screen disk; at least 4 must
+  // not be covered by the golfer, his club or the aim preview (a ghosted golfer doesn't count)
+  if (atAddr && m === 'aim' && h.kind !== 'putt') { world.scene.updateMatrixWorld(); const rad = G.BALL_R * sc, cR = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0), cU = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1), cov = [];
+    if (B.material.depthTest !== false) golfer.group.traverseVisible(o => { const mt = o.material; if (o.isMesh && mt && mt.depthWrite !== false && !(mt.transparent && mt.opacity < 0.5)) cov.push(o); }); AP.group.traverseVisible(o => { if (o.isMesh) cov.push(o); }); // a ball drawn over the club (address) can only be covered by what renders after it: the aim preview
+    let vis = 0, by = ''; const SP = [[0, 0], [0.6, 0], [-0.6, 0], [0, 0.6], [0, -0.6], [0.42, 0.42], [-0.42, 0.42]];
+    SP.forEach(([a, c]) => { const t = B.position.clone().addScaledVector(cR, a * rad).addScaledVector(cU, c * rad), dir = t.clone().sub(camera.position), dl = dir.length(); dir.normalize(); _rc.set(camera.position, dir); _rc.near = camera.near; _rc.far = dl; const hit = _rc.intersectObjects(cov, false)[0]; if (hit && hit.distance < dl - rad * 0.9) { if (!by) by = hit.object.geometry.type; } else vis++; });
+    A.addrN = (A.addrN || 0) + 1; A.addrMin = Math.min(A.addrMin == null ? 1 : A.addrMin, vis / SP.length); if (vis < 4) fail('covered', vis + '/7 by ' + by); }
   // 4) the painted surface under the ball is the one the engine reports (within one texel)
   if ((atAddr || resting) && world.splatAt) { const pc = h.kind === 'putt', cls = k => k === 'tee' ? (pc ? 'green' : 'fringe') : k === 'ob' ? (pc ? 'path' : 'deep') : k === 'bank' ? 'fringe' : k === 'rail' ? 'deep' : k; const want = cls(surf); let ok = false;
     for (let dx = -0.3; dx <= 0.3 && !ok; dx += 0.3) for (let dy = -0.3; dy <= 0.3 && !ok; dy += 0.3) ok = world.splatAt(x + dx, y + dy) === want; if (!ok) fail('surface', world.splatAt(x, y) + '!=' + want); }
@@ -911,8 +939,9 @@ window.__golf = {
   tap(x, y) { const el = at(x, y); pe('pointerdown', x, y, el); pe('pointerup', x, y, window); el.click && el.click(); },
   rect(sel) { const e = typeof sel === 'string' ? document.querySelector(sel) : sel; if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height }; },
   flyby: () => startFlyby(), camPose: () => ({ pos: cam.pos.toArray(), look: cam.look.toArray(), cp: camera.position.toArray() }),
+  treeAt: (x, y, z, pad) => treeAt(x, y, z, pad || 0), // captures (round 12b): is this point inside a (padded) tree canopy?
   place(x, y, lie) { const b = A.s.balls[A.s.turn]; b.x = x; b.y = y; b.lie = lie || G.surfaceAt(H(), x, y); b.strokes = Math.max(1, b.strokes); aimStart(); }, // captures (round 12): put the ball anywhere and address it
   q: () => A.q, fps: () => fpsAcc.v, start: cfg => startMatch(cfg), // captures: start a match directly (cfg.holes = a subset)
   q: () => A.q, fps: () => fpsAcc.v,
-  check(on) { A.checkOn = on; A.checkLog = A.checkLog || []; }, checkLog: () => ({ n: A.checkN || 0, max: A.checkMax || 0, fails: A.checkLog || [] })
+  check(on) { A.checkOn = on; A.checkLog = A.checkLog || []; }, checkLog: () => ({ n: A.checkN || 0, max: A.checkMax || 0, fails: A.checkLog || [], addrN: A.addrN || 0, addrMin: A.addrMin == null ? null : A.addrMin, canN: A.canN || 0 })
 };

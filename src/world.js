@@ -129,19 +129,21 @@ export function createWorld(renderer, T) {
   const bbU = THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { atlas: { value: atlas }, time: { value: 0 }, lit: { value: new THREE.Color(1.05, 1.0, 0.94) } }]); bbU.atlas.value = atlas;
   const bbMat = new THREE.ShaderMaterial({ uniforms: bbU, fog: true, side: THREE.DoubleSide,
     vertexShader: `attribute vec3 iPos; attribute vec2 iSize; attribute vec4 iUv; attribute vec3 iTint; attribute float iPhase;
-      uniform float time; varying vec2 vUv; varying vec3 vTint; varying float vH;
+      uniform float time; varying vec2 vUv; varying vec3 vTint; varying float vH, vNear;
       #include <fog_pars_vertex>
       void main(){
         vec3 camR = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]); vec3 right = normalize(vec3(camR.x, 0.0, camR.z) + vec3(1e-5, 0., 0.));
         float h = position.y; vec3 wp = iPos + right * position.x * iSize.x + vec3(0.0, h * iSize.y, 0.0);
         wp += right * sin(time * 1.1 + iPhase) * 0.012 * iSize.y * h * h;
         vUv = vec2(iUv.x + (position.x + 0.5) * iUv.z, iUv.y + h * iUv.w); vTint = iTint; vH = h;
+        // round 12b: a tree the camera is up against (its canopy centre within about a third of its width) dissolves instead of filling the screen
+        float dc = length((viewMatrix * vec4(iPos + vec3(0.0, iSize.y * 0.62, 0.0), 1.0)).xyz); vNear = smoothstep(0.3 * iSize.x, 0.52 * iSize.x, dc);
         vec4 mvPosition = viewMatrix * vec4(wp, 1.0); gl_Position = projectionMatrix * mvPosition;
         #include <fog_vertex>
       }`,
-    fragmentShader: `uniform sampler2D atlas; uniform vec3 lit; varying vec2 vUv; varying vec3 vTint; varying float vH;
+    fragmentShader: `uniform sampler2D atlas; uniform vec3 lit; varying vec2 vUv; varying vec3 vTint; varying float vH, vNear;
       #include <fog_pars_fragment>
-      void main(){ vec4 t = texture2D(atlas, vUv);
+      void main(){ if (vNear < 0.999 && vNear < fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))))) discard; vec4 t = texture2D(atlas, vUv);
         // clean silhouettes: alpha sharpened to ~1 px around 0.5 so alpha-to-coverage antialiases the cut-out edge (no ragged fringe)
         float a = clamp((t.a - 0.5) / max(fwidth(t.a), 1e-3) + 0.5, 0.0, 1.0); if (a < 0.02) discard;
         vec3 c = t.rgb * vTint * lit * mix(0.62, 1.0, smoothstep(0.0, 0.3, vH)); c = max(mix(vec3(dot(c, vec3(0.3, 0.59, 0.11))), c, 1.25), 0.0) * 1.12; // brighter, leafier canopies
@@ -206,7 +208,8 @@ export function createWorld(renderer, T) {
       const a = R() * 6.283, sp = (o.sp || 4) * (0.4 + R() * 0.8), dir = o.dir || null;
       p.vx = Math.cos(a) * sp * 0.5; p.vz = Math.sin(a) * sp * 0.5; p.vy = (o.up || 4) * (0.5 + R() * 0.8);
       if (dir) { p.vx += dir.x * sp; p.vz += -dir.y * sp; }
-      if (kind === 'sand') { p.col = [0.74 + R() * 0.1, 0.6 + R() * 0.08, 0.4 + R() * 0.06]; /* round 12: warm sand grains that read against the bright sand: mostly clumps (a spray), a little dust */ p.size = 0.1 + R() * 0.13; p.life = p.max = 0.9 + R() * 0.7; p.frame = R() < 0.15 ? 0 : 3; if (p.frame === 0) p.size *= 1.8; if (R() < 0.08) { p.frame = 0; p.size = 0.2 + R() * 0.22; p.g = 0.6; p.drag = 3; p.col = [0.84, 0.75, 0.58]; } }
+      if (kind === 'sand') { p.col = [0.36 + R() * 0.07, 0.22 + R() * 0.04, 0.09 + R() * 0.02]; /* round 12b: linear (the post pass tone-maps particles too): reads as the sand, not white */ /* round 12: warm sand grains that read against the bright sand: mostly clumps (a spray), a little dust */ p.size = 0.1 + R() * 0.13; p.life = p.max = 0.9 + R() * 0.7; p.frame = R() < 0.15 ? 0 : 3; if (p.frame === 0) p.size *= 1.8; if (R() < 0.08) { p.frame = 0; p.size = 0.2 + R() * 0.22; p.g = 0.6; p.drag = 3; p.col = [0.62, 0.5, 0.3]; } }
+      else if (kind === 'grain') { const v = R(), li = R() < 0.25; p.col = li ? [0.85, 0.6, 0.27] : [0.17 + v * 0.14, 0.115 + v * 0.09, 0.05 + v * 0.04]; /* linear, before the post pass's ACES: dark = the grain's shaded side */ p.size = 0.032 + R() * 0.045; p.life = p.max = 1.0 + R() * 0.7; p.frame = R() < 0.6 ? 3 : 2; p.g = 9.8; p.drag = 0.5; } /* round 12b: one sand grain (a splash is a few hundred, thrown in an arc, falling back): mostly the shaded side of the grain, so the spray reads against bright sand, a few catching the sun */
       else if (kind === 'dirt') { p.col = R() < 0.5 ? [0.32, 0.22, 0.13] : [0.3 + R() * 0.1, 0.48, 0.18]; p.size = 0.08 + R() * 0.12; p.life = p.max = 0.8 + R() * 0.5; p.frame = 3; }
       else if (kind === 'splash') { // a column up the middle, a crown of drops thrown outward, a little mist
         const q = R(), ang = R() * 6.283; p.frame = 2; p.col = [0.86 + R() * 0.1, 0.92 + R() * 0.06, 1]; p.g = 9.8; p.drag = 0.6;
@@ -349,7 +352,10 @@ export function createWorld(renderer, T) {
         // luminance grain of a photo tile around its own average (smallest mip), scaled by k: 1 = full photo contrast, 0 = flat
         float dl(sampler2D t, vec2 p, float a, float b, float k) { const vec3 L = vec3(0.3, 0.59, 0.11); k *= 1.0 - smoothstep(0.04, 0.3, length(fwidth(p))); float m = dot(texture2D(t, vec2(0.5), 16.).rgb, L); return 1.0 + (dot(t2(t, p, a, b), L) / max(m, 1e-3) - 1.0) * k; }
         // antialiased square wave (+-1) for the green's checker mowing
-        float sqw(float u) { return clamp(sin(u * 3.14159) / (fwidth(u) * 3.14159 * 1.2 + 1e-4), -1.0, 1.0); }`)
+        float sqw(float u) { return clamp(sin(u * 3.14159) / (fwidth(u) * 3.14159 * 1.2 + 1e-4), -1.0, 1.0); }
+        // round 12b: small value noise (sine-free hash) for the grass grain on bunker faces
+        float hs2(vec2 q) { vec3 p3 = fract(vec3(q.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+        float vn2(vec2 q) { vec2 i = floor(q), f = fract(q); f = f * f * (3.0 - 2.0 * f); return mix(mix(hs2(i), hs2(i + vec2(1.0, 0.0)), f.x), mix(hs2(i + vec2(0.0, 1.0)), hs2(i + vec2(1.0, 1.0)), f.x), f.y); }`)
         .replace('#include <map_fragment>', `
         vec2 wp = tOrig + vMapUv * tSize; vec2 cuv = clamp(vMapUv, vec2(0.001), vec2(0.999));
         vec4 ra = texture2D(map, cuv), rb = texture2D(splatB, cuv), sc = texture2D(splatC, cuv);
@@ -377,15 +383,31 @@ export function createWorld(renderer, T) {
         vec3 farC = farCol * mix(0.9, 1.08, mac.r); if (seaOn != 0.0) farC = mix(farC, pBeach * dl(tSand, wp, 3.0, 9.0, 0.3), smoothstep(-48.0, -30.0, (wp.x - seaX) * seaOn)); // links: dune grass, then the beach
         col = mix(col, farRough > 0.5 ? cR : farC, far);
         if (bkOn > 0.5 && vBk.x > -3.0 && vBk.z < 1.5) { // round 12: the bunker, drawn from the mesh's field: crisp curved sand edge, raked sand, damp toward the face, shadow under the lip, darker grass face
-          float sdv = vBk.x, wf = vBk.y, ft = vBk.z, aa = max(fwidth(sdv) * 1.1, 0.006), inS = clamp(sdv / aa + 0.5, 0.0, 1.0);
+          float sdv = vBk.x, wf = vBk.y, ft = vBk.z, aa = max(fwidth(sdv) * 1.1, 0.006);
+          // round 12b: grass grain in bunker-local face coordinates (across = arc length round the bowl, down = metres into the sand), so the
+          // blades run down the slope everywhere; faded out where a pixel covers more than a blade (and on the atan seam)
+          float ru = atan(vRk.y, vRk.x + 1e-5) * max(length(vRk) + min(sdv, 0.0), 1.0), bAA = (1.0 - smoothstep(0.012, 0.035, fwidth(ru))) * (1.0 - smoothstep(0.06, 0.25, fwidth(sdv)));
+          float bld = 0.62 * vn2(vec2(ru / 0.026, sdv / 0.2)) + 0.38 * vn2(vec2(ru / 0.0105, sdv / 0.085 + 17.0)), clump = vn2(vec2(ru / 0.4, sdv / 0.4 + 5.0));
+          float inS = clamp((sdv - max(bld - 0.5, 0.0) * 0.06 * bAA) / aa + 0.5, 0.0, 1.0); // a ragged edge: grass tufts hang a little over the sand
           float rf = fwidth(vRk.x) * 9.0, rkw = sin((vRk.x + 0.06 * sin(vRk.y * 0.85) + 0.03 * sin(vRk.y * 2.3)) * 54.0);
           float rake = rkw * (1.0 - smoothstep(0.2, 0.65, rf)) * smoothstep(0.25, 0.9, sdv) * (1.0 - vBk.w * 0.6);
           vec3 sd3 = pSandB * dl(tSand, wp, 2.2, 7.0, 0.35) * (1.0 + 0.05 * rake) * mix(0.97, 1.03, mac2.r);
           float damp = wf * (1.0 - smoothstep(0.0, 2.6, sdv)); sd3 *= mix(vec3(1.0), vec3(0.8, 0.73, 0.64), damp); // damp, darker sand toward the face
           sd3 *= 1.0 - (0.2 + 0.24 * wf) * (1.0 - smoothstep(0.0, 0.45 + 0.4 * wf, sdv)); // soft shadow tucked under the lip
           sd3 *= 0.93 + 0.07 * smoothstep(0.0, 2.5, sdv); // the floor curves up toward the edge
-          float faceK = ft > 0.0 ? (1.0 - smoothstep(0.55, 1.05, ft)) : 0.0; // the grass face: a smooth, slightly darker rough-cut colour (no stretched photo grain)
-          col = mix(col, mix(pRough, pCut, 0.55) * mix(0.97, 1.05, mac.g) * (1.0 - 0.08 * (0.4 + 0.6 * wf)), faceK * 0.85);
+          // round 12b: the edge of the sand — a fine crease where it meets the grass, a smooth raked band, one groove along the edge
+          sd3 *= (1.0 - 0.24 * (1.0 - smoothstep(0.0, 0.05, sdv))) * (1.0 + 0.09 * smoothstep(0.04, 0.08, sdv) * (1.0 - smoothstep(0.17, 0.21, sdv))) * (1.0 - 0.16 * exp(-pow((sdv - 0.25) / 0.025, 2.0)));
+          // round 12b: the grass face as a rounded, textured lip: the turf colour, deeper and darker toward the sand, a lighter crown where the
+          // turf rolls over, blade streaks running down the slope with lighter tips, and a little sand thrown onto its foot
+          float faceK = ft > 0.0 ? (1.0 - smoothstep(0.88, 1.2, ft)) : 0.0;
+          if (faceK > 0.0) {
+            vec3 fb = col * mix(vec3(0.8, 0.87, 0.82), vec3(1.0), smoothstep(0.0, 0.8, ft));
+            float tone = mix(0.64, 1.0, smoothstep(0.0, 0.75, ft)) + 0.17 * smoothstep(0.6, 0.85, ft) * (1.0 - smoothstep(0.9, 1.12, ft));
+            vec3 fcol = fb * tone * (1.0 + ((bld - 0.5) * 0.55 + (clump - 0.5) * 0.16) * bAA);
+            fcol *= mix(vec3(1.0), vec3(1.07, 1.06, 0.84), smoothstep(0.62, 0.9, bld) * bAA * 0.7);
+            fcol = mix(fcol, sd3 * 0.86, (1.0 - smoothstep(0.0, 0.14, ft)) * 0.4 * smoothstep(0.4, 0.8, clump));
+            col = mix(col, fcol, faceK);
+          }
           col = mix(col, sd3, inS);
         }
         col *= mix(0.55, 1.0, sc.g);

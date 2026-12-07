@@ -128,6 +128,17 @@ ok(G.hole(1).teeH - G.hole(1).gElev > 8, 'par 3 plays downhill');
   ok(Z(-1, -1).name === 'Hook' && Z(1, 1).name === 'Slice', 'same-side combos: hook and slice');
   ok(fly(1, 1) > fly(0, 1) && fly(0, 1) > fly(0, 0) + 3 && fly(0, 0) > fly(0, -1) + 3 && fly(0, -1) > fly(-1, -1), 'landing spots order hook < pull draw < straight < push fade < slice');
   ok(Math.abs(fly(0, 0)) < 1, 'straight lands on the line'); ok(fly(-1, 1) > 3 && fly(1, -1) < -3, 'push lands right, pull lands left'); }
+// ---- round 12b: trackball zones are easy to hit on a phone — 13 deg makes a side zone (22 on putts), judged from the stroke's dominant direction
+{ const v = (deg, len) => [Math.sin(deg * Math.PI / 180) * (len || 40), Math.cos(deg * Math.PI / 180) * (len || 40)];
+  ok(G.zoneOf(...v(15)) === 1 && G.zoneOf(...v(-15)) === -1, 'a 15 deg roll is a side zone'); ok(G.zoneOf(...v(8)) === 0 && G.zoneOf(...v(-8)) === 0 && G.zoneOf(...v(12)) === 0, '8-12 deg is still straight');
+  ok(G.zoneOf(...v(15), true) === 0 && G.zoneOf(...v(25), true) === 1, 'putts keep a wider dead zone (15 deg straight, 25 deg side)'); ok(G.zoneOf(...v(40, 5)) === 0, 'a 5 px twitch is no zone');
+  ok(G.ZONE_DEG === 13 && G.ZONE_DEG_PUTT === 22, 'zone thresholds 13 / 22 deg');
+  const roll = (segs) => { const pts = [{ x: 0, y: 0 }]; let x = 0, y = 0; segs.forEach(([deg, len]) => { for (let k = 0; k < 10; k++) { x += Math.sin(deg * Math.PI / 180) * len / 10; y += Math.cos(deg * Math.PI / 180) * len / 10; pts.push({ x, y }); } }); return pts; };
+  ok(G.backZone(roll([[-20, 45], [0, 25]])) === -1, 'a back roll that sets off 20 deg left and finishes straight is still back-left');
+  ok(G.backZone(roll([[0, 50], [35, 14]])) === 0, 'a straight back roll with a small drift at the very end stays straight');
+  ok(G.backZone(roll([[16, 60]])) === 1 && G.backZone(roll([[16, 60]]), true) === 0, 'a 16 deg back roll curves a swing but not a putt'); ok(G.backZone(roll([[30, 5]])) === 0, 'a tiny back roll is straight');
+  ok(G.fwdZone(Math.sin(0.35) * 14, -Math.cos(0.35) * 14, Math.sin(0.35) * 3, -Math.cos(0.35) * 3) === 1 && G.fwdZone(-Math.sin(0.35) * 14, -Math.cos(0.35) * 14, 0, 0) === -1, 'a short 20 deg forward flick (14 px) is a side forward zone');
+  ok(G.fwdZone(2, -36, 0.5, -12) === 0 && G.fwdZone(3, -3, 3, -3) === 0, 'a straight forward roll is straight; a 4 px flick is no zone'); }
 // ---- forgiving putting: default aim (reads the break) + a middle-of-window stroke
 { const spots = (D, f) => { for (let hi = 0; hi < 3; hi++) { const H = G.hole(hi); for (const pin of H.def.pins) for (let a = 0.2; a < 6.28; a += 0.7) { const x = pin[0] + Math.sin(a) * D, y = pin[1] + Math.cos(a) * D; if (G.surfaceAt(H, x, y) === 'green') f(hi, pin, x, y); } } };
   const setup = (hi, pin, x, y) => { const s = G.newMatch({ seed: 'fp' + hi, holes: [hi] }); s.pin = { x: pin[0], y: pin[1] }; s.balls[0] = { x, y, lie: 'green', strokes: 2, done: false, picked: false, style: 0 }; return s; };
@@ -310,7 +321,7 @@ ok(G.scoreName(1, 3) === 'Ace' && G.scoreName(2, 5) === 'Albatross' && G.scoreNa
     ok(G.surfaceAt(H, H.tee.x, H.tee.y) === 'tee' && G.surfaceAt(H, D.green.c[0], D.green.c[1]) === 'green' && D.pins.every(p => G.surfaceAt(H, p[0], p[1]) === 'green'), 'hole ' + n + ' tee, green and every pin on their surfaces');
     ok(H.trees.every(t => !['fairway', 'green', 'sand', 'water', 'tee'].includes(G.surfaceAt(H, t.x, t.y))), 'hole ' + n + ' no trees in play surfaces or water (' + H.trees.filter(t => ['fairway', 'green', 'sand', 'water', 'tee'].includes(G.surfaceAt(H, t.x, t.y))).map(t => t.type + '@' + t.x.toFixed(0) + ',' + t.y.toFixed(0)).join(' ') + ')');
     let mx = 0; for (let a = 0; a < 6.28; a += 0.4) for (let q = 0; q < 0.95; q += 0.15) { const x = D.green.c[0] + Math.cos(a) * D.green.rx * q, y = D.green.c[1] + Math.sin(a) * D.green.ry * q; if (G.surfaceAt(H, x, y) !== 'green') continue; const g = G.gradAt(H, x, y); mx = Math.max(mx, Math.hypot(g[0], g[1])); } ok(mx < 0.05, 'hole ' + n + ' green puttable (max ' + (mx * 100).toFixed(1) + '%)');
-    const y = H.yards; ok(H.par === 3 ? y > 120 && y < 210 : H.par === 4 ? y > 280 && y < 450 : y > 480 && y < 600, 'hole ' + n + ' ' + H.name + ' par ' + H.par + ' at ' + y + ' yd'); });
+    const y = H.yards; ok(H.par === 3 ? y > 120 && y < 210 : H.par === 4 ? y > 280 && y < 500 : y > 480 && y < 600, 'hole ' + n + ' ' + H.name + ' par ' + H.par + ' at ' + y + ' yd'); });
   // links: windier, firmer (the same drive runs further), and a Gulf on one side
   { let wl = 0, wr = 0; for (let k = 0; k < 40; k++) { wl += G.windFor(G.newMatch({ seed: 'w' + k, course: 'padre' }), 0).mph; wr += G.windFor(G.newMatch({ seed: 'w' + k, course: 'resaca' }), 0).mph; } ok(wl / 40 > wr / 40 + 4, 'Padre Dunes is windier (' + (wl / 40).toFixed(1) + ' vs ' + (wr / 40).toFixed(1) + ' mph)');
     const run = i => { const H = MH[i], r = G.simulate(H, { x: 0, y: 0, lie: 'tee' }, { club: 'DR', aim: Math.atan2(H.def.route[2][0], H.def.route[2][1]), power: 1 }, [0, 0], null); return r.total - r.carry; }; ok(run(9) > run(0) + 8, 'links fairways run (' + (run(9) * G.YD).toFixed(0) + ' vs ' + (run(0) * G.YD).toFixed(0) + ' yd of roll)');

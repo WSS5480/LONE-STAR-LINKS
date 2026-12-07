@@ -164,24 +164,24 @@
         ob: 62, elev: { a: 4, trend: 2 }
       },
       { // 8 — par 4 that bends gently left along a planted row of palms
-        name: 'Sabal Row', par: 4, blurb: 'Bends left along a row of palms. The corner bunker guards the short cut.', seed: 808, tee: [0, 0, 0], teeElev: 3,
-        route: [[0, 18, 9], [2, 100, 15], [0, 180, 16], [-10, 250, 14], [-26, 300, 12], [-36, 328, 11]],
+        name: 'Sabal Row', par: 4, blurb: 'Bends left along a row of palms. The corner bunker guards the short cut.', seed: 808, tee: [0, -80, 0], teeElev: 3,
+        route: [[0, -62, 9], [0, 18, 9], [2, 100, 15], [0, 180, 16], [-10, 250, 14], [-26, 300, 12], [-36, 328, 11]],
         green: { c: [-42, 346], rx: 13.5, ry: 13, rot: 0.4, tilt: [-0.009, 0.01], und: 0.1, elev: 0.8 }, pins: [[-40, 349], [-46, 340], [-37, 354]],
         bunkers: [[7, 232, 7, 4, 0.4, 1], [-22.5, 352.2, 3.5, 6, -0.4, 1], [-62, 348, 3.5, 6, 0.2, 1]],
         water: null,
-        path: [[16, 8], [24, 100], [24, 190], [14, 270], [-10, 330]],
-        trees: { n: 300, mix: { oak: 0.45, mesq: 0.3, palm: 0.25 }, keep: [[-42, 346, 16]], rows: [[[34, 60], [40, 160], [36, 240]]], palmRows: [[[-30, 40], [-32, 160], [-42, 240], [-64, 300]]] },
+        path: [[16, -72], [16, 8], [24, 100], [24, 190], [14, 270], [-10, 330]],
+        trees: { n: 300, mix: { oak: 0.45, mesq: 0.3, palm: 0.25 }, keep: [[-42, 346, 16]], rows: [[[30, -50], [34, 60], [40, 160], [36, 240]]], palmRows: [[[-26, -50], [-30, 40], [-32, 160], [-42, 240], [-64, 300]]] },
         palmsAt: [[-66, 372], [-20, 378]],
         ob: 56, elev: { a: 3, trend: -1 }
       },
       { // 9 — finishing par 4, uphill to the green with a resaca down the left of the landing area
-        name: 'Ranch Gate', par: 4, blurb: 'Uphill home. Water down the left of the landing area.', seed: 909, tee: [0, 0, 0], teeElev: 2,
-        route: [[0, 18, 9], [-4, 105, 15], [-2, 200, 16], [10, 285, 15], [24, 345, 13], [32, 382, 11]],
+        name: 'Ranch Gate', par: 4, blurb: 'Uphill home. Water down the left of the landing area.', seed: 909, tee: [0, -42, 0], teeElev: 2,
+        route: [[0, -24, 9], [0, 18, 9], [-4, 105, 15], [-2, 200, 16], [10, 285, 15], [24, 345, 13], [32, 382, 11]],
         green: { c: [36, 398], rx: 15, ry: 13.5, rot: 0.2, tilt: [0.008, 0.012], und: 0.11, elev: 1.4 }, pins: [[38, 401], [31, 393], [42, 407]],
-        bunkers: [[26, 228, 8, 4.5, -0.3, 1], [16, 394, 4.5, 8, 0.1, 1], [58.2, 404.6, 4.5, 7.5, -0.2, 1]],
+        bunkers: [[22, 224, 8, 4.5, -0.3, 1], [16, 394, 4.5, 8, 0.1, 1], [58.2, 404.6, 4.5, 7.5, -0.2, 1]],
         water: { shapes: [[-40, 190, 12, 36, 0.05], [-44, 250, 10, 26, -0.1]], depth: 1.3 },
-        path: [[16, 8], [26, 100], [30, 200], [44, 290], [56, 350], [56, 388]],
-        trees: { n: 340, mix: { oak: 0.5, mesq: 0.3, palm: 0.2 }, keep: [[36, 398, 18]], rows: [[[46, 40], [50, 150], [58, 260]]] },
+        path: [[16, -34], [16, 8], [26, 100], [30, 200], [44, 290], [56, 350], [56, 388]],
+        trees: { n: 340, mix: { oak: 0.5, mesq: 0.3, palm: 0.2 }, keep: [[36, 398, 18]], rows: [[[44, -20], [46, 40], [50, 150], [58, 260]]] },
         palmsAt: [[-60, 170], [-64, 220], [-62, 270], [62, 424], [12, 426]], lm: [74, 250],
         ob: 58, elev: { a: 3.5, trend: 4.5 }
       },
@@ -222,12 +222,12 @@
         ob: 58, elev: { a: 2.5, trend: 1 }
       },
       { // 4 — par 4 straight into the wind; a crushed-shell road crosses the fairway
-        name: 'Sand Dollar', par: 4, blurb: 'A shell road crosses the fairway. Pot bunkers pinch the landing area.', seed: 1104, tee: [0, 0, 0], teeElev: 3, links: true, sea: -1,
-        route: [[0, 18, 10], [0, 110, 17], [4, 200, 18], [2, 270, 15], [-2, 310, 12]],
+        name: 'Sand Dollar', par: 4, blurb: 'A shell road crosses the fairway. Pot bunkers pinch the landing area.', seed: 1104, tee: [0, -85, 0], teeElev: 3, links: true, sea: -1,
+        route: [[0, -67, 10], [0, 18, 10], [0, 110, 17], [4, 200, 18], [2, 270, 15], [-2, 310, 12]],
         green: { c: [-3, 326], rx: 14, ry: 12.5, rot: -0.2, tilt: [-0.007, 0.01], und: 0.12, elev: 0.4 }, pins: [[-1, 329], [-6, 322], [2, 333]],
         bunkers: [[-14, 212, 2.6, 2.5, 0, 1], [13, 234, 2.5, 2.5, 0, 1], [-19, 320, 2.4, 2.6, 0, 1], [13, 316, 2.4, 2.4, 0, 1], [-1, 345, 2.6, 2.2, 0, 1]],
         road: [[[-90, 166, 1.8], [-20, 170, 1.8], [40, 174, 1.8], [110, 180, 1.8]]], water: null,
-        path: [[14, 8], [26, 110], [28, 200], [22, 300]],
+        path: [[14, -77], [14, 8], [26, 110], [28, 200], [22, 300]],
         trees: { n: 12, mix: { palm: 1 }, keep: [[-3, 326, 30]], rows: [] },
         palmsAt: [[40, 150], [36, 280]],
         ob: 55, elev: { a: 2.5, trend: 0 }
@@ -245,12 +245,12 @@
         ob: 50, elev: { a: 2, trend: 0 }
       },
       { // 6 — par 4 over a big dune ridge from the tee, then left to the green
-        name: 'Dune Ridge', par: 4, blurb: 'Blind over the big dune ridge, then left to the green.', seed: 1106, tee: [0, 0, 0], teeElev: 3, links: true, sea: -1,
-        route: [[0, 18, 10], [0, 110, 17], [-6, 200, 18], [-22, 280, 16], [-42, 340, 13], [-50, 365, 11]],
+        name: 'Dune Ridge', par: 4, blurb: 'Blind over the big dune ridge, then left to the green.', seed: 1106, tee: [0, -66, 0], teeElev: 3, links: true, sea: -1,
+        route: [[0, -48, 10], [0, 18, 10], [0, 110, 17], [-6, 200, 18], [-22, 280, 16], [-42, 340, 13], [-50, 365, 11]],
         green: { c: [-54, 381], rx: 15, ry: 13, rot: -0.3, tilt: [-0.008, 0.011], und: 0.12, elev: 0.8 }, pins: [[-52, 384], [-58, 377], [-49, 389]],
         bunkers: [[-14, 232, 2.6, 2.4, 0, 1], [10, 248, 2.4, 2.4, 0, 1], [-32, 292, 2.5, 2.5, 0, 1], [-37, 370, 2.4, 2.6, 0, 1], [-71.6, 380, 2.4, 2.6, 0, 1]],
         mounds: [[0, 82, 42, 7, 0.05, 3.6]], water: null,
-        path: [[14, 8], [26, 110], [20, 220], [2, 300], [-28, 360]],
+        path: [[14, -58], [14, 8], [26, 110], [20, 220], [2, 300], [-28, 360]],
         trees: { n: 12, mix: { palm: 1 }, keep: [[-54, 381, 30]], rows: [] },
         palmsAt: [[36, 150], [-80, 300]],
         ob: 56, elev: { a: 2.5, trend: 1 }
@@ -278,12 +278,12 @@
         ob: 60, elev: { a: 2.5, trend: 0.5 }
       },
       { // 9 — the finish: a dogleg right toward the lighthouse behind the green
-        name: 'Lighthouse', par: 4, blurb: 'The finish. Dogleg right toward the lighthouse behind the green.', seed: 1109, tee: [0, 0, 0], teeElev: 3, links: true, sea: -1,
-        route: [[0, 18, 10], [-2, 110, 18], [2, 210, 18], [14, 290, 16], [30, 345, 13], [40, 392, 11]],
+        name: 'Lighthouse', par: 4, blurb: 'The finish. Dogleg right toward the lighthouse behind the green.', seed: 1109, tee: [0, -42, 0], teeElev: 3, links: true, sea: -1,
+        route: [[0, -24, 10], [0, 18, 10], [-2, 110, 18], [2, 210, 18], [14, 290, 16], [30, 345, 13], [40, 392, 11]],
         green: { c: [42, 408], rx: 15, ry: 13.5, rot: 0.25, tilt: [0.008, 0.011], und: 0.12, elev: 1.0 }, pins: [[44, 411], [38, 404], [47, 416]],
         bunkers: [[22, 252, 2.6, 2.5, 0, 1], [-8, 264, 2.5, 2.5, 0, 1], [36, 330, 2.4, 2.4, 0, 1], [24.3, 401.8, 2.4, 2.8, 0, 1], [59.8, 412.1, 2.4, 2.8, 0, 1], [44, 428, 2.6, 2.2, 0, 1]],
         water: null, lighthouse: [84, 470],
-        path: [[-14, 8], [-26, 110], [-22, 220], [-2, 300], [16, 380], [24, 420]],
+        path: [[-14, -34], [-14, 8], [-26, 110], [-22, 220], [-2, 300], [16, 380], [24, 420]],
         trees: { n: 12, mix: { palm: 1 }, keep: [[42, 408, 30]], rows: [] },
         palmsAt: [[60, 260], [70, 440]],
         ob: 58, elev: { a: 2.5, trend: 1 }
@@ -877,6 +877,22 @@
   // the bend between the back roll and the forward roll sets the curve (forward right of the back line = fade/slice).
   // Returns the deterministic input fields: path (curve) and aimOff (start line, added to the aim).
   var ZNAMES = { '-1,-1': 'Hook', '-1,0': 'Push draw', '-1,1': 'Push', '0,-1': 'Pull draw', '0,0': 'Straight', '0,1': 'Push fade', '1,-1': 'Pull', '1,0': 'Pull fade', '1,1': 'Slice' };
+  // trackball zones from the thumb's movement (round 12b; screen px, +x right, +y down = back). A side zone starts ~13 deg off
+  // straight (it was 22 deg and judged from the end point only, so a phone thumb rarely got a curve); putts keep a 22 deg dead zone so
+  // a putt isn't shaped by accident. Pure, so the tests and the page share it.
+  var ZONE_DEG = 13, ZONE_DEG_PUTT = 22;
+  function zoneOf(dx, dy, putt, minLen) { if (Math.hypot(dx, dy) < (minLen == null ? 8 : minLen)) return 0; var a = Math.atan2(dx, Math.abs(dy) + 1e-6) * 180 / Math.PI, lim = putt ? ZONE_DEG_PUTT : ZONE_DEG; return a < -lim ? -1 : a > lim ? 1 : 0; }
+  // the back roll's zone from its dominant direction: the first ~60% of the roll counts 70%, the whole roll 30% (a thumb that drifts back
+  // toward straight at the end still reads as the side it set off on). pts = the back-roll samples from touch-down.
+  function backZone(pts, putt) {
+    if (!pts || pts.length < 2) return 0; var p0 = pts[0], D = 0, lo = p0, i; for (i = 1; i < pts.length; i++) if (pts[i].y - p0.y > D) { D = pts[i].y - p0.y; lo = pts[i]; }
+    if (D < 8) return 0; var p6 = lo; for (i = 1; i < pts.length; i++) if (pts[i].y - p0.y >= 0.6 * D) { p6 = pts[i]; break; }
+    var ax = p6.x - p0.x, ay = p6.y - p0.y, al = Math.hypot(ax, ay) || 1, bx = lo.x - p0.x, by = lo.y - p0.y, bl = Math.hypot(bx, by) || 1;
+    return zoneOf(0.7 * ax / al + 0.3 * bx / bl, 0.7 * ay / al + 0.3 * by / bl, putt, 0);
+  }
+  // the forward zone over the short fire window: from where the thumb turned forward to the fire point, blended with the direction of
+  // the last ~50 ms (vx, vy); a short flick only needs 5 px to count
+  function fwdZone(dx, dy, vx, vy, putt) { var l = Math.hypot(dx, dy); if (l < 5) return 0; var ux = dx / l, uy = dy / l, vl = Math.hypot(vx || 0, vy || 0); if (vl > 1e-6) { ux = 0.5 * ux + 0.5 * vx / vl; uy = 0.5 * uy + 0.5 * vy / vl; } return zoneOf(ux, uy, putt, 0); }
   function zoneShot(b, f, putt) {
     b = b < 0 ? -1 : b > 0 ? 1 : 0; f = f < 0 ? -1 : f > 0 ? 1 : 0;
     var curve = f + b, start = f - b;
@@ -1260,7 +1276,7 @@
     YD: YD, FT: FT, SPINS: SPINS, PUTT: PUTT, PCOURSES: PCOURSES, pcourseKey: pcourseKey, prep: pgrid, puttWaterField: puttWaterField, puttRemain: puttRemain, puttScaleP: puttScaleP, puttTarget: puttTarget, planPutt: planPutt, puttLine: puttLine, CUP_R: CUP_R, BALL_R: BALL_R, DT: DT, SAMPLE: SAMPLE, CLUBS: CLUBS, CLUB: CLUB, TYPES: TYPES, LIES: LIES, SURF: SURF, COURSE: COURSE, TREE: TREE, COLORS: COLORS,
     hole: hole, holeOf: holeOf, playE: playE, heightAt: heightAt, normalAt: normalAt, gradAt: gradAt, surfaceAt: surfaceAt, waterQ: waterQ, corr: corr,
     MCOURSES: MCOURSES, mcourseKey: mcourseKey, bunkersOf: bunkersOf, bunkerAt: bunkerAt, MSURF: MSURF, LSURF: LSURF,
-    simulate: simulate, flatCarry: flatCarry, zoneShot: zoneShot, clubSpeeds: clubSpeeds, puttScale: puttScale, puttSpeed: puttSpeed, pathShape: pathShape, windFor: windFor,
+    simulate: simulate, flatCarry: flatCarry, zoneShot: zoneShot, zoneOf: zoneOf, backZone: backZone, fwdZone: fwdZone, ZONE_DEG: ZONE_DEG, ZONE_DEG_PUTT: ZONE_DEG_PUTT, clubSpeeds: clubSpeeds, puttScale: puttScale, puttSpeed: puttSpeed, pathShape: pathShape, windFor: windFor,
     newMatch: newMatch, applyShot: applyShot, nextTurn: nextTurn, suggestClub: suggestClub, aimAtPin: aimAtPin, distToPin: distToPin, predict: predict, replay: replay,
     scoreName: scoreName, strokeLimit: strokeLimit, totals: totals, standings: standings, dropPoint: dropPoint, rng: rng, hashStr: hashStr, fbm: fbm, vnoise: vnoise, clone: clone
   };

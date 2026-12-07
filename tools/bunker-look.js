@@ -18,18 +18,25 @@ const list = process.argv.slice(2).filter(a => /:/.test(a)).map(a => a.split(':'
       const x = B.x - B.fx * Math.min(B.rx, B.ry) * 0.3, y = B.y - B.fy * Math.min(B.rx, B.ry) * 0.3; __golf.place(x, y, 'sand'); __golf.advance(30, 0, true); return { kind: B.kind, x, y, fine: __golf.world.fineCells, perf: __golf.info() }; }, [hi, bi]);
     console.log('hole', hi + 1, 'bunker', bi, info.kind, 'fine cells', info.fine, 'perf', JSON.stringify(info.perf));
     await shot('h' + (hi + 1) + 'b' + bi + '-address');
-    // from the fairway: on the line of play ~24 m back from the bunker, eye height, looking into the bowl and at its face
-    await G(([hi, bi]) => { const Gx = window.Golf, H = Gx.holeOf(__golf.A.s), B = Gx.bunkersOf(H)[bi], A = __golf.A, cam = __golf.camera, r = H.def.route; A.mode = 'pose';
+    // from the fairway (round 12b: the game's own aim camera, golfer and ball in view): the ball on the line of play ~20 m short of the
+    // bunker, aimed at it, as a player laying up short of it sees it
+    await G(([hi, bi]) => { const Gx = window.Golf, A = __golf.A, H = Gx.holeOf(A.s), B = Gx.bunkersOf(H)[bi], r = H.def.route;
       let best = 1e9, bx = 0, by = 0, dxs = 0, dys = 1; for (let i = 0; i < r.length - 1; i++) { const dx = r[i + 1][0] - r[i][0], dy = r[i + 1][1] - r[i][1], L = Math.hypot(dx, dy); for (let t = 0; t <= 1; t += 0.02) { const x = r[i][0] + dx * t, y = r[i][1] + dy * t, d = Math.hypot(x - B.x, y - B.y); if (d < best) { best = d; bx = x; by = y; dxs = dx / L; dys = dy / L; } } }
-      const back = Math.max(B.rx, B.ry) + 20, cx = bx - dxs * back + (B.x - bx) * 0.35, cy = by - dys * back + (B.y - by) * 0.35, cz = __golf.world.drawnH(cx, cy) + 1.7;
-      cam.position.set(cx, cz, -cy); cam.lookAt(B.x, Gx.heightAt(H, B.x, B.y) + 0.6, -B.y); __golf.golfer.group.visible = false; __golf.world.ball.visible = false; }, [hi, bi]);
+      const back = Math.max(B.rx, B.ry) + 20; let x = bx - dxs * back, y = by - dys * back; if (Gx.surfaceAt(H, x, y) === 'sand' || Gx.surfaceAt(H, x, y) === 'water') { x -= dxs * 10; y -= dys * 10; }
+      __golf.place(x, y); A.aim = Math.atan2(B.x - x, B.y - y); A.aimDirty = true; __golf.advance(40, 1000 / 30, true); }, [hi, bi]);
     await shot('h' + (hi + 1) + 'b' + bi + '-from-fairway');
-    // close, from the entry side: across the bowl at the face (depth, damp sand and shadow under the lip, the grass face)
-    await G(([hi, bi]) => { const Gx = window.Golf, H = Gx.holeOf(__golf.A.s), B = Gx.bunkersOf(H)[bi], cam = __golf.camera, R = Math.max(B.rx, B.ry);
-      const cx = B.x - B.fx * (R + 7), cy = B.y - B.fy * (R + 7), cz = __golf.world.drawnH(cx, cy) + 2.4; cam.position.set(cx, cz, -cy); const tx = B.x + B.fx * R * 0.55, ty = B.y + B.fy * R * 0.55; cam.lookAt(tx, Gx.heightAt(H, tx, ty) + 0.2, -ty); }, [hi, bi]);
+    // back in the sand for the close look and the splash
+    await G(([hi, bi]) => { const Gx = window.Golf, H = Gx.holeOf(__golf.A.s), B = Gx.bunkersOf(H)[bi], x = B.x - B.fx * Math.min(B.rx, B.ry) * 0.3, y = B.y - B.fy * Math.min(B.rx, B.ry) * 0.3; __golf.place(x, y, 'sand'); __golf.advance(30, 0, true); }, [hi, bi]);
+    // close, from the entry side: across the bowl at the face (depth, damp sand and shadow under the lip, the grass face). A debug pose:
+    // round 12b: walk round the bowl from the entry side to the first spot clear of every tree canopy (padded 1.5 m)
+    await G(([hi, bi]) => { const Gx = window.Golf, H = Gx.holeOf(__golf.A.s), B = Gx.bunkersOf(H)[bi], cam = __golf.camera, R = Math.max(B.rx, B.ry), A = __golf.A; A.mode = 'pose'; __golf.golfer.group.visible = false; __golf.world.ball.visible = false;
+      const a0 = Math.atan2(-B.fy, -B.fx); let cx, cy, cz, k;
+      for (k = 0; k < 24; k++) { const a = a0 + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 0.26; cx = B.x + Math.cos(a) * (R + 7); cy = B.y + Math.sin(a) * (R + 7); cz = __golf.world.drawnH(cx, cy) + 2.4; let clear = !__golf.treeAt(cx, cy, cz, 1.5); for (let d = 1; clear && d < R + 7; d += 1) { const u = d / (R + 7); clear = !__golf.treeAt(cx + (B.x - cx) * u, cy + (B.y - cy) * u, cz, 3); } if (clear) break; } /* no tree on or near the view either */
+      cam.position.set(cx, cz, -cy); const tx = B.x - (cx - B.x) * 0.55 * R / (R + 7), ty = B.y - (cy - B.y) * 0.55 * R / (R + 7); cam.lookAt(tx, Gx.heightAt(H, tx, ty) + 0.2, -ty); window.__poseK = k; }, [hi, bi]);
+    console.log('  across-the-bowl pose: clear of trees after', await G(() => window.__poseK), 'steps');
     await shot('h' + (hi + 1) + 'b' + bi + '-across-the-bowl');
     // the splash: a sand wedge out of the bunker, caught mid-flight
-    await G(([hi, bi]) => { const A = __golf.A; __golf.golfer.group.visible = true; __golf.world.ball.visible = true; const Gx = window.Golf, H = Gx.holeOf(A.s), b = A.s.balls[A.s.turn]; A.mode = 'aim'; A.club = 'SW'; A.pending = [{ club: 'SW', aim: Math.atan2(H.pin.x - b.x, H.pin.y - b.y), power: 0.55, path: 0, type: 'normal', spin: 'none' }, 0.55]; for (let i = 0; i < 40 && A.mode !== 'flight'; i++) __golf.advance(1, 1000 / 60, true); __golf.advance(7, 1000 / 60, true); }, [hi, bi]);
+    await G(([hi, bi]) => { const A = __golf.A; __golf.golfer.group.visible = true; __golf.world.ball.visible = true; const Gx = window.Golf, H = Gx.holeOf(A.s), b = A.s.balls[A.s.turn]; A.mode = 'aim'; A.club = 'SW'; A.pending = [{ club: 'SW', aim: Math.atan2(H.pin.x - b.x, H.pin.y - b.y), power: 0.55, path: 0, type: 'normal', spin: 'none' }, 0.55]; for (let i = 0; i < 40 && A.mode !== 'flight'; i++) __golf.advance(1, 1000 / 60, true); __golf.advance(13, 1000 / 60, true); /* round 12b: ~0.2 s in, the spray at the top of its arc */ }, [hi, bi]);
     await shot('h' + (hi + 1) + 'b' + bi + '-splash');
     await G(() => { for (let i = 0; i < 900 && ['flight', 'settle', 'downswing'].includes(__golf.mode()); i++) __golf.advance(1, 1000 / 30, true); });
   }

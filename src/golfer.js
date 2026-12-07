@@ -173,7 +173,7 @@ export class Golfer {
     this.shaft = add(new THREE.CylinderGeometry(0.0085, 0.006, 1, 8), new THREE.MeshStandardMaterial({ color: 0xc8ccd2, metalness: 0.85, roughness: 0.28 })); this.shaft.userData.thin = true; // a 1.7 cm shaft can't hide the ball (capture ball check)
     this.grip = add(new THREE.CylinderGeometry(0.0145, 0.012, 0.27, 10), new THREE.MeshStandardMaterial({ color: 0x151515, roughness: 0.7 })); this.grip.userData.thin = true;
     this.clubHead = new THREE.Group(); this.group.add(this.clubHead);
-    const wood = new THREE.Mesh(new THREE.SphereGeometry(0.062, 18, 12), new THREE.MeshStandardMaterial({ color: 0x1b1d22, metalness: 0.5, roughness: 0.3 })); wood.scale.set(1.3, 0.62, 1.05); wood.position.set(0.02, 0, 0);
+    const wood = new THREE.Mesh(new THREE.SphereGeometry(0.062, 18, 12), new THREE.MeshStandardMaterial({ color: 0x1b1d22, metalness: 0.5, roughness: 0.3 })); wood.scale.set(1.0, 0.5, 0.88); wood.position.set(0.02, 0, 0); /* round 12b: driver head at real size (~12 cm across; it was 16 cm and swallowed the ball) */
     const iron = new THREE.Mesh(new THREE.BoxGeometry(0.078, 0.052, 0.018), new THREE.MeshStandardMaterial({ color: 0xd9dde2, metalness: 0.9, roughness: 0.22 })); iron.position.set(0.03, 0, 0);
     const putter = new THREE.Mesh(new THREE.BoxGeometry(0.105, 0.026, 0.032), new THREE.MeshStandardMaterial({ color: 0x9aa0a8, metalness: 0.9, roughness: 0.3 })); putter.position.set(0.04, 0, 0);
     this.heads = { wood, iron, putter }; Object.values(this.heads).forEach(h => { h.castShadow = true; h.userData.thin = true; this.clubHead.add(h); }); // round 12: the head sits at the ball by design; a few cm can't hide it (no ghosting / occlusion for it)
@@ -226,8 +226,11 @@ export class Golfer {
     // swing plane: arms + club rotate about n through the shoulder centre
     const Cc = p ? V(0.22, 1.3, 0) : V(0.6 + reach, 1.38, 0), ball = V(0, 0, 0), n = ball.clone().sub(Cc).cross(V(0, 0, 1)).normalize();
     const hands0 = p ? V(0.27, 0.76, 0.02) : V(0.42 + reach * 0.6, 0.77, 0.05);
-    let hands = hands0.clone().sub(Cc).applyAxisAngle(n, th).add(Cc), clubDir = ball.clone().sub(hands0).normalize().applyAxisAngle(n, th + hg);
-    const clubLen = hands0.distanceTo(ball);
+    // round 12b: at address the club is soled just behind the ball (face a few mm off it, sole on the turf), so the ball reads as a white
+    // dot by the clubface instead of disappearing under the head; it eases back onto the ball by the top / impact
+    const wd = !p && this.heads && this.heads.wood.visible, ws = this.u < 0.62 ? 1 - Math.min(1, this.u / 0.45) : 0, aimPt = V(0, (p ? 0.013 : wd ? 0.03 : 0.022) * ws, -(p ? 0.05 : wd ? 0.075 : 0.05) * ws); // woods are soled a little further back, as players do
+    let hands = hands0.clone().sub(Cc).applyAxisAngle(n, th).add(Cc), clubDir = aimPt.clone().sub(hands0).normalize().applyAxisAngle(n, th + hg);
+    const clubLen = hands0.distanceTo(aimPt);
     let gripL = hands.clone().addScaledVector(clubDir, -0.03), gripR = hands.clone().addScaledVector(clubDir, 0.075);
     // reactions: fist pump (club drops to the lead hand, trail fist up) or slump (club hangs, head down)
     if (R > 0 && this.reactKind !== 'watch') {

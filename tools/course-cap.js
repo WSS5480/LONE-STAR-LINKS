@@ -59,7 +59,7 @@ const PLAN = fs.readFileSync(path.join(__dirname, 'main-plan.js'), 'utf8').repla
     for (let i = 0; i < 8; i++) { py -= 42; await G(([x, y]) => __golf.move(x, y), [x0, py]); if (await M() !== 'swing') break; await adv(1); }
     await G(([x, y]) => __golf.up(x, y), [x0, py]);
     const inp = await G(() => __golf.A.inp); shots++;
-    if (!inp || inp.club !== plan.club || Math.abs(inp.power - plan.power) > 0.002 || Math.abs(inp.aim - plan.aim) > 1e-6) { mism++; console.log('  !! mismatch', JSON.stringify(inp), JSON.stringify(plan)); }
+    if (!inp || inp.club !== plan.club || Math.abs(inp.power - plan.power) > 0.002 || Math.abs(inp.aim - plan.aim) > 1e-6 || Math.abs((inp.path || 0) - (plan.path || 0)) > 1e-6) { mism++; console.log('  !! mismatch', JSON.stringify(inp), JSON.stringify(plan)); }
     const fromSand = st.lie === 'sand' || st.lie === 'plugged';
     for (let i = 0; i < 4000; i++) { const mm = await M(); if (mm !== 'downswing' && mm !== 'flight' && mm !== 'settle' && mm !== 'swing') break;
       if (fromSand && seen['splash' + st.h] === 1 && mm === 'flight') { seen['splash' + st.h] = 2; await adv(4); await shot(hn(st.h) + '-d-splash'); }
@@ -68,7 +68,7 @@ const PLAN = fs.readFileSync(path.join(__dirname, 'main-plan.js'), 'utf8').repla
   await adv(20); await shot('z1-final-card');
   const fin = await G(() => { const s = __golf.A.s; return { over: s.over, scores: s.scores[0], pars: s.holes.map(i => window.Golf.hole(i).par), course: s.course }; });
   const ck = await G(() => __golf.checkLog());
-  console.log('ballcheck frames', ck.n, 'max turf err m', ck.max.toFixed(4), 'fails', ck.fails.length);
+  console.log('ballcheck frames', ck.n, 'max turf err m', ck.max.toFixed(4), 'address frames', ck.addrN, 'min address visibility', ck.addrMin == null ? 'n/a' : Math.round(ck.addrMin * 7) + '/7', 'camera canopy frames', ck.canN, 'fails', ck.fails.length, '(covered', ck.fails.filter(f => f.k === 'covered').length + ', canopy', ck.fails.filter(f => f.k === 'canopy').length + ')');
   const byK = {}; ck.fails.forEach(f => { const k = f.hole + ' ' + f.mode + ' ' + f.k + ' ' + f.surf; (byK[k] = byK[k] || []).push(f); }); Object.entries(byK).forEach(([k, v]) => console.log('  BALLCHECK FAIL', k, 'x' + v.length, JSON.stringify(v[0])));
   console.log('perf', JSON.stringify(perf));
   console.log('end', JSON.stringify(fin), 'shots', shots, 'mismatches', mism, 'flyby frames', fbFrames, 'flyby fails', fbFails, 'errors', errs.length ? errs.slice(0, 5) : 'none');
