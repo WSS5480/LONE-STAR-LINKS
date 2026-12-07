@@ -7,7 +7,9 @@ const { createRooms } = require('./rooms'), { memoryStore } = require('./store')
 let pass = 0, fail = 0;
 const ok = (c, m) => { if (c) pass++; else { fail++; console.log('FAIL', m); } };
 function conn() { const c = { box: [], send(m) { c.box.push(JSON.parse(JSON.stringify(m))); } }; c.last = t => c.box.filter(m => !t || m.t === t).slice(-1)[0]; c.all = t => c.box.filter(m => m.t === t); return c; }
-function mk() { let t = 1e6; const store = memoryStore(); const R = createRooms({ Golf: G, Net: N, store, now: () => t, turnMs: 60e3, awayMs: 10e3, lobbyGraceMs: 30e3, idleMs: 5 * 60e3 }); return { R, store, adv: ms => { t += ms; }, now: () => t }; }
+function mk() { let t = 1e6; const store = memoryStore(), sent = []; const pushSend = async (sub, p) => { sent.push({ ep: sub.endpoint, ...p }); if (/gone/.test(sub.endpoint)) { const e = new Error('gone'); e.statusCode = 410; throw e; } };
+  const R = createRooms({ Golf: G, Net: N, store, now: () => t, turnMs: 60e3, awayMs: 10e3, idleMs: 5 * 60e3, pushSend }); return { R, store, sent, adv: ms => { t += ms; }, now: () => t }; }
+const sub = (ep) => ({ endpoint: 'https://push.example/' + ep, keys: { p256dh: 'BPk' + ep, auth: 'a' + ep } });
 const inp = (s, x) => Object.assign({ club: G.suggestClub(s), aim: G.aimAtPin(s), power: 0.85, path: 0, type: 'normal', seed: 'k' + s.shotNo }, x || {});
 
 (async () => {
@@ -54,7 +56,7 @@ const inp = (s, x) => Object.assign({ club: G.suggestClub(s), aim: G.aimAtPin(s)
   }
   // ---- reconnect + timeout auto-play
   { const { R, adv } = mk(); const a = conn(), b = conn();
-    await R.create(a, { name: 'A' }); const code = a.last('joined').code, tokA = a.last('joined').token;
+    await R.create(a, { name: 'A', mode: 'live' }); const code = a.last('joined').code;
     await R.join(b, { code, name: 'B' }); const tokB = b.last('joined').token; await R.start(a, {});
     await R.shot(a, { n: 0, input: inp(R.live.get(code).state) });
     R.disconnect(b); ok(a.last('room').room.players[1].online === false, 'drop shows B offline');
@@ -81,18 +83,81 @@ const inp = (s, x) => Object.assign({ club: G.suggestClub(s), aim: G.aimAtPin(s)
     await R1.start(a, {}); await R1.shot(a, { n: 0, input: inp(R1.live.get(code).state) }); await R1.flush();
     const R2 = createRooms({ Golf: G, Net: N, store, now: () => t }); const b2 = conn(); await R2.resume(b2, { code, token: tokB });
     ok(b2.last('sync') && b2.last('sync').state.shotNo === 1, 'after a server restart a player resumes from the store');
-    // lobby grace: a lobby player who never comes back loses the seat
+    // pending: a lobby player who closes the app keeps the seat (no grace timer); only LEAVE GAME frees it
     const c = conn(), d = conn(); await R2.create(c, { name: 'C' }); const code2 = c.last('joined').code; await R2.join(d, { code: code2, name: 'D' });
-    R2.disconnect(d); t += 61e3; await R2.tick(); ok(R2.live.get(code2).seats.length === 1, 'lobby seat freed after the grace period');
-    R2.leave(c); ok(!R2.live.get(code2), 'empty lobby closes');
+    R2.disconnect(d); R2.disconnect(c); t += 3 * 24 * 3600e3; await R2.tick(); await R2.flush();
+    const back = conn(); await R2.resume(back, { code: code2, token: c.last('joined').token }); ok(back.last('joined') && back.last('joined').room.players.length === 2, 'pending game keeps both seats 3 days later');
+    await R2.leave(back); ok(back.last('left') && R2.live.get(code2).seats.length === 1, 'LEAVE GAME in the lobby frees the seat');
   }
   // ---- results table + cleanup
-  { const { R, store, adv } = mk(); const a = conn(), b = conn(); await R.create(a, { name: 'A' }); const code = a.last('joined').code; await R.join(b, { code, name: 'B' }); await R.start(a, {});
+  { const { R, store, adv } = mk(); const a = conn(), b = conn(); await R.create(a, { name: 'A', mode: 'live' }); const code = a.last('joined').code; await R.join(b, { code, name: 'B' }); await R.start(a, {});
     R.disconnect(a); R.disconnect(b); for (let i = 0; i < 400 && R.live.get(code).phase === 'play'; i++) { adv(11e3); await R.tick(); }
     await R.flush(); ok(store._results.length === 1 && store._results[0].match.log.length > 0, 'finished match saved to games_results');
-    adv(6 * 60e3); await R.tick(); await R.flush(); ok(!R.live.get(code) && !(await store.roomExists('golf', code)), 'finished room cleared after idle');
-    await store.putRoom('golf', 'OLDX', { x: 1 }); store._rooms.get('golf:OLDX').at -= 25 * 3600e3; ok(await store.cleanup() === 1, 'stale rooms cleaned up');
+    adv(6 * 60e3); await R.tick(); await R.flush(); ok(!R.live.get(code) && (await store.roomExists('golf', code)), 'finished room leaves memory but stays stored (My Games shows Finished)');
+    await store.putRoom('golf', 'OLDX', { x: 1 }); store._rooms.get('golf:OLDX').at -= 15 * 24 * 3600e3;
+    await store.putRoom('golf', 'NEWX', { x: 1 }); store._rooms.get('golf:NEWX').at -= 13 * 24 * 3600e3;
+    ok(await store.cleanup() === 1 && await store.roomExists('golf', 'NEWX'), 'cleanup deletes rooms idle 15 days, keeps 13-day-old ones (14-day rule)');
   }
+  // ---- named games, anytime mode, My Games status by id, peek, push
+  { const { R, store, sent, adv, now } = mk(); const a = conn(), b = conn(), c = conn();
+    await R.create(a, { name: 'Steve', title: '  Steve <vs> Gabe   and a very long tail here ' }); const ja = a.last('joined');
+    ok(ja.room.title === 'Steve vs Gabe and a very' && ja.room.title.length <= 24, 'game name cleaned and capped at 24 (' + ja.room.title + ')');
+    ok(ja.room.mode === 'anytime', 'default mode is take-turns-anytime');
+    await R.create(c, { name: 'Gabe' }); ok(c.last('joined').room.title === "Gabe's game", 'default name "<Name>\'s game"');
+    const code = ja.code, codeC = c.last('joined').code;
+    // push: subscribe the host's seat, then a join notifies the host
+    await R.handle(a, { t: 'push', sub: sub('steve') }); ok(a.last('pushed') && (await store.listPush('golf', code, 0)).length === 1, 'push subscription stored for the seat (games_push)');
+    await R.handle(a, { t: 'push', sub: { endpoint: 'http://evil', keys: {} } }); ok(a.last('error').code === 'bad', 'bad subscription refused');
+    await R.join(b, { code, name: 'Gabe' }); await R.flush();
+    ok(sent.some(x => x.kind === 'join' && x.ep.endsWith('steve') && /Gabe joined/.test(x.body) && x.code === code), 'join sends a push to the host');
+    await R.handle(b, { t: 'push', sub: sub('gabe') }); await R.handle(b, { t: 'push', sub: sub('gabe-gone') });
+    // one phone in two games: b also joins c's game, then checks both by id
+    const b2 = conn(); await R.join(b2, { code: codeC, name: 'Gabe' }); const tokB2 = b2.last('joined').token, tokB = b.last('joined').token;
+    const ask = conn(); await R.status(ask, { id: 7, games: [{ code, token: tokB }, { code: codeC, token: tokB2 }, { code, token: 'nope' }, { code: 'QQQQ', token: 'x' }] });
+    const st = ask.last('status'); ok(st.id === 7 && st.games.length === 4, 'status answers every game asked');
+    ok(st.games[0].ok && st.games[0].title === ja.room.title && st.games[0].you === 1 && st.games[0].phase === 'lobby', 'status: game 1 by id (name, seat, pending)');
+    ok(st.games[1].ok && st.games[1].you === 1 && st.games[1].players.length === 2, 'status: game 2 by id (same phone, another seat)');
+    ok(!st.games[2].ok && !st.games[3].ok, 'status: wrong token / unknown code -> not ok (no leak)');
+    const pk = conn(); await R.peek(pk, { id: 3, code: code.toLowerCase() }); ok(pk.last('peek').ok && pk.last('peek').title === ja.room.title && pk.last('peek').players.length === 2, 'peek shows the game name for an invite link');
+    // switching games on one connection keeps the old seat (detach, not leave)
+    await R.resume(b, { code: codeC, token: tokB2 }); ok(R.live.get(code).seats.length === 2 && !R.live.get(code).seats[1].conn, 'opening another game keeps your seat in the first');
+    await R.resume(b, { code, token: tokB });
+    // start: notifies the others; it's Steve's turn so Steve gets a turn alert only if not looking (he is connected -> none)
+    sent.length = 0; await R.start(a, {}); await R.flush();
+    ok(sent.some(x => x.kind === 'start' && x.ep.endsWith('gabe')), 'start sends a push to the other players');
+    ok(!(await store.listPush('golf', code, 1)).some(x => /gone/.test(x.endpoint)), 'dead endpoint (410) deleted');
+    // anytime: nobody is timed out, ever
+    R.disconnect(a); R.disconnect(b); adv(10 * 24 * 3600e3); await R.tick(); const room = R.live.get(code) || await R.getRoom(code);
+    ok(room.state.shotNo === 0 && room.deadline == null, 'anytime mode: no auto-shot after 10 days away');
+    // a shot: the next player gets "your turn" every time in anytime mode
+    const a2 = conn(); await R.resume(a2, { code, token: ja.token }); sent.length = 0;
+    await R.shot(a2, { n: 0, input: inp(room.state) }); await R.flush();
+    ok(sent.some(x => x.kind === 'turn' && x.ep.endsWith('gabe') && /your turn/i.test(x.body)), 'anytime: next player gets a turn alert');
+    // spin survives the server (round 7 engine field)
+    const b3 = conn(); await R.resume(b3, { code, token: tokB }); const s1 = R.live.get(code).state;
+    if (s1.turn === 1) { await R.shot(b3, { n: s1.shotNo, input: inp(s1, { spin: 'back' }) }); ok(b3.last('shot').input.spin === 'back', 'spin is kept on the server'); }
+    else ok(true, 'spin check skipped (turn order)');
+    // LEAVE GAME mid-match: that seat auto-plays so the game never waits on them
+    const s2 = R.live.get(code).state, leaver = s2.turn === 0 ? a2 : b3, other = leaver === a2 ? b3 : a2;
+    await R.leave(leaver); const s3 = R.live.get(code).state;
+    ok(leaver.last('left') && s3.turn !== (leaver === a2 ? 0 : 1) || s3.over, 'player who leaves mid-match is auto-played');
+    ok(R.view(R.live.get(code)).players[leaver === a2 ? 0 : 1].left, 'room shows the leaver as left');
+    // finish: everyone (not looking in live / anyone in anytime) gets "game over"
+    sent.length = 0; for (let i = 0; i < 300 && R.live.get(code).phase === 'play'; i++) { const s = R.live.get(code).state; await R.shot(other, { n: s.shotNo, input: inp(s, { power: 0.9 }) }); }
+    await R.flush(); ok(R.live.get(code).phase === 'over' && sent.some(x => x.kind === 'over'), 'finish sends game-over pushes');
+    const fin = conn(); await R.status(fin, { games: [{ code, token: tokB }] }); ok(fin.last('status').games[0].phase === 'over' && fin.last('status').games[0].winner != null, 'status shows Finished + winner');
+  }
+  // ---- live mode: turn alert only when you're not connected
+  { const { R, sent } = mk(); const a = conn(), b = conn(); await R.create(a, { name: 'A', mode: 'live' }); const code = a.last('joined').code; await R.join(b, { code, name: 'B' });
+    await R.handle(b, { t: 'push', sub: sub('b') }); await R.start(a, {}); sent.length = 0;
+    await R.shot(a, { n: 0, input: inp(R.live.get(code).state) }); await R.flush(); ok(!sent.some(x => x.kind === 'turn'), 'live: no turn alert while the player is connected');
+  }
+  { const { R, sent } = mk(); const a = conn(), b = conn(); await R.create(a, { name: 'A', mode: 'live' }); const code = a.last('joined').code; await R.join(b, { code, name: 'B' });
+    await R.handle(b, { t: 'push', sub: sub('b') }); await R.start(a, {}); R.disconnect(b); sent.length = 0;
+    await R.shot(a, { n: 0, input: inp(R.live.get(code).state) }); await R.flush();
+    ok(R.live.get(code).state.turn === 1 && sent.some(x => x.kind === 'turn' && x.ep.endsWith('/b')), 'live: turn alert when the player is away');
+  }
+
   // ---- real WebSocket round trip through server.js + net.js ws transport (Node 22 global WebSocket)
   { const srv = await startServer({ port: 0, store: memoryStore(), env: { ALLOWED_ORIGINS: '' } });
     const base = 'http://127.0.0.1:' + srv.port;

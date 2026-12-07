@@ -3,22 +3,27 @@
 // indexed filter; finished matches go to their own table, not into the room rows.
 'use strict';
 
-const ROOM_TTL_H = 24; // a room row nobody has touched for this long is deleted by cleanup()
+const ROOM_TTL_H = 14 * 24; // a room row nobody has touched for 14 days is deleted by cleanup() (pending games wait for friends)
 
 function memoryStore() {
-  const rooms = new Map(), results = [];
+  const rooms = new Map(), results = [], push = new Map(); // push: game:code:seat -> Map(endpoint -> sub)
   const k = (game, code) => game + ':' + code;
   return {
     kind: 'memory',
+    async getConfig(key) { return (this._cfg || (this._cfg = new Map())).get(key) || null; },
+    async setConfigOnce(key, value) { const m = this._cfg || (this._cfg = new Map()); if (!m.has(key)) m.set(key, value); return m.get(key); },
     async init() {},
     async getRoom(game, code) { const r = rooms.get(k(game, code)); return r ? JSON.parse(JSON.stringify(r.data)) : null; },
     async putRoom(game, code, data) { rooms.set(k(game, code), { data: JSON.parse(JSON.stringify(data)), at: Date.now() }); },
     async deleteRoom(game, code) { rooms.delete(k(game, code)); },
     async roomExists(game, code) { return rooms.has(k(game, code)); },
     async saveResult(game, code, r) { results.push({ game, code, at: Date.now(), ...JSON.parse(JSON.stringify(r)) }); },
-    async cleanup(maxAgeMs) { const cut = Date.now() - (maxAgeMs || ROOM_TTL_H * 3600e3); let n = 0; for (const [key, v] of rooms) if (v.at < cut) { rooms.delete(key); n++; } return n; },
+    async cleanup(maxAgeMs) { const cut = Date.now() - (maxAgeMs || ROOM_TTL_H * 3600e3); let n = 0; for (const [key, v] of rooms) if (v.at < cut) { rooms.delete(key); for (const pk of push.keys()) if (pk.startsWith(key + ':')) push.delete(pk); n++; } return n; },
+    async putPush(game, code, seat, sub) { const key = k(game, code) + ':' + seat; if (!push.has(key)) push.set(key, new Map()); push.get(key).set(sub.endpoint, JSON.parse(JSON.stringify(sub))); },
+    async listPush(game, code, seat) { const m = push.get(k(game, code) + ':' + seat); return m ? Array.from(m.values()) : []; },
+    async deletePush(game, code, seat, endpoint) { const m = push.get(k(game, code) + ':' + seat); if (m) m.delete(endpoint); },
     async close() {},
-    _results: results, _rooms: rooms
+    _results: results, _rooms: rooms, _push: push
   };
 }
 
@@ -37,7 +42,15 @@ function pgStore(url) {
         id bigserial PRIMARY KEY, game text NOT NULL, code text NOT NULL, finished_at timestamptz NOT NULL DEFAULT now(),
         players jsonb NOT NULL, scores jsonb NOT NULL, match jsonb NOT NULL)`);
       await pool.query('CREATE INDEX IF NOT EXISTS games_results_game_time ON games_results (game, finished_at DESC)');
+      await pool.query(`CREATE TABLE IF NOT EXISTS games_push (
+        game text NOT NULL, code text NOT NULL, seat int NOT NULL, endpoint text NOT NULL, keys jsonb NOT NULL, updated_at timestamptz NOT NULL DEFAULT now(),
+        PRIMARY KEY (game, code, seat, endpoint))`);
+      await pool.query('CREATE INDEX IF NOT EXISTS games_push_updated ON games_push (updated_at)');
+      await pool.query('CREATE TABLE IF NOT EXISTS games_config (key text PRIMARY KEY, value jsonb NOT NULL, created_at timestamptz NOT NULL DEFAULT now())');
     },
+    // small server-side settings read by key (e.g. the Web Push key pair the server made for itself on first boot)
+    async getConfig(key) { const r = await pool.query('SELECT value FROM games_config WHERE key = $1', [key]); return r.rows[0] ? r.rows[0].value : null; },
+    async setConfigOnce(key, value) { await pool.query('INSERT INTO games_config (key, value) VALUES ($1, $2) ON CONFLICT (key) DO NOTHING', [key, JSON.stringify(value)]); return this.getConfig(key); },
     async getRoom(game, code) { const r = await pool.query('SELECT state FROM games_rooms WHERE game = $1 AND code = $2', [game, code]); return r.rows[0] ? r.rows[0].state : null; },
     async putRoom(game, code, data) {
       await pool.query(`INSERT INTO games_rooms (game, code, state, updated_at) VALUES ($1, $2, $3, now())
@@ -49,7 +62,18 @@ function pgStore(url) {
       await pool.query('INSERT INTO games_results (game, code, players, scores, match) VALUES ($1, $2, $3, $4, $5)',
         [game, code, JSON.stringify(r.players), JSON.stringify(r.scores), JSON.stringify(r.match)]);
     },
-    async cleanup(maxAgeMs) { const r = await pool.query("DELETE FROM games_rooms WHERE updated_at < now() - ($1::double precision * interval '1 millisecond')", [maxAgeMs || ROOM_TTL_H * 3600e3]); return r.rowCount; },
+    async cleanup(maxAgeMs) {
+      const age = maxAgeMs || ROOM_TTL_H * 3600e3;
+      const r = await pool.query("DELETE FROM games_rooms WHERE updated_at < now() - ($1::double precision * interval '1 millisecond')", [age]);
+      await pool.query("DELETE FROM games_push WHERE updated_at < now() - ($1::double precision * interval '1 millisecond')", [age]);
+      return r.rowCount;
+    },
+    async putPush(game, code, seat, sub) {
+      await pool.query(`INSERT INTO games_push (game, code, seat, endpoint, keys, updated_at) VALUES ($1, $2, $3, $4, $5, now())
+        ON CONFLICT (game, code, seat, endpoint) DO UPDATE SET keys = EXCLUDED.keys, updated_at = now()`, [game, code, seat, sub.endpoint, JSON.stringify(sub.keys || {})]);
+    },
+    async listPush(game, code, seat) { const r = await pool.query('SELECT endpoint, keys FROM games_push WHERE game = $1 AND code = $2 AND seat = $3', [game, code, seat]); return r.rows.map(x => ({ endpoint: x.endpoint, keys: x.keys })); },
+    async deletePush(game, code, seat, endpoint) { await pool.query('DELETE FROM games_push WHERE game = $1 AND code = $2 AND seat = $3 AND endpoint = $4', [game, code, seat, endpoint]); },
     async close() { await pool.end(); }
   };
 }

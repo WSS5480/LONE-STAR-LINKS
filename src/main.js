@@ -6,6 +6,7 @@ import { createWorld, V3 } from './world.js';
 import { Golfer } from './golfer.js';
 import { createUI, yd, ft, toPar } from './ui.js';
 import { createAuto } from './auto.js';
+import { showHowTo } from './howto.js';
 import { createLobby } from './lobby.js';
 
 var post = null;
@@ -70,18 +71,27 @@ function aimDir(a) { return new THREE.Vector3(Math.sin(a), 0, -Math.cos(a)); }
 // ------------------------------------------------------------------ flow
 function go(k, cfg) {
   SFX.unlock(); SFX.click();
-  if (k === 'title') { if (A.online) { lobby.leave(); A.online = null; lobby.wait(null); } return title(); }
+  if (k === 'title') { if (A.online) { lobby.exit(); A.online = null; } return title(); }
   if (k === 'setup') { A.mode = 'setup'; A.cfg = { players: [{ name: 'Player 1', color: G.COLORS[0] }, { name: 'Player 2', color: G.COLORS[1] }], opts: { skins: true, ctp: true } }; U.setup(A.cfg); return; }
   if (k === 'solo') { A.cfg = { players: [{ name: 'You', color: G.COLORS[0] }], opts: { ctp: false } }; let done = false; try { done = localStorage.getItem('lsl-practiced') === '1'; } catch (e) {} if (!done && !QS.has('nopractice')) return practice(); return startMatch(A.cfg); }
   if (k === 'start') return startMatch(cfg || A.cfg);
-  if (k === 'again') { if (A.online) { lobby.leave(); A.online = null; return title(); } return startMatch(A.cfg); }
+  if (k === 'again') { if (A.online) { lobby.exit(); A.online = null; title(); return lobby.open(); } return startMatch(A.cfg); }
   if (k === 'online') return lobby.open();
 }
 function title() {
   A.mode = 'title'; U.hud.classList.add('hide'); U.announce(null); U.tip(null);
   A.s = G.newMatch({ seed: 'title' }); loadHole(); golfer.group.visible = true;
   const b = ballPos(0); golfer.place(V3(b.x, b.y, b.z), G.hole(0).teeHead); golfer.setClub('DR'); golfer.set(0); world.setBall(b.x, b.y, b.z, camera);
-  U.title();
+  U.title(); addHowToButton(); lobby.badge();
+}
+function addHowToButton() {
+  const box = document.getElementById('titleBtns'); if (!box) return;
+  let seen = false; try { seen = localStorage.getItem('lsl-howto') === '1'; } catch (e) {}
+  const b = document.createElement('button'); b.className = 'btn alt'; b.id = 'howBtn'; b.innerHTML = seen ? 'HOW TO PLAY' : 'HOW TO PLAY<small>New here? Start with this</small>';
+  if (!seen) { b.style.boxShadow = '0 5px 0 #4b5a44, 0 0 0 3px #ffcf3f, 0 10px 20px rgba(0,0,0,0.45)'; }
+  b.onclick = () => { SFX.unlock(); SFX.click(); A.howto = showHowTo(U.root, () => { A.howto = null; const o = document.getElementById('howBtn'); if (o) o.innerHTML = 'HOW TO PLAY'; if (o) o.style.boxShadow = ''; }); };
+  box.insertBefore(b, box.firstChild.nextSibling);
+
 }
 function loadHole() { world.loadHole(H(), A.s.h + 1); world.setPin(A.s.pin); world.showGrid(false); world.trailPush(false); }
 function startMatch(cfg) {
@@ -128,7 +138,7 @@ function placeForTurn() {
 }
 function aimStart() {
   A.mode = 'aim'; A.lastP = A.s.turn; U.show(null); U.hud.classList.remove('hide'); U.announce(null);
-  placeForTurn(); A.read = false; world.showGrid(false);
+  placeForTurn(); A.read = false; world.showGrid(false); if (typeof wheelZones === 'function') wheelZones(null, null);
   refreshAim(true); setAimCam(true);
   const putt = A.club === 'PT', first = A.s.shotNo === 0 || A.practice;
   U.tip(A.practice ? null : putt ? '◀ ▶ aim · roll back for pace, then forward' : first ? '◀ ▶ aim · roll back, then forward to swing' : null);
@@ -191,12 +201,18 @@ function evTime(c) { return A.manual ? nowMs() : (c.timeStamp || performance.now
 // thumb LOCKS that backswing (zone + how far back) with the golfer holding at the top; (2) roll FORWARD in one of three zones;
 // forward speed = power. Back zone x forward zone = nine shapes (Golf.zoneShot). One continuous back-then-forward drag works too.
 // RESET (shown only while a backswing is locked) cancels it.
-const ZONE_DEG = 22 * Math.PI / 180;
+const ZONE_DEG = 22 * Math.PI / 180, BACK_K = 0.85; // full backswing = 0.85 x pad radius (~71 px at 390 wide), saturating
+let _safeB = null; function safeBottom() { if (_safeB == null) { const d = document.createElement('div'); d.style.cssText = 'position:fixed;bottom:0;height:env(safe-area-inset-bottom);visibility:hidden'; document.body.appendChild(d); _safeB = d.getBoundingClientRect().height || 0; d.remove(); } return _safeB; }
+pad.addEventListener('touchstart', e => { if (e.cancelable) e.preventDefault(); }, { passive: false });
+pad.addEventListener('touchmove', e => { if (e.cancelable) e.preventDefault(); }, { passive: false });
+pad.style.webkitTouchCallout = 'none'; pad.style.webkitUserSelect = 'none'; pad.style.userSelect = 'none';
 function zoneOf(dx, dy) { const a = Math.atan2(dx, Math.abs(dy) + 1e-6); return Math.hypot(dx, dy) < 10 ? 0 : a < -ZONE_DEG ? -1 : a > ZONE_DEG ? 1 : 0; }
 function padDown(e) {
   SFX.unlock();
   const locked = A.lockBS && A.mode === 'swing' && !sw;
   if (A.mode !== 'aim' && !locked) return; e.preventDefault();
+  // edge guard: a stroke starting in the bottom system-gesture band or near the top edge is ignored (iOS home bar / notification shade)
+  if (e.clientY > window.innerHeight - 110 - safeBottom() || e.clientY < 60) return;
   try { pad.setPointerCapture(e.pointerId); } catch (er) {}
   padR = pad.getBoundingClientRect().width / 2; // one layout read, on touch-down only
   const t = evTime(e), P0 = { x: e.clientX, y: e.clientY, t };
@@ -213,7 +229,8 @@ function padSample(x, y, t) {
   sw.pts.push({ x, y, t }); while (sw.pts.length > 3 && t - sw.pts[0].t > 160) sw.pts.shift();
   const r = R();
   if (sw.phase === 'back') {
-    sw.back = clamp((y - sw.y0) / (r * 0.95), 0, 1); if (sw.back > sw.maxBack) sw.maxBack = sw.back;
+    sw.back = clamp((y - sw.y0) / (r * BACK_K), 0, 1); if (sw.back > sw.maxBack) sw.maxBack = sw.back;
+    if (!A.shortTip && y > window.innerHeight - 150 - safeBottom()) { A.shortTip = true; let seen = false; try { seen = localStorage.getItem('lsl-short') === '1'; localStorage.setItem('lsl-short', '1'); } catch (er) {} if (!seen) U.tip('Short rolls work — keep your thumb on the ball'); }
     if (y >= sw.low.y) { sw.low = { x, y, t }; sw.bz = zoneOf(x - sw.x0, y - sw.y0); }
     if (sw.low.y - y > 8 && sw.maxBack > (A.club === 'PT' ? 0.02 : 0.05)) { sw.phase = 'fwd'; sw.fwd = sw.low; }
     return;
@@ -222,7 +239,7 @@ function padSample(x, y, t) {
   if (sw.locked && sw.moved < 6) { if (y >= sw.fwd.y) { sw.fwd = { x, y, t }; } sw.moved = Math.max(0, sw.fwd.y - y); if (sw.moved < 6) return; }
   const w = winVel(t); if (w.v > sw.peak) sw.peak = w.v;
   const up = sw.fwd.y - y;
-  if ((sw.locked ? up >= r * 0.4 : y <= sw.y0 - 4) || t - sw.fwd.t > 320) fire();
+  if (up >= r * 0.4 || t - sw.fwd.t > 320) fire(); // power is speed over a short roll; the rest of the flick is ignored
 }
 function padMove(e) {
   if (!sw || e.pointerId !== sw.id) return;
@@ -281,7 +298,7 @@ const WZ = (() => {
 })();
 function wheelZones(bz, fz) { Object.keys(WZ).forEach(k => { const isB = k[0] === 'b', z = +k.slice(1), on = isB ? bz === z : fz === z; WZ[k].setAttribute('stroke', on ? (isB ? '#7fd4ff' : '#ffcf3f') : 'rgba(255,255,255,0.24)'); }); }
 const resetBtn = document.createElement('button'); resetBtn.id = 'resetBtn'; resetBtn.className = 'panel tap'; resetBtn.textContent = 'RESET';
-resetBtn.style.cssText = 'position:absolute;left:50%;transform:translateX(-50%);bottom:calc(240px + env(safe-area-inset-bottom));height:34px;padding:0 18px;border-radius:17px;color:#ffcf3f;font-weight:900;font-style:italic;font-size:13px;letter-spacing:1px;display:none;';
+resetBtn.style.cssText = 'position:absolute;left:50%;transform:translateX(-50%);bottom:calc(var(--padB, 96px) + 222px + env(safe-area-inset-bottom));height:34px;padding:0 18px;border-radius:17px;color:#ffcf3f;font-weight:900;font-style:italic;font-size:13px;letter-spacing:1px;display:none;';
 resetBtn.addEventListener('click', () => { if (!A.lockBS) return; SFX.click(); resetSwing(); U.tip('Roll back to set your backswing'); });
 U.hud.appendChild(resetBtn);
 function showLock(on) { resetBtn.style.display = on ? 'block' : 'none'; }
@@ -322,7 +339,7 @@ function dragMove(e) { if (!drag || e.pointerId !== drag.id || A.mode !== 'aim')
 function dragUp(e) { if (drag && e.pointerId === drag.id) { if (A.aimDirty) refreshAim(); A.aimDirty = false; drag = null; } }
 // turn buttons either side of the trackball: tap = small step, hold = keep turning (speeds up)
 const turnBtns = [-1, 1].map(dir => { const b = document.createElement('button'); b.className = 'panel tap turnBtn'; b.id = dir < 0 ? 'turnL' : 'turnR'; b.innerHTML = dir < 0 ? '&#9664;' : '&#9654;';
-  b.style.cssText = 'position:absolute;bottom:calc(116px + env(safe-area-inset-bottom));' + (dir < 0 ? 'right:calc(50% + 92px)' : 'left:calc(50% + 92px)') + ';width:54px;height:54px;border-radius:50%;font-size:22px;color:#ffcf3f;touch-action:none;';
+  b.style.cssText = 'position:absolute;bottom:calc(var(--padB, 96px) + 57px + env(safe-area-inset-bottom));' + (dir < 0 ? 'right:calc(50% + 92px)' : 'left:calc(50% + 92px)') + ';width:54px;height:54px;border-radius:50%;font-size:22px;color:#ffcf3f;touch-action:none;';
   b.addEventListener('pointerdown', e => { e.preventDefault(); if (A.mode !== 'aim') return; try { b.setPointerCapture(e.pointerId); } catch (er) {} A.turn = { dir, t: 0 }; A.aim += dir * (A.club === 'PT' ? 0.004 : 0.01); A.aimDirty = true; A.pAimed = (A.pAimed || 0) + 50; SFX.tick(); });
   const end = () => { if (A.turn && A.turn.dir === dir) { A.turn = null; if (A.mode === 'aim') { refreshAim(); A.aimDirty = false; } } };
   b.addEventListener('pointerup', end); b.addEventListener('pointercancel', end); b.addEventListener('lostpointercapture', end);
@@ -378,7 +395,7 @@ U.hud.appendChild(wheelEl);
 function wheelHint(on) { wheelEl.style.display = 'none'; }
 U.el.typeBtn.onclick = () => { if (A.mode !== 'aim' || A.club === 'PT') return; const wedge = G.CLUB[A.club].i >= G.CLUB.PW.i, order = wedge ? ['normal', 'punch', 'flop'] : ['normal', 'punch']; A.type = order[(order.indexOf(A.type) + 1) % order.length]; SFX.click(); refreshAim(); };
 U.el.readBtn.onclick = () => { if (A.mode !== 'aim') return; A.read = !A.read; world.showGrid(true, !A.read); SFX.click(); setAimCam(); };
-U.el.scoreBtn.onclick = () => { if (A.mode !== 'aim' || A.practice) return; SFX.click(); U.card(A.s); };
+U.el.scoreBtn.onclick = () => { if (A.mode !== 'aim' || A.practice) return; SFX.click(); U.card(A.s); const bx = U.root.querySelector('.btns'); if (bx) { const h = document.createElement('button'); h.className = 'btn alt'; h.id = 'howCard'; h.textContent = 'HOW TO PLAY'; h.onclick = () => { SFX.click(); A.howto = showHowTo(U.root, () => { A.howto = null; }); }; bx.appendChild(h); } };
 U.el.muteBtn.onclick = () => { SFX.mute(!SFX.muted); U.el.muteBtn.innerHTML = SFX.muted ? '&#128263;' : '&#128264;'; };
 U.el.holeCard.onclick = () => U.el.scoreBtn.onclick();
 
@@ -555,17 +572,19 @@ window.addEventListener('pointermove', e => { if (drag && A.practice) A.pAimed +
 
 // ------------------------------------------------------------------ online (lobby.js + Net.ws). The server runs golf.js and is the authority:
 // every shot comes back with the server's state, which replaces ours after the animation (snap to its resting spots).
-const lobby = createLobby({ U, G, Net: window.Net, title: () => { A.online = null; title(); }, go: (k) => go(k), start: (m, net, resync) => onlineStart(m, net, resync) });
-function onlineStart(m, net, resync) {
-  if (!A.online || A.online.net !== net) { A.online = { net, q: [], sync: null }; net.onShot(netShot); }
+const lobby = createLobby({ U, G, Net: window.Net, home: () => { A.online = null; title(); }, go: (k) => go(k), start: (m, net, resync, cu) => onlineStart(m, net, resync, cu) });
+// cu (anytime games): {start, msgs} = the state before the shots this phone hasn't seen, and those shots to replay first
+function onlineStart(m, net, resync, cu) {
+  if (!A.online || A.online.net !== net) { A.online = { net, q: [], sync: null }; if (!net._golf) { net._golf = true; net.onShot(x => netShot(x)); } }
   A.online.seat = net.info.seat; A.practice = false; A.solo = false; A.lastP = -1;
   A.cfg = { players: m.state.players, opts: m.state.opts };
   const idle = ['wait', 'aim', 'title', 'boot'].includes(A.mode) || !A.s;
   if (resync && !idle) { A.online.sync = m.state; return; } // mid-animation: take it at the end of this shot
   const newHole = !A.s || A.s.seed !== m.state.seed || A.s.h !== m.state.h || !resync;
-  A.s = m.state; A.online.q = [];
+  A.s = cu ? cu.start : m.state; A.online.q = cu ? cu.msgs.slice() : [];
   if (A.s.over) { lobby.wait(null); return final(); }
-  if (newHole) { loadHole(); flyover(); } else beginTurn();
+  const begun = A.s.balls.some(b => b.strokes > 0); // reopening a hole already under way: no flyover
+  if (newHole && !begun && !cu) { loadHole(); flyover(); } else if (newHole) { loadHole(); U.show(null); beginTurn(); } else beginTurn();
 }
 function onlineTurn() {
   const O = A.online; if (O.sync) { A.s = O.sync; O.sync = null; if (A.s.over) return final(); }
@@ -648,14 +667,14 @@ function loop() {
   requestAnimationFrame(loop);
 }
 if (QS.has('q')) { const q = +QS.get('q'); for (let i = 0; i < q; i++) stepDown(); }
-world.load().then(() => { title(); document.getElementById('boot').classList.add('off'); requestAnimationFrame(loop); });
+world.load().then(() => { title(); lobby.boot(); document.getElementById('boot').classList.add('off'); requestAnimationFrame(loop); });
 
 // ------------------------------------------------------------------ debug hook (capture scripts)
 function at(x, y) { return document.elementFromPoint(x, y) || canvas; }
 function pe(type, x, y, el) { (el || at(x, y)).dispatchEvent(new PointerEvent(type, { clientX: x, clientY: y, pointerId: 7, pointerType: 'touch', isPrimary: true, bubbles: true, cancelable: true })); }
 let downEl = null;
 window.__golf = {
-  A, G, world, golfer, camera, swingFrom, strokeFrom, auto, zoneOf,
+  A, G, world, golfer, camera, swingFrom, strokeFrom, auto, zoneOf, howto: () => A.howto,
   mode: () => A.mode, s: () => A.s, res: () => A.res, evc: () => Object.assign({}, A.evc), nextSeed: () => QS.has('seed') ? 'cap' + QS.get('seed') + '-' + A.seedN : null,
   advance(n, ms, norender) { if (!A.manual) { A.manual = true; } ms = ms || 1000 / 30; for (let i = 0; i < n; i++) step(ms / 1000, norender || i < n - 1); },
   render: () => renderFrame(),

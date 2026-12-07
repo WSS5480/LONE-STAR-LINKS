@@ -1,95 +1,129 @@
-// node server/e2e.js — end-to-end online test: starts the games server locally (in-memory store), serves dist/ as
-// http://golf.local/golf/ through Playwright, and drives two headless phones (390x844 and 360x640):
-// create -> join -> start -> each player hits a shot -> both phones agree with each other and with the server.
-// Also checks the "Online is not switched on yet" screen. Stills go to shots/online-*.png. Run `node build.js` first.
+// node server/e2e.js — end-to-end online test: starts the games server locally (in-memory store, test VAPID keys,
+// push sends captured), serves dist/ as http://localhost:8765/golf/ through Playwright (a secure context, so the
+// notification prompt shows), and drives two headless phones (390x844 and 360x640):
+// named game -> invite link on phone 2 -> My Games on both -> start -> turn flips after a shot -> reload -> back in via
+// My Games with a catch-up replay -> phone 2 plays -> both phones agree with each other and with the server.
+// Also checks "Online is not switched on yet". Stills go to shots/online-*.png. Run `node build.js` first.
 'use strict';
 const path = require('path'), fs = require('fs');
 const { chromium } = require('/opt/npm-tools/node_modules/playwright');
+const webpush = require('web-push');
 const { startServer } = require('./server'), { memoryStore } = require('./store');
 const ROOT = path.join(__dirname, '..', 'dist'), OUT = path.join(__dirname, '..', 'shots'); fs.mkdirSync(OUT, { recursive: true });
 const MIME = { '.html': 'text/html', '.js': 'application/javascript', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.png': 'image/png', '.json': 'application/json', '.webmanifest': 'application/manifest+json' };
+const SITE = 'http://localhost:8765';
 let pass = 0, fail = 0; const ok = (c, m) => { if (c) { pass++; console.log('ok  ', m); } else { fail++; console.log('FAIL', m); } };
 
 (async () => {
   if (!fs.existsSync(path.join(ROOT, 'lobby.js'))) throw new Error('run node build.js first');
-  const srv = await startServer({ port: 0, store: memoryStore(), env: { ALLOWED_ORIGINS: 'http://golf.local' } });
-  const WS = 'ws://127.0.0.1:' + srv.port;
-  const b = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--enable-webgl', '--ignore-gpu-blocklist', '--disable-features=LocalNetworkAccessChecks,BlockInsecurePrivateNetworkRequests'] }); // the page (golf.local) talks to a server on 127.0.0.1
-  async function phone(w, h, name, server) {
+  const vk = webpush.generateVAPIDKeys(), pushes = [];
+  const srv = await startServer({ port: 0, store: memoryStore(), pushSend: async (sub, p) => { pushes.push(p); },
+    env: { ALLOWED_ORIGINS: SITE, VAPID_PUBLIC_KEY: vk.publicKey, VAPID_PRIVATE_KEY: vk.privateKey, VAPID_SUBJECT: 'mailto:test@example.com' } });
+  const WS = 'ws://127.0.0.1:' + srv.port, Q = '&server=' + encodeURIComponent(WS);
+  // headless Chromium reports notifications as 'denied'; a real phone starts at 'default' (never asked). Shim that for the test phones.
+  const fresh = () => { try { Object.defineProperty(Notification, 'permission', { get: () => 'default' }); Notification.requestPermission = () => Promise.resolve('denied'); } catch (e) {} };
+  const b = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--enable-webgl', '--ignore-gpu-blocklist', '--disable-features=LocalNetworkAccessChecks,BlockInsecurePrivateNetworkRequests'] });
+  async function phone(w, h, url, init) {
     const ctx = await b.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 1, hasTouch: true });
-    await ctx.route('http://golf.local/**', r => { let u = new URL(r.request().url()).pathname.replace(/^\/golf/, ''); if (u.endsWith('/')) u += 'index.html'; const f = path.join(ROOT, decodeURIComponent(u)); if (!fs.existsSync(f)) return r.fulfill({ status: 404, body: 'nf' }); r.fulfill({ status: 200, body: fs.readFileSync(f), headers: { 'content-type': MIME[path.extname(f)] || 'application/octet-stream' } }); });
-    const p = await ctx.newPage(); p.errs = [];
-    p.on('pageerror', e => p.errs.push(e.message)); p.on('console', m => { if (m.type() === 'error') p.errs.push(m.text()); });
-    await p.goto('http://golf.local/golf/?nopractice' + (server ? '&server=' + encodeURIComponent(server) : ''));
-    await p.waitForFunction(() => window.__golf && window.__golf.mode() === 'title', null, { timeout: 90000 });
-    await p.evaluate(() => window.__golf.advance(1, 33, true)); // frame-step from here on (no rAF loop)
-    p.tag = name; p.W = w; p.H = h; return p;
+    await ctx.route(SITE + '/**', r => { let u = new URL(r.request().url()).pathname.replace(/^\/golf/, ''); if (u === '' || u.endsWith('/')) u += 'index.html'; const f = path.join(ROOT, decodeURIComponent(u)); if (!fs.existsSync(f) || fs.statSync(f).isDirectory()) return r.fulfill({ status: 404, body: 'nf' }); r.fulfill({ status: 200, body: fs.readFileSync(f), headers: { 'content-type': MIME[path.extname(f)] || 'application/octet-stream' } }); });
+    if (init) await ctx.addInitScript(init);
+    const p = await ctx.newPage(); p.errs = []; p.W = w;
+    p.on('pageerror', e => p.errs.push(e.message)); p.on('console', m => { if (m.type() === 'error' && !/favicon|404/.test(m.text())) p.errs.push(m.text()); });
+    await go(p, url); return p;
   }
+  async function go(p, url) { await p.goto(url); await p.waitForFunction(() => window.__golf && window.__golf.mode() === 'title', null, { timeout: 90000 }); await p.evaluate(() => window.__golf.advance(1, 33, true)); }
   const snap = async (p, name) => { await p.evaluate(() => window.__golf.render()); await p.screenshot({ path: path.join(OUT, 'online-' + p.W + '-' + name + '.png'), timeout: 120000 }); console.log('     still', 'online-' + p.W + '-' + name + '.png'); };
   const mode = p => p.evaluate(() => window.__golf.mode());
   const adv = (p, n) => p.evaluate(n => window.__golf.advance(n, 33, true), n || 3);
   const until = async (p, fn, max) => { for (let i = 0; i < (max || 900); i++) { if (await fn()) return true; await adv(p, 3); await p.waitForTimeout(5); } return false; };
-  const text = (p, sel) => p.evaluate(s => { const e = document.querySelector(s); return e ? e.textContent : null; }, sel);
+  const text = (p, sel) => p.evaluate(s => { const e = document.querySelector(s); return e ? e.textContent : ''; }, sel);
+  const waitText = (p, sel, re, ms) => p.waitForFunction(([s, r]) => new RegExp(r).test((document.querySelector(s) || {}).textContent || ''), [sel, re.source], { timeout: ms || 15000 }).then(() => true, () => false);
+  const cards = p => p.evaluate(() => Array.from(document.querySelectorAll('#lobby .gcard')).map(c => ({ t: c.querySelector('.gt').textContent, s: c.querySelector('.gs').textContent, turn: c.classList.contains('turn') })));
 
-  // ---- server off: a phone with no server address
-  const off = await phone(390, 844, 'off', '');
+  // ---- server off (no address)
+  const off = await phone(390, 844, SITE + '/golf/?nopractice', () => { window.LSL_SERVER = ''; });
   await off.click('[data-a=online]'); ok(/Online is not switched on yet/.test(await text(off, '#lobby')), 'no server address -> "Online is not switched on yet"');
-  await snap(off, '00-not-on'); await off.context().close();
+  await off.context().close();
   // ---- unreachable server
-  const dead = await phone(360, 640, 'dead', 'ws://127.0.0.1:1');
-  await dead.fill('#lobby input', 'x').catch(() => {}); await dead.click('[data-a=online]'); await dead.fill('#lobby input', 'Nobody'); await dead.click('[data-a=create]');
-  await dead.waitForFunction(() => /not switched on/.test((document.querySelector('#lobby') || {}).textContent || ''), null, { timeout: 15000 }).then(() => ok(true, 'unreachable server -> clear message + TRY AGAIN'), () => ok(false, 'unreachable server message'));
+  const dead = await phone(360, 640, SITE + '/golf/?nopractice&server=' + encodeURIComponent('ws://127.0.0.1:1'));
+  await dead.click('[data-a=online]'); await dead.click('[data-a=new]'); await dead.fill('#lobby input.nm', 'Nobody'); await dead.click('[data-a=go]');
+  ok(await waitText(dead, '#lobby', /Can't reach the game server/), 'unreachable server -> clear message + TRY AGAIN');
   await dead.context().close();
 
-  // ---- two phones
-  const A = await phone(390, 844, 'A', WS), B = await phone(360, 640, 'B', WS);
-  await A.click('[data-a=online]'); await A.fill('#lobby input', 'Steve'); await snap(A, '01-name');
-  await A.click('[data-a=create]'); await A.waitForSelector('#lobby .code', { timeout: 10000 }).catch(async e => { console.log('lobby:', await text(A, '#lobby'), A.errs); throw e; });
-  const code = (await text(A, '#lobby .code')).trim(); ok(/^[A-Z2-9]{4}$/.test(code), 'host gets room code ' + code);
-  await snap(A, '02-lobby-alone');
-  await B.click('[data-a=online]'); await B.fill('#lobby input', 'Louie'); await B.click('[data-a=join]');
-  await B.fill('#lobby .codein', code.toLowerCase()); await snap(B, '03-join-code');
-  await B.click('[data-a=go]'); await B.waitForSelector('#lobby .code', { timeout: 10000 });
-  await A.waitForFunction(() => document.querySelectorAll('#lobby .pcard').length === 2, null, { timeout: 10000 });
-  ok((await text(B, '#lobby')).includes('Waiting for Steve to start'), 'guest sees "Waiting for Steve to start"');
-  await snap(B, '04-lobby-guest'); await snap(A, '05-lobby-host-ready');
-  await A.click('[data-a=start]');
-  ok(await until(A, async () => ['flyover', 'aim', 'wait'].includes(await mode(A)), 200), 'host match starts');
-  ok(await until(B, async () => ['flyover', 'aim', 'wait'].includes(await mode(B)), 200), 'guest match starts');
-  ok(await until(A, async () => (await mode(A)) === 'aim'), 'Steve (seat 0) is on the tee');
-  ok(await until(B, async () => (await mode(B)) === 'wait'), 'Louie waits');
-  ok(/Waiting for Steve/.test(await text(B, '#waitBar') || ''), 'guest banner: "Waiting for Steve"');
-  await snap(B, '06-waiting'); await snap(A, '07-your-turn');
+  // ---- phone A: a named game
+  const A = await phone(390, 844, SITE + '/golf/?nopractice' + Q, fresh);
+  await A.click('[data-a=online]'); ok(/Start a game or join one/.test(await text(A, '#lobby')), 'My Games (empty): one instruction'); await snap(A, '10-mygames-empty');
+  await A.click('[data-a=new]'); await A.fill('#lobby input.nm', 'Steve'); await A.fill('#lobby .gname', 'Steve vs Gabe');
+  ok(await A.evaluate(() => document.querySelector('#lobby .mode.on').dataset.m) === 'anytime', 'new game defaults to Take turns anytime'); await snap(A, '11-new-game');
+  await A.click('[data-a=go]');
+  ok(await waitText(A, '#lobby', /Turn on notifications so you know when it's your turn/), 'after creating: the turn-alerts prompt'); await snap(A, '12-alerts-prompt');
+  await A.click('[data-a=no]'); ok(await waitText(A, '#lobby h2', /STEVE VS GABE/), 'lobby shows the game name');
+  const code = (await text(A, '#lobby .code b')).trim(); ok(/^[A-Z2-9]{4}$/.test(code), 'code ' + code + ' shown with the name');
+  await A.click('[data-a=share]'); const link = (await text(A, '#lobby .share')).trim();
+  ok(link === SITE + '/golf/?join=' + code, 'invite link ' + link); await snap(A, '13-lobby-named');
 
-  // a swing through the real pad handlers: thumb down, pull back, flick up
-  async function swing(p, power) {
-    const r = await p.evaluate(() => window.__golf.rect('#pad')), R = r.w / 2, x0 = r.x, y0 = r.y - R * 0.45, back = power * R * 0.95;
-    await p.evaluate(([x, y]) => window.__golf.down(x, y), [x0, y0]); await adv(p, 1);
-    for (let i = 1; i <= 8; i++) { await p.evaluate(([x, y]) => window.__golf.move(x, y), [x0, y0 + back * i / 8]); await adv(p, 1); }
-    await adv(p, 2); let py = y0 + back;
-    for (let i = 0; i < 12; i++) { py -= i === 0 ? 12 : 40; await p.evaluate(([x, y]) => window.__golf.move(x, y), [x0, py]); if (await mode(p) !== 'swing') break; await adv(p, 1); }
-    await p.evaluate(([x, y]) => window.__golf.up(x, y), [x0, py]);
+  // ---- phone B: opens the invite link WITHOUT the trailing slash (the page adds it and keeps ?join)
+  const B = await phone(360, 640, SITE + '/golf?join=' + code + '&nopractice' + Q, fresh);
+  ok(await waitText(B, '#lobby h2', /JOIN STEVE VS GABE/), 'invite link -> "Join Steve vs Gabe" (no code typing, survives the slash redirect)');
+  ok(/Pick your name/.test(await text(B, '#lobby')), 'asks for a name when none is saved'); await snap(B, '14-invite-join');
+  await B.fill('#lobby input.nm', 'Gabe'); await B.click('[data-a=go]');
+  ok(await waitText(B, '#lobby', /Turn on notifications/), 'joiner gets the prompt too'); await B.click('[data-a=no]');
+  ok(await waitText(B, '#lobby', /Waiting for Steve to start/), 'guest lobby: "Waiting for Steve to start"');
+  ok(await waitText(A, '#lobby', /Tap START when everyone is in/), 'host lobby updates live');
+  // ---- My Games on both
+  await B.click('#lobby .back'); await waitText(B, '#lobby .gcard .gs', /Waiting/);
+  let cb = await cards(B); ok(cb.length === 1 && cb[0].t === 'Steve vs Gabe' && /Waiting for players/.test(cb[0].s), 'My Games (Gabe): "Waiting for players"'); await snap(B, '15-mygames-pending');
+  await A.click('#lobby .back'); await waitText(A, '#lobby .gcard .gs', /Ready/);
+  let ca = await cards(A); ok(ca.length === 1 && /Ready — tap to START/.test(ca[0].s), 'My Games (Steve): "Ready — tap to START"');
+  // ---- start
+  await A.click('#lobby .gcard'); await A.waitForSelector('[data-a=start]'); await A.click('[data-a=start]');
+  ok(await until(A, async () => (await mode(A)) === 'aim'), 'Steve is on the tee');
+  ok(await until(B, async () => (await mode(B)) === 'wait'), 'Gabe (sitting on My Games) is pulled into the match, waiting');
+  ok(/STEVE VS GABE/i.test(await text(B, '#waitBar .wn')) && /Waiting for Steve/.test(await text(B, '#waitBar')), 'banner shows the game name + "Waiting for Steve"'); await snap(B, '16-waiting-named');
+  // Gabe walks away to My Games before Steve plays
+  await B.click('#gamesBtn'); await waitText(B, '#lobby .gcard .gs', /Waiting for Steve/);
+  ok(/Waiting for Steve/.test((await cards(B))[0].s), 'My Games (Gabe): "Waiting for Steve"');
+
+  // a swing through the real pad handlers: thumb down, pull back, flick up (retried if the pad wants a second step)
+  async function swing(p) {
+    const r = await p.evaluate(() => window.__golf.rect('#pad')), R = r.w / 2, x0 = r.x, y0 = r.y - R * 0.45, back = 0.85 * R * 0.95;
+    for (let k = 0; k < 3 && !['downswing', 'flight'].includes(await mode(p)); k++) {
+      await p.evaluate(([x, y]) => window.__golf.down(x, y), [x0, y0]); await adv(p, 1);
+      for (let i = 1; i <= 8; i++) { await p.evaluate(([x, y]) => window.__golf.move(x, y), [x0, y0 + back * i / 8]); await adv(p, 1); }
+      await adv(p, 2); let py = y0 + back;
+      for (let i = 0; i < 12; i++) { py -= i === 0 ? 12 : 40; await p.evaluate(([x, y]) => window.__golf.move(x, y), [x0, py]); const m = await mode(p); if (m !== 'swing' && m !== 'aim') break; await adv(p, 1); }
+      await p.evaluate(([x, y]) => window.__golf.up(x, y), [x0, py]); await adv(p, 2);
+    }
     return p.evaluate(() => window.__golf.A.inp);
   }
-  const st = p => p.evaluate(() => { const s = window.__golf.s(); return { shotNo: s.shotNo, turn: s.turn, h: s.h, balls: s.balls.map(b => ({ x: b.x, y: b.y, lie: b.lie, strokes: b.strokes })), scores: s.scores, log: s.log.length }; });
-  const inA = await swing(A, 0.8); ok(inA && inA.p === 0, 'Steve swings (' + (inA && inA.club) + ', power ' + (inA && inA.power) + ')');
-  // B watches Steve's shot play out, then it is Louie's turn
-  ok(await until(B, async () => (await B.evaluate(() => window.__golf.evc().netShots || 0)) >= 1, 300), "Louie's phone plays Steve's shot (ghost)");
-  ok(await until(B, async () => (await mode(B)) === 'aim', 900), 'then Louie is up');
-  ok(await until(A, async () => (await mode(A)) === 'wait', 900), 'Steve now waits for Louie');
-  ok(/Waiting for Louie/.test(await text(A, '#waitBar') || ''), 'host banner: "Waiting for Louie"');
-  await snap(A, '08-waiting-for-louie');
-  const inB = await swing(B, 0.7); ok(inB && inB.p === 1, 'Louie swings');
-  ok(await until(A, async () => (await A.evaluate(() => window.__golf.evc().netShots || 0)) >= 1, 300), "Steve's phone plays Louie's shot");
-  // let both settle into the next turn
+  const room = () => srv.rooms.live.get(code);
+  const inA = await swing(A); ok(inA && inA.p === 0, 'Steve swings (' + (inA && inA.club) + ')');
+  for (let i = 0; i < 100 && room().state.shotNo < 1; i++) await A.waitForTimeout(50);
+  ok(room().state.shotNo === 1 && room().state.turn === 1, 'server applied the shot; turn passes to Gabe');
+  ok(await until(A, async () => (await mode(A)) === 'wait', 900), 'Steve now waits');
+  await A.click('#gamesBtn'); await waitText(A, '#lobby .gcard .gs', /Waiting for Gabe/);
+  ok(/Waiting for Gabe/.test((await cards(A))[0].s), 'My Games (Steve): turn flipped to "Waiting for Gabe"'); await snap(A, '17-mygames-waiting');
+
+  // ---- Gabe reopens the page (or the installed app): badge on ONLINE, then back in via My Games
+  await go(B, SITE + '/golf/?nopractice' + Q);
+  ok(await waitText(B, '[data-a=online] small', /your turn/), 'title ONLINE button: "1 game: your turn"'); await snap(B, '18-title-badge');
+  await B.click('[data-a=online]'); await waitText(B, '#lobby .gcard .gs', /Your turn/);
+  cb = await cards(B); ok(cb[0].turn && /Your turn/.test(cb[0].s), 'My Games (Gabe): "Your turn" card with the badge'); await snap(B, '19-mygames-your-turn');
+  await B.click('#lobby .gcard');
+  ok(await until(B, async () => (await B.evaluate(() => window.__golf.evc().netShots || 0)) >= 1, 400), "catch-up: Gabe's phone replays Steve's shot first");
+  ok(await until(B, async () => (await mode(B)) === 'aim', 900), 'then Gabe is up');
+  await A.click('#lobby .gcard'); ok(await until(A, async () => (await mode(A)) === 'wait', 400), 'Steve back in the match from My Games');
+  const inB = await swing(B); ok(inB && inB.p === 1, 'Gabe swings');
+  ok(await until(A, async () => (await A.evaluate(() => window.__golf.evc().netShots || 0)) >= 1, 400), "Steve's phone plays Gabe's shot");
   const idle = async p => ['aim', 'wait'].includes(await mode(p));
   await until(A, async () => (await idle(A)) && (await A.evaluate(() => window.__golf.s().shotNo)) === 2, 900);
   await until(B, async () => (await idle(B)) && (await B.evaluate(() => window.__golf.s().shotNo)) === 2, 900);
-  const sa = await st(A), sb = await st(B), room = srv.rooms.live.get(code), sv = room.state;
-  const svs = { shotNo: sv.shotNo, turn: sv.turn, h: sv.h, balls: sv.balls.map(b => ({ x: b.x, y: b.y, lie: b.lie, strokes: b.strokes })), scores: sv.scores, log: sv.log.length };
+  const st = p => p.evaluate(() => { const s = window.__golf.s(); return { shotNo: s.shotNo, turn: s.turn, h: s.h, balls: s.balls.map(b => ({ x: b.x, y: b.y, lie: b.lie, strokes: b.strokes })), scores: s.scores }; });
+  const sa = await st(A), sb = await st(B), sv = room().state;
+  const svs = { shotNo: sv.shotNo, turn: sv.turn, h: sv.h, balls: sv.balls.map(b => ({ x: b.x, y: b.y, lie: b.lie, strokes: b.strokes })), scores: sv.scores };
   ok(sa.shotNo === 2 && JSON.stringify(sa) === JSON.stringify(sb), 'both phones agree on ball positions, strokes and turn');
   ok(JSON.stringify(sa) === JSON.stringify(svs), 'phones match the server (authoritative resting spots)');
-  console.log('     balls', JSON.stringify(sa.balls));
+  const key = await (await fetch('http://127.0.0.1:' + srv.port + '/push/key')).json(); ok(key.key === vk.publicKey, 'GET /push/key returns the VAPID public key');
   ok(!A.errs.length && !B.errs.length, 'no page errors' + (A.errs.concat(B.errs).length ? ': ' + A.errs.concat(B.errs).join(' | ') : ''));
   await b.close(); await srv.close();
   console.log(pass + ' passed, ' + fail + ' failed'); process.exit(fail ? 1 : 0);

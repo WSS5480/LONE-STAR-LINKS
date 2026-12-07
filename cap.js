@@ -50,7 +50,7 @@ const SEED = process.env.SEED || 7;
     if (caps.read) { await tap('#readBtn'); await adv(12); await shot(caps.read); await tap('#readBtn'); await adv(8); }
     // swing: thumb down on the ball, pull back power * 0.95 R, flick up at the shape angle
     // two-step trackball: (1) roll back in the plan's back zone, lift (the backswing locks); (2) roll forward in its forward zone
-    const pad = await rect('#pad'), R = pad.w / 2, x0 = pad.x, y0 = pad.y - R * 0.45, back = plan.power * R * 0.95, T35 = Math.tan(35 * Math.PI / 180);
+    const pad = await rect('#pad'), R = pad.w / 2, x0 = pad.x, y0 = pad.y - R * 0.45, back = plan.power * R * 0.85, T35 = Math.tan(35 * Math.PI / 180);
     const bx = (plan.b || 0) * T35 * back;
     await G(([x, y]) => window.__golf.down(x, y), [x0, y0]); await adv(1);
     const steps = VIDEO ? 12 : 8;

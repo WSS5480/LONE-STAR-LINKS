@@ -2,7 +2,9 @@
 //   GET /healthz          -> {ok, store, rooms, players}
 //   WS  /golf/ws          -> golf rooms (see rooms.js for the messages)
 // Env: PORT, DATABASE_URL (Postgres; in-memory when unset), ALLOWED_ORIGINS (comma list of site origins allowed to
-// connect, e.g. https://rio-showdown.onrender.com ; unset = allow all, for local runs only), GOLF_ENGINE (path to golf.js).
+// connect, e.g. https://rio-showdown.onrender.com ; unset = allow all, for local runs only), GOLF_ENGINE (path to golf.js),
+// VAPID_PUBLIC_KEY + VAPID_PRIVATE_KEY + VAPID_SUBJECT (Web Push turn alerts; push is off when any is missing).
+//   GET /push/key -> {key}  (the VAPID public key, or null when push is off)
 'use strict';
 const http = require('http'), path = require('path');
 const { WebSocketServer } = require('ws');
@@ -22,14 +24,33 @@ async function startServer(o) {
   const store = o.store || makeStore(env.DATABASE_URL);
   await store.init();
   const { Golf, Net } = loadEngine();
-  const rooms = createRooms(Object.assign({ Golf, Net, store }, o.rooms || {}));
+  // Web Push: only when all three VAPID vars are set. o.pushSend (tests) overrides the real sender.
+  let pushKey = null, pushSend = o.pushSend || null;
+  if (env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY && env.VAPID_SUBJECT) {
+    pushKey = env.VAPID_PUBLIC_KEY;
+    if (!pushSend) { const webpush = require('web-push'); webpush.setVapidDetails(env.VAPID_SUBJECT, env.VAPID_PUBLIC_KEY, env.VAPID_PRIVATE_KEY);
+      pushSend = (sub, payload) => webpush.sendNotification(sub, JSON.stringify(payload), { TTL: 3 * 24 * 3600, urgency: 'normal' }); }
+  } else if (!pushSend && store.kind === 'postgres') {
+    // No VAPID settings: the server makes its own key pair once and keeps it in the database (games_config 'vapid'),
+    // so no secret has to be typed into Render and the keys never change between deploys.
+    try {
+      const webpush = require('web-push');
+      let k = await store.getConfig('vapid');
+      if (!k || !k.publicKey || !k.privateKey) k = await store.setConfigOnce('vapid', webpush.generateVAPIDKeys());
+      webpush.setVapidDetails(env.VAPID_SUBJECT || (allowed[0] || 'https://rio-showdown.onrender.com'), k.publicKey, k.privateKey);
+      pushKey = k.publicKey;
+      pushSend = (sub, payload) => webpush.sendNotification(sub, JSON.stringify(payload), { TTL: 3 * 24 * 3600, urgency: 'normal' });
+    } catch (e) { console.error('push off:', e.message); pushKey = null; pushSend = null; }
+  } else pushSend = o.pushSend || null;
+  const rooms = createRooms(Object.assign({ Golf, Net, store, pushSend }, o.rooms || {}));
 
   const server = http.createServer((req, res) => {
     const origin = req.headers.origin;
     if (origin && okOrigin(origin)) { res.setHeader('Access-Control-Allow-Origin', origin); res.setHeader('Vary', 'Origin'); }
     if (req.method === 'OPTIONS') { res.writeHead(204, { 'Access-Control-Allow-Methods': 'GET', 'Access-Control-Allow-Headers': 'content-type' }); return res.end(); }
     const u = req.url.split('?')[0];
-    if (u === '/healthz' || u === '/') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify(Object.assign({ ok: true, store: store.kind }, rooms.stats()))); }
+    if (u === '/healthz' || u === '/') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify(Object.assign({ ok: true, store: store.kind, push: !!pushKey }, rooms.stats()))); }
+    if (u === '/push/key') { res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }); return res.end(JSON.stringify({ key: pushKey })); }
     res.writeHead(404, { 'content-type': 'text/plain' }); res.end('not found');
   });
   const wss = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024 });
@@ -56,7 +77,7 @@ async function startServer(o) {
   await new Promise(r => server.listen(o.port != null ? o.port : (+env.PORT || 10000), r));
   const port = server.address().port;
   return {
-    port, rooms, store, server,
+    port, rooms, store, server, pushKey,
     async close() { clearInterval(beat); clearInterval(timer); clearInterval(sweep); wss.clients.forEach(c => c.terminate()); await new Promise(r => server.close(r)); await rooms.flush(); await store.close(); }
   };
 }

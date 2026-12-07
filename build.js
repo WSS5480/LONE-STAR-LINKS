@@ -14,7 +14,7 @@ if (fs.existsSync('art/tex')) for (const f of fs.readdirSync('art/tex')) {
 if (fs.existsSync('art/trees')) for (const f of fs.readdirSync('art/trees')) { const m = f.match(/^([a-z_]+)\.(webp|png)$/i); if (!m) continue; cp('art/trees/' + f, 'art/trees/' + f); art.trees[m[1].toLowerCase()] = 'art/trees/' + f; }
 if (fs.existsSync('art/golfer.webp')) { cp('art/golfer.webp', 'art/golfer.webp'); art.golfer = { src: 'art/golfer.webp' }; if (fs.existsSync('art/golfer.json')) art.golfer.sheet = JSON.parse(fs.readFileSync('art/golfer.json', 'utf8')); }
 cp('src/vendor/three.module.min.js', 'three.module.min.js');
-const JS = ['golf.js', 'net.js', 'src/sfx.js', 'src/tex.js', 'src/world.js', 'src/golfer.js', 'src/ui.js', 'src/lobby.js', 'src/auto.js', 'src/main.js'];
+const JS = ['golf.js', 'net.js', 'src/sfx.js', 'src/tex.js', 'src/world.js', 'src/golfer.js', 'src/ui.js', 'src/howto.js', 'src/lobby.js', 'src/auto.js', 'src/main.js'];
 const V = Date.now().toString(36);
 for (const f of JS) {
   // module imports carry the build version so a phone never mixes old and new files

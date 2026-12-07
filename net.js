@@ -61,7 +61,7 @@
   // Drops reconnect by themselves (resume with the seat token) and the server answers with a full sync.
   function ws(base, o) {
     o = o || {}; var WS = o.WebSocket || (root && root.WebSocket) || (typeof WebSocket !== 'undefined' ? WebSocket : null), url = wsUrl(base, o.game);
-    var sock = null, closed = false, wait = null, tries = 0, pingT = null, H = { shot: [], presence: [], room: [], start: [], sync: [], error: [], status: [] };
+    var sock = null, closed = false, wait = null, tries = 0, pingT = null, calls = {}, callN = 0, leftFn = null, H = { shot: [], presence: [], room: [], start: [], sync: [], error: [], status: [] };
     var info = { code: null, seat: null, token: null, room: null };
     function emit(k, v) { H[k].forEach(function (f) { try { f(v); } catch (e) { console.error(e); } }); }
     function open() {
@@ -84,6 +84,8 @@
       if (m.t === 'start') { emit('start', m); emit('room', m.room); return; }
       if (m.t === 'shot') { emit('shot', { from: m.seat, input: m.input, n: m.n, state: m.state, auto: m.auto, room: m.room }); emit('room', m.room); return; }
       if (m.t === 'sync') { emit('sync', m); emit('room', m.room); return; }
+      if ((m.t === 'status' || m.t === 'peek') && calls[m.id]) { var c = calls[m.id]; delete calls[m.id]; c(m); return; }
+      if (m.t === 'left') { if (leftFn) { var lf = leftFn; leftFn = null; lf(); } return; }
     }
     function ask(m) {
       return (sock ? Promise.resolve() : open()).then(function () {
@@ -94,11 +96,20 @@
       url: url, info: info,
       get id() { return info.seat; },
       connect: function () { closed = false; return sock ? Promise.resolve() : open(); },
-      create: function (me) { closed = false; return ask({ t: 'create', name: me && me.name, color: me && me.color }); },
+      create: function (me, opts) { closed = false; opts = opts || {}; return ask({ t: 'create', name: me && me.name, color: me && me.color, title: opts.title, mode: opts.mode }); },
+      // request/reply by id: status(games=[{code, token}]) -> [{code, ok, title, phase, mode, players, turn, you, ...}], peek(code) -> {ok, title, phase, players}
+      call: function (m) { return (sock ? Promise.resolve() : open()).then(function () { return new Promise(function (ok, bad) { var id = ++callN; m.id = id; calls[id] = ok; tx(m); setTimeout(function () { if (calls[id]) { delete calls[id]; bad(new Error('timeout')); } }, o.timeout || 8000); }); }); },
+      status: function (games) { return api.call({ t: 'status', games: games }).then(function (m) { return m.games; }); },
+      peek: function (code) { return api.call({ t: 'peek', code: code }); },
+      pushSub: function (sub) { return tx({ t: 'push', sub: sub }); },
+      // LEAVE GAME (gives up the seat) but keeps the socket for the other games
+      leaveGame: function () { return new Promise(function (ok) { leftFn = ok; if (!tx({ t: 'leave' })) ok(); setTimeout(function () { if (leftFn === ok) { leftFn = null; ok(); } }, 3000); }).then(function () { info.code = null; info.seat = null; info.token = null; info.room = null; }); },
       join: function (code, me) { closed = false; if (!code) return api.create(me); return ask({ t: 'join', code: String(code).toUpperCase(), name: me && me.name, color: me && me.color }); },
       resume: function (code, token) { closed = false; info.code = code; info.token = token; return ask({ t: 'resume', code: code, token: token }); },
       start: function (opts) { return tx({ t: 'start', opts: opts || {} }) ? Promise.resolve() : Promise.reject(new Error('offline')); },
       sendShot: function (input) { var inp = Object.assign({}, input), n = inp.n; delete inp.n; return tx({ t: 'shot', n: n, input: inp }) ? Promise.resolve() : Promise.reject(new Error('offline')); },
+      // close the socket but KEEP the seat (the game stays in My Games; resume with the token later)
+      close: function () { closed = true; clearInterval(pingT); var s = sock; sock = null; info.code = null; info.seat = null; if (s) try { s.close(); } catch (e) {} },
       leave: function () { closed = true; tx({ t: 'leave' }); info.token = null; clearInterval(pingT); var s = sock; sock = null; if (s) try { s.close(); } catch (e) {} },
       onShot: function (f) { H.shot.push(f); }, onPresence: function (f) { H.presence.push(f); }, onRoom: function (f) { H.room.push(f); }, onStart: function (f) { H.start.push(f); },
       onSync: function (f) { H.sync.push(f); }, onError: function (f) { H.error.push(f); }, onStatus: function (f) { H.status.push(f); },

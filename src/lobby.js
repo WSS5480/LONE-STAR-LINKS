@@ -1,123 +1,295 @@
-// Lone Star Links — online lobby (its own file so it stays out of the swing/HUD code).
-// ONLINE -> pick a name -> CREATE ROOM or JOIN WITH CODE -> lobby (players + share-the-code) -> host taps START.
-// In play it shows the "Waiting for <name>" banner and a reconnecting pill. One instruction on screen at a time.
-// The transport is Net.ws (net.js); the server address is the one constant in net.js (SERVER / window.LSL_SERVER).
+// Lone Star Links — online: My Games, new game, join (code or invite link), lobby, turn alerts (Web Push), the in-play
+// "Waiting for <name>" banner. Its own file so it stays out of the swing/HUD code. One instruction on screen at a time.
+// A phone can be in several games: each is stored locally as {code, token, title, seen} (14 days) and checked with the
+// server by id. The transport is Net.ws (net.js); the server address is the one constant in net.js (SERVER).
 const $ = (h) => { const d = document.createElement('div'); d.innerHTML = h.trim(); return d.firstChild; };
-const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const KEY = 'lsl-online', NAME = 'lsl-name';
+const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const GAMES = 'lsl-games', OLD = 'lsl-online', NAME = 'lsl-name', COLOR = 'lsl-color', ASKED = 'lsl-push-asked', KEEP = 14 * 24 * 3600e3;
 const css = `
 #lobby .tip1 { text-align:center; font-weight:800; color:#e8f0e0; margin:2px 0 10px; font-size:15px; }
-#lobby .code { text-align:center; font-size:46px; font-weight:900; font-style:italic; letter-spacing:8px; color:var(--gold); margin:0 0 2px; }
-#lobby .share { text-align:center; font-size:13px; font-weight:700; color:#b9c9b0; margin-bottom:6px; }
-#lobby .codein { width:100%; height:64px; text-align:center; font-size:38px; letter-spacing:10px; text-transform:uppercase; font-weight:900; border-radius:12px; border:1px solid var(--line); background:rgba(255,255,255,0.08); color:#fff; }
+#lobby .code { text-align:center; font-size:14px; font-weight:800; color:#b9c9b0; margin:-6px 0 8px; }
+#lobby .code b { color:var(--gold); font-size:19px; letter-spacing:3px; font-style:italic; }
+#lobby .share { text-align:center; font-size:13px; font-weight:700; color:#b9c9b0; margin-bottom:6px; overflow-wrap:anywhere; }
+#lobby .codein { width:100%; height:64px; text-align:center; font-size:38px; letter-spacing:10px; text-transform:uppercase; font-weight:900; border-radius:12px; border:1px solid var(--line); background:rgba(255,255,255,0.08); color:#fff; box-sizing:border-box; }
+#lobby .tin { width:100%; box-sizing:border-box; height:46px; border-radius:10px; border:1px solid var(--line); background:rgba(255,255,255,0.08); color:#fff; font-size:17px; font-weight:800; padding:0 12px; }
+#lobby .lbl { font-size:12px; font-weight:800; color:#b9c9b0; margin:10px 2px 4px; }
 #lobby .msg { min-height:18px; text-align:center; color:#ffb199; font-weight:800; font-size:13px; margin:6px 0; }
 #lobby .btn { width:100%; }
+#lobby .btn.sm { height:40px; font-size:13px; margin-top:10px; opacity:0.85; }
 #lobby .tag { font-size:11px; font-weight:900; color:var(--ink); background:var(--gold); border-radius:6px; padding:1px 6px; margin-left:6px; vertical-align:middle; font-style:normal; }
-#lobby .off2 { color:#ff9c7a; }
 #lobby .note { font-size:12.5px; color:#b9c9b0; font-weight:700; text-align:center; margin-top:8px; }
-#waitBar { position:absolute; left:50%; transform:translateX(-50%); top:calc(12px + env(safe-area-inset-top)); width:min(340px,90vw); padding:10px 14px; text-align:center; z-index:6; pointer-events:none; }
+#lobby .modes { display:flex; flex-direction:column; gap:8px; margin:4px 0 6px; }
+#lobby .mode { text-align:left; padding:10px 12px; border-radius:12px; border:2px solid rgba(255,255,255,0.12); background:rgba(255,255,255,0.05); color:#fff; font-weight:900; font-size:15px; }
+#lobby .mode small { display:block; font-weight:700; font-size:11.5px; color:#b9c9b0; margin-top:2px; }
+#lobby .mode.on { border-color:var(--gold); background:rgba(255,207,63,0.12); }
+#lobby .gcard { display:block; width:100%; text-align:left; padding:12px; margin:8px 0; border-radius:12px; background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.1); color:#fff; position:relative; font-family:inherit; }
+#lobby .gcard.turn { border-color:var(--gold); background:rgba(255,207,63,0.1); }
+#lobby .gcard .gt { font-size:17px; font-weight:900; font-style:italic; padding-right:78px; overflow-wrap:anywhere; }
+#lobby .gcard .gp { font-size:12.5px; color:#cfdcc6; font-weight:700; margin-top:3px; overflow-wrap:anywhere; }
+#lobby .gcard .gs { font-size:13px; font-weight:900; margin-top:5px; color:#e8f0e0; }
+#lobby .gcard.turn .gs { color:var(--gold); }
+#lobby .gcard .badge { position:absolute; right:10px; top:10px; font-size:10.5px; font-weight:900; color:var(--ink); background:var(--gold); border-radius:8px; padding:2px 7px; }
+#lobby .gcard.dead { opacity:0.55; }
+#waitBar { position:absolute; left:50%; transform:translateX(-50%); top:calc(12px + env(safe-area-inset-top)); width:min(340px,90vw); padding:9px 14px; text-align:center; z-index:6; pointer-events:none; box-sizing:border-box; }
+#waitBar .wn { display:block; font-size:11px; color:var(--gold); font-weight:900; letter-spacing:0.5px; text-transform:uppercase; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 #waitBar .wt .dot { margin-right:6px; } #waitBar .wt { display:block; font-size:18px; font-style:italic; font-weight:900; }
 #waitBar .ws { display:block; font-size:12px; color:#b9c9b0; font-weight:700; }
-#netPill { position:absolute; right:12px; top:calc(64px + env(safe-area-inset-top)); padding:6px 10px; font-size:12px; font-weight:900; z-index:7; color:#ffcf3f; }
+#gamesBtn { top:auto; bottom:calc(24px + env(safe-area-inset-bottom)); z-index:7; }
+#netPill { position:absolute; right:12px; top:calc(84px + env(safe-area-inset-top)); padding:6px 10px; font-size:12px; font-weight:900; z-index:7; color:#ffcf3f; }
 `;
 
 export function createLobby(o) {
   const { U, G, Net } = o;
   if (!document.getElementById('lobbyCss')) { const st = document.createElement('style'); st.id = 'lobbyCss'; st.textContent = css; document.head.appendChild(st); }
-  const L = { net: null, room: null, stage: null, inMatch: false, waitSeat: null };
+  const L = { net: null, room: null, stage: null, inMatch: false, waitSeat: null, pushKey: undefined };
   const me = { name: '', color: G.COLORS[0] };
-  try { me.name = localStorage.getItem(NAME) || ''; } catch (e) {}
-  const saved = () => { try { const s = JSON.parse(localStorage.getItem(KEY) || 'null'); return s && Date.now() - s.at < 6 * 3600e3 && s.url === Net.serverUrl() ? s : null; } catch (e) { return null; } };
-  const save = () => { try { if (L.net && L.net.info.token) localStorage.setItem(KEY, JSON.stringify({ url: Net.serverUrl(), code: L.net.info.code, token: L.net.info.token, at: Date.now() })); } catch (e) {} };
-  const forget = () => { try { localStorage.removeItem(KEY); } catch (e) {} };
+  try { me.name = localStorage.getItem(NAME) || ''; me.color = localStorage.getItem(COLOR) || me.color; } catch (e) {}
   const sheet = (inner, back) => { const el = $(`<div id="lobby" class="screen dim">${back ? '<button class="back">&#8592; Back</button>' : ''}<div class="sheet panel">${inner}</div></div>`); if (back) el.querySelector('.back').onclick = back; U.show(el); return el; };
   const mySeat = () => L.net ? L.net.info.seat : null;
+  const httpBase = () => String(Net.serverUrl()).replace(/^ws/, 'http').replace(/\/+$/, '');
+
+  // ---------------------------------------------------------------- this phone's games (localStorage, 14 days)
+  function games() {
+    let list = [];
+    try { list = JSON.parse(localStorage.getItem(GAMES) || '[]'); } catch (e) {}
+    try { const old = JSON.parse(localStorage.getItem(OLD) || 'null'); if (old && old.code && old.token && !list.some(g => g.code === old.code)) { list.push({ code: old.code, token: old.token, url: old.url, title: 'Game ' + old.code, at: old.at || Date.now() }); putGames(list); } localStorage.removeItem(OLD); } catch (e) {}
+    const url = Net.serverUrl();
+    return list.filter(g => g && g.code && g.token && (!g.url || g.url === url) && Date.now() - (g.at || 0) < KEEP);
+  }
+  function putGames(list) { try { localStorage.setItem(GAMES, JSON.stringify(list.slice(0, 30))); } catch (e) {} }
+  function upsert(code, token, extra) { const list = games(); let g = list.find(x => x.code === code); if (!g) { if (!token) return null; g = { code }; list.unshift(g); } Object.assign(g, extra || {}, { token: token || g.token, url: Net.serverUrl(), at: Date.now() }); putGames(list); return g; }
+  function entry(code) { return games().find(g => g.code === code) || null; }
+  function forgetGame(code) { putGames(games().filter(g => g.code !== code)); }
+  function remember() { const i = L.net && L.net.info; if (i && i.code && i.token) upsert(i.code, i.token, L.room && L.room.code === i.code && L.room.title ? { title: L.room.title } : {}); }
+  const setSeen = (code, n) => { const list = games(), g = list.find(x => x.code === code); if (g && (g.seen == null || n > g.seen)) { g.seen = n; putGames(list); } };
 
   // ---------------------------------------------------------------- screens
   function offScreen(why, retry) {
     L.stage = 'off';
-    const el = sheet(`<h2>ONLINE</h2><div class="tip1">Online is not switched on yet</div><div class="note">${esc(why)}</div>${retry ? '<button class="btn alt" data-a="retry" style="margin-top:14px">TRY AGAIN</button>' : ''}<button class="btn" data-a="pass" style="margin-top:10px">PASS &amp; PLAY INSTEAD</button>`, () => o.title());
+    const el = sheet(`<h2>ONLINE</h2><div class="tip1">${retry ? "Can't reach the game server" : 'Online is not switched on yet'}</div><div class="note">${esc(why)}</div>${retry ? '<button class="btn alt" data-a="retry" style="margin-top:14px">TRY AGAIN</button>' : ''}<button class="btn" data-a="pass" style="margin-top:10px">PASS &amp; PLAY INSTEAD</button>`, () => o.home());
     if (retry) el.querySelector('[data-a=retry]').onclick = retry;
     el.querySelector('[data-a=pass]').onclick = () => o.go('setup');
   }
-  function busy(t) { L.stage = 'busy'; sheet(`<h2>ONLINE</h2><div class="tip1">${esc(t)}</div>`, () => { leave(); o.title(); }); }
-  function nameScreen(msg) {
-    L.stage = 'name'; const s = saved();
-    const el = sheet(`<h2>ONLINE</h2><div class="tip1">Pick your name</div>
-      <div class="prow"><div class="swatch" style="background:${me.color}" aria-label="Ball colour"></div><input maxlength="14" value="${esc(me.name)}" placeholder="Your name" aria-label="Your name"></div>
-      <div class="msg">${esc(msg || '')}</div>
-      ${s ? `<button class="btn" data-a="rejoin">REJOIN ROOM ${esc(s.code)}</button>` : ''}
-      <button class="btn${s ? ' alt' : ''}" data-a="create">CREATE ROOM</button><button class="btn alt" data-a="join">JOIN WITH CODE</button>`, () => o.title());
-    const inp = el.querySelector('input'), sw = el.querySelector('.swatch');
-    sw.onclick = () => { me.color = G.COLORS[(G.COLORS.indexOf(me.color) + 1) % G.COLORS.length]; sw.style.background = me.color; };
-    const takeName = () => { me.name = inp.value.trim().slice(0, 14); if (!me.name) { el.querySelector('.msg').textContent = 'Type a name first'; inp.focus(); return false; } try { localStorage.setItem(NAME, me.name); } catch (e) {} return true; };
-    el.querySelector('[data-a=create]').onclick = () => { if (!takeName()) return; connect(() => L.net.create(me).then(joined, e => nameScreen(e.message))); };
-    el.querySelector('[data-a=join]').onclick = () => { if (takeName()) joinScreen(); };
-    if (s) el.querySelector('[data-a=rejoin]').onclick = () => connect(() => L.net.resume(s.code, s.token).then(m => { if (!m.room || m.room.phase === 'lobby') joined(m); else busy('Rejoining your match…'); }, e => { forget(); nameScreen(e.message); }));
+  function busy(t) { L.stage = 'busy'; sheet(`<h2>ONLINE</h2><div class="tip1">${esc(t)}</div>`, () => myGames()); }
+  const nameRow = () => `<div class="prow"><div class="swatch" style="background:${me.color}" aria-label="Ball colour"></div><input class="nm" maxlength="14" value="${esc(me.name)}" placeholder="Your name" aria-label="Your name"></div>`;
+  function bindName(el) {
+    const sw = el.querySelector('.swatch'); if (sw) sw.onclick = () => { me.color = G.COLORS[(G.COLORS.indexOf(me.color) + 1) % G.COLORS.length]; sw.style.background = me.color; };
+    return () => { const inp = el.querySelector('input.nm'); if (!inp) return true; me.name = inp.value.trim().slice(0, 14); if (!me.name) { el.querySelector('.msg').textContent = 'Type your name first'; inp.focus(); return false; } try { localStorage.setItem(NAME, me.name); localStorage.setItem(COLOR, me.color); } catch (e) {} return true; };
+  }
+  // MY GAMES: one wrapped card per game, your turn first
+  function statusLine(g) {
+    if (!g.ok) return 'This game has closed — tap to remove';
+    if (g.phase === 'lobby') return g.players.length >= 2 && g.you === g.host ? 'Ready — tap to START' : 'Waiting for players';
+    if (g.phase === 'over') { const w = g.players[g.winner]; return 'Finished' + (w ? ' · ' + w.name + ' won' : ''); }
+    if (g.turn === g.you) return 'Your turn · hole ' + g.hole;
+    const p = g.players[g.turn]; return 'Waiting for ' + (p ? p.name : '…');
+  }
+  const rank = g => !g.ok ? 5 : g.phase === 'play' && g.turn === g.you ? 0 : g.phase === 'lobby' ? 1 : g.phase === 'play' ? 2 : 3;
+  function myGames(msg) {
+    L.stage = 'games'; hideMatchBits();
+    if (!Net.serverUrl()) return offScreen('The game server address has not been set yet. Pass & Play works now.');
+    const list = games();
+    const el = sheet(`<h2>MY GAMES</h2><div class="tip1">${list.length ? 'Tap a game to play' : 'Start a game or join one'}</div><div class="msg">${esc(msg || '')}</div><div class="glist"></div>
+      <button class="btn" data-a="new">NEW GAME</button><button class="btn alt" data-a="join">JOIN WITH CODE</button>`, () => o.home());
+    el.querySelector('[data-a=new]').onclick = () => newGame();
+    el.querySelector('[data-a=join]').onclick = () => joinScreen();
+    const GL = el.querySelector('.glist');
+    const draw = (rows) => {
+      GL.innerHTML = '';
+      rows.slice().sort((a, b) => rank(a) - rank(b)).forEach(g => {
+        const turn = g.ok && g.phase === 'play' && g.turn === g.you;
+        const names = g.ok && g.players.length ? g.players.map(p => esc(p.name) + (p.seat === g.you ? ' (you)' : '')).join(' · ') : 'Code ' + esc(g.code);
+        const c = $(`<button class="gcard${turn ? ' turn' : ''}${g.ok ? '' : ' dead'}" data-code="${esc(g.code)}">${turn ? '<span class="badge">YOUR TURN</span>' : ''}<div class="gt">${esc(g.title || 'Game ' + g.code)}</div><div class="gp">${names}</div><div class="gs">${g.checking ? 'Checking…' : esc(statusLine(g))}</div></button>`);
+        c.onclick = () => { if (g.checking) return; if (!g.ok) { forgetGame(g.code); myGames('Removed a closed game'); return; } enterGame(g.code); };
+        GL.appendChild(c);
+      });
+    };
+    if (!list.length) return;
+    const pending = list.map(g => ({ code: g.code, title: g.title, ok: true, checking: true, players: [] }));
+    draw(pending);
+    ensureNet().connect().then(() => L.net.status(list.map(g => ({ code: g.code, token: g.token })))).then(rows => {
+      if (L.stage !== 'games') return;
+      rows.forEach(r => { if (r.ok) upsert(r.code, null, { title: r.title }); });
+      draw(rows); setBadge(rows);
+    }, () => { if (L.stage === 'games') el.querySelector('.msg').textContent = "Can't reach the game server — try again in a minute"; });
+  }
+  function newGame(msg) {
+    L.stage = 'new'; let mode = 'anytime';
+    const el = sheet(`<h2>NEW GAME</h2><div class="tip1">Name your game</div>${nameRow()}
+      <div class="lbl">GAME NAME</div><input class="tin gname" maxlength="24" placeholder="${esc((me.name || 'My') + "'s game")}" aria-label="Game name">
+      <div class="lbl">HOW YOU PLAY</div><div class="modes"><button class="mode on" data-m="anytime">TAKE TURNS ANYTIME<small>Play your shot whenever you open the game. Turn alerts tell you when you're up.</small></button><button class="mode" data-m="live">PLAY LIVE<small>Everyone on at the same time. 90 seconds a shot.</small></button></div>
+      <div class="msg">${esc(msg || '')}</div><button class="btn" data-a="go">CREATE GAME</button>`, () => myGames());
+    const take = bindName(el), gn = el.querySelector('.gname');
+    el.querySelector('input.nm').oninput = e => { gn.placeholder = (e.target.value.trim() || 'My') + "'s game"; };
+    el.querySelectorAll('.mode').forEach(b => b.onclick = () => { mode = b.dataset.m; el.querySelectorAll('.mode').forEach(x => x.classList.toggle('on', x === b)); });
+    el.querySelector('[data-a=go]').onclick = () => { if (!take()) return; const title = gn.value.trim() || (me.name + "'s game"); connect(() => L.net.create(me, { title, mode }).then(m => joined(m, true), e => newGame(e.message))); };
   }
   function joinScreen(msg) {
     L.stage = 'join';
-    const el = sheet(`<h2>JOIN A ROOM</h2><div class="tip1">Type the 4-letter room code</div><input class="codein" maxlength="4" autocapitalize="characters" autocomplete="off" spellcheck="false" aria-label="Room code"><div class="msg">${esc(msg || '')}</div><button class="btn" data-a="go">JOIN</button>`, () => nameScreen());
-    const inp = el.querySelector('input'); inp.oninput = () => { inp.value = inp.value.toUpperCase().replace(/[^A-Z0-9]/g, ''); };
-    el.querySelector('[data-a=go]').onclick = () => { const c = inp.value; if (c.length !== 4) { el.querySelector('.msg').textContent = 'Room codes have 4 letters'; return; } connect(() => L.net.join(c, me).then(joined, e => joinScreen(e.message))); };
+    const el = sheet(`<h2>JOIN A GAME</h2><div class="tip1">Type the 4-letter game code</div><input class="codein" maxlength="4" autocapitalize="characters" autocomplete="off" spellcheck="false" aria-label="Game code">${me.name ? '' : '<div class="lbl">YOUR NAME</div>' + nameRow()}<div class="msg">${esc(msg || '')}</div><button class="btn" data-a="go">JOIN</button>`, () => myGames());
+    const take = bindName(el), inp = el.querySelector('.codein'); inp.oninput = () => { inp.value = inp.value.toUpperCase().replace(/[^A-Z0-9]/g, ''); };
+    el.querySelector('[data-a=go]').onclick = () => { const c = inp.value; if (c.length !== 4) { el.querySelector('.msg').textContent = 'Game codes have 4 letters'; return; } if (!take()) return; joinCode(c, m => joinScreen(m)); };
     setTimeout(() => inp.focus(), 50);
+  }
+  function joinCode(code, onErr) {
+    if (entry(code)) return enterGame(code); // already in it on this phone
+    connect(() => L.net.join(code, me).then(m => joined(m, true), e => onErr(e.message)));
+  }
+  // invite link (?join=CODE): straight to "Join <game name>"
+  function inviteScreen(code) {
+    code = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
+    if (entry(code)) return enterGame(code);
+    connect(() => L.net.peek(code).then(p => {
+      if (!p.ok) return myGames('That invite link has expired or the game has closed');
+      if (p.phase !== 'lobby') return myGames('"' + p.title + '" has already started');
+      L.stage = 'invite';
+      const el = sheet(`<h2>JOIN ${esc(p.title.toUpperCase())}</h2><div class="tip1">${me.name ? 'Tap JOIN to play' : 'Pick your name'}</div><div class="note" style="margin:-4px 0 8px">${esc(p.players.join(' · '))} · ${p.players.length} of ${p.max} players</div>${nameRow()}<div class="msg"></div><button class="btn" data-a="go">JOIN</button>`, () => myGames());
+      const take = bindName(el);
+      el.querySelector('[data-a=go]').onclick = () => { if (take()) joinCode(code, m => myGames(m)); };
+    }, () => offScreen("Couldn't reach the game server. Try again in a minute.", () => inviteScreen(code))));
+  }
+  function enterGame(code) {
+    const g = entry(code); if (!g) return myGames();
+    connect(() => L.net.resume(g.code, g.token).then(m => { remember(); autoPush(); if (!m.room || m.room.phase === 'lobby') { L.room = m.room; lobbyScreen(); } else busy('Opening ' + (m.room.title || 'your game') + '…'); },
+      e => { forgetGame(g.code); myGames(e.message); }));
   }
   function lobbyScreen() {
     L.stage = 'lobby'; const r = L.room; if (!r) return;
     const seat = mySeat(), host = r.players[r.host], amHost = seat === r.host, n = r.players.length;
-    const instr = amHost ? (n < 2 ? 'Share the code — waiting for players' : 'Tap START when everyone is in') : 'Waiting for ' + (host ? host.name : 'the host') + ' to start';
-    const el = sheet(`<h2>ROOM</h2><div class="code">${esc(r.code)}</div><div class="share">Share this code · ${n} of ${r.max} players</div><button class="btn alt" data-a="share" style="height:44px;font-size:15px">SHARE THE CODE</button>
-      <div class="tip1" style="margin-top:12px">${esc(instr)}</div><div class="plist"></div>
+    const instr = amHost ? (n < 2 ? 'Send the invite — waiting for players' : 'Tap START when everyone is in') : 'Waiting for ' + (host ? host.name : 'the host') + ' to start';
+    const el = sheet(`<h2>${esc(String(r.title || 'Game').toUpperCase())}</h2><div class="code">Code <b>${esc(r.code)}</b> · ${n} of ${r.max} · ${r.mode === 'live' ? 'Play live' : 'Take turns anytime'}</div>
+      <button class="btn alt" data-a="share" style="height:44px;font-size:15px">SEND INVITE</button><div class="share"></div>
+      <div class="tip1" style="margin-top:8px">${esc(instr)}</div><div class="plist"></div>
       ${amHost ? `<button class="btn" data-a="start" ${n < 2 ? 'disabled style="opacity:0.45"' : ''}>START</button>` : ''}
-      <button class="btn alt" data-a="quit" style="height:40px;font-size:13px;margin-top:10px;opacity:0.8">LEAVE ROOM</button>`, () => o.title());
+      <button class="btn alt sm" data-a="quit">LEAVE GAME</button>`, () => myGames());
     const P = el.querySelector('.plist');
-    r.players.forEach(p => P.appendChild($(`<div class="pcard"><span class="dot" style="background:${p.color};width:18px;height:18px"></span><div class="nm"><b>${esc(p.name)}${p.seat === r.host ? '<span class="tag">HOST</span>' : ''}</b><span class="${p.online ? '' : 'off2'}">${p.online ? (p.seat === seat ? 'You' : 'Ready') : 'Reconnecting…'}</span></div></div>`)));
-    el.querySelector('[data-a=share]').onclick = () => { const t = 'Join my Lone Star Links golf game — room code ' + r.code, url = location.href.split('?')[0];
-      if (navigator.share) navigator.share({ title: 'Lone Star Links', text: t, url }).catch(() => {}); else if (navigator.clipboard) navigator.clipboard.writeText(t + ' ' + url).then(() => { el.querySelector('.share').textContent = 'Copied — paste it to your friends'; }, () => {}); };
-    el.querySelector('[data-a=quit]').onclick = () => { leave(); nameScreen(); };
+    r.players.forEach(p => P.appendChild($(`<div class="pcard"><span class="dot" style="background:${p.color};width:18px;height:18px"></span><div class="nm"><b>${esc(p.name)}${p.seat === r.host ? '<span class="tag">HOST</span>' : ''}</b><span>${p.seat === seat ? 'You' : 'Joined'}${p.online && p.seat !== seat ? ' · here now' : ''}</span></div></div>`)));
+    el.querySelector('[data-a=share]').onclick = () => share(r, el.querySelector('.share'));
+    el.querySelector('[data-a=quit]').onclick = () => { const code = r.code, t = r.title; L.net.leaveGame().then(() => { forgetGame(code); L.room = null; myGames('You left ' + (t || 'the game')); }); };
     const sb = el.querySelector('[data-a=start]'); if (sb) sb.onclick = () => { if (n >= 2) { sb.disabled = true; L.net.start({ skins: true, ctp: true }).catch(() => {}); } };
   }
+  function inviteUrl(code) { return location.origin + location.pathname.replace(/[^/]*$/, '') + '?join=' + code; } // ".../golf/?join=CODE" (trailing slash kept)
+  function share(r, out) {
+    const url = inviteUrl(r.code), text = 'Join "' + r.title + '" on Lone Star Links golf. Tap the link (or use code ' + r.code + ').';
+    out.textContent = url;
+    if (navigator.share) navigator.share({ title: r.title, text, url }).catch(() => {});
+    else if (navigator.clipboard) navigator.clipboard.writeText(text + ' ' + url).then(() => { out.textContent = 'Invite link copied — paste it to your friends'; }, () => {});
+  }
+  // ---------------------------------------------------------------- turn alerts (Web Push)
+  const iosBrowser = () => /iPhone|iPad|iPod/.test(navigator.userAgent) && !(navigator.standalone || (window.matchMedia && matchMedia('(display-mode: standalone)').matches));
+  const pushable = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && window.isSecureContext;
+  function pushKey() {
+    if (L.pushKey !== undefined) return Promise.resolve(L.pushKey);
+    return fetch(httpBase() + '/push/key').then(r => r.json()).then(j => (L.pushKey = j.key || null), () => null);
+  }
+  const asked = k => { try { return localStorage.getItem(k) === '1'; } catch (e) { return true; } };
+  const markAsked = k => { try { localStorage.setItem(k, '1'); } catch (e) {} };
+  // after creating/joining: maybe one prompt screen, then the lobby. Never on page load.
+  function afterJoin() {
+    return pushKey().then(key => {
+      if (!key) return null;
+      if (iosBrowser()) return asked(ASKED + '-ios') ? null : 'ios';
+      if (!pushable()) return null;
+      if (Notification.permission === 'granted') { autoPush(); return null; }
+      if (Notification.permission === 'default' && !asked(ASKED)) return 'ask';
+      return null;
+    }).then(kind => { if (!kind) return lobbyScreen(); promptScreen(kind); }, () => lobbyScreen());
+  }
+  function promptScreen(kind) {
+    L.stage = 'prompt';
+    if (kind === 'ios') {
+      const el = sheet(`<h2>TURN ALERTS</h2><div class="tip1">Add to Home Screen to get turn alerts</div><div class="note">Tap Share, then "Add to Home Screen", and open the game from there.</div><button class="btn" data-a="ok" style="margin-top:14px">OK</button>`, () => lobbyScreen());
+      el.querySelector('[data-a=ok]').onclick = () => { markAsked(ASKED + '-ios'); lobbyScreen(); }; return;
+    }
+    const el = sheet(`<h2>TURN ALERTS</h2><div class="tip1">Turn on notifications so you know when it's your turn</div><div class="msg"></div><button class="btn" data-a="on">TURN ON</button><button class="btn alt" data-a="no">NOT NOW</button>`, () => lobbyScreen());
+    el.querySelector('[data-a=no]').onclick = () => { markAsked(ASKED); lobbyScreen(); };
+    el.querySelector('[data-a=on]').onclick = () => { markAsked(ASKED); Promise.resolve(Notification.requestPermission()).then(p => { if (p === 'granted') return subscribe(); }).catch(() => {}).then(() => lobbyScreen()); };
+  }
+  function b64(s) { const p = '='.repeat((4 - s.length % 4) % 4), b = atob((s + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(b, c => c.charCodeAt(0)); }
+  function subscribe() {
+    return pushKey().then(key => {
+      if (!key || !pushable()) return;
+      return navigator.serviceWorker.getRegistration().then(r => r || navigator.serviceWorker.register('sw.js')).then(() => navigator.serviceWorker.ready)
+        .then(reg => reg.pushManager.getSubscription().then(s => s || reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(key) })))
+        .then(sub => { if (sub && L.net) L.net.pushSub(sub.toJSON()); });
+    }).catch(e => console.log('push subscribe failed', e && e.message));
+  }
+  // permission already granted: store this phone's subscription for the seat it just opened (each game is its own seat)
+  function autoPush() { if (pushable() && Notification.permission === 'granted') subscribe(); }
   // ---------------------------------------------------------------- transport glue
+  function ensureNet() { if (!L.net) { L.net = Net.ws(Net.serverUrl(), { timeout: 8000 }); bind(L.net); } return L.net; }
   function connect(then) {
-    const url = Net.serverUrl();
-    if (!url) return offScreen('The game server address has not been set yet. Pass & Play works now.');
+    if (!Net.serverUrl()) return offScreen('The game server address has not been set yet. Pass & Play works now.');
     busy('Connecting…');
-    if (!L.net) { L.net = Net.ws(url, { timeout: 8000 }); bind(L.net); }
-    L.net.connect().then(then, () => offScreen("Couldn't reach the game server. It may be starting up — try again in a minute.", () => connect(then)));
+    ensureNet().connect().then(then, () => offScreen("Couldn't reach the game server. It may be starting up — try again in a minute.", () => connect(then)));
+  }
+  // catch-up for anytime games: the shots played on this hole since this phone last looked (max 8), as a replay
+  function catchup(m) {
+    try {
+      const g = entry(m.room.code), st = m.state, n = st.shotNo;
+      if (!g || g.seen == null || g.seen >= n || m.room.mode !== 'anytime' || st.over) return null;
+      let s = G.replay(m.o, st.log.slice(0, Math.max(g.seen, n - 8))).state, start = null; const msgs = [];
+      for (let i = s.shotNo; i < n; i++) { const r = G.applyShot(s, st.log[i]); if (s.h === st.h) { if (!start) start = s; msgs.push({ from: st.log[i].p, input: st.log[i], n: i, state: r.state, replay: true }); } s = r.state; }
+      if (!msgs.length) return null; msgs[msgs.length - 1].state = st; return { start, msgs };
+    } catch (e) { return null; }
   }
   function bind(net) {
-    net.onRoom(r => { L.room = r; if (L.stage === 'lobby' && r.phase === 'lobby') lobbyScreen(); if (L.inMatch) banner(); });
-    net.onStart(m => { save(); L.inMatch = true; L.stage = 'match'; o.start(m, net, false); });
-    net.onSync(m => { save(); if (m.room.phase === 'lobby') return; const was = L.inMatch; L.inMatch = true; L.stage = 'match'; o.start(m, net, was); });
-    net.onError(e => { if (e.code === 'gone' || e.code === 'replaced') { forget(); if (L.inMatch) { L.inMatch = false; status('Your seat moved to another screen'); } } });
-    net.onStatus(s => status(s === 'reconnecting' ? 'Reconnecting…' : null));
-    net.onShot(m => { if (m.state && m.state.over) forget(); });
+    net.onRoom(r => { if (!r || r.code !== net.info.code) return; L.room = r; if (r.title) upsert(r.code, null, { title: r.title }); if (L.stage === 'lobby' && r.phase === 'lobby') lobbyScreen(); if (L.inMatch) banner(); });
+    net.onStart(m => { remember(); setSeen(m.room.code, 0); L.room = m.room; L.inMatch = true; L.stage = 'match'; o.start(m, net, false, null); });
+    net.onSync(m => { remember(); if (m.room.phase === 'lobby') return; const was = L.inMatch, cu = was ? null : catchup(m); setSeen(m.room.code, m.state.shotNo); L.room = m.room; L.inMatch = true; L.stage = 'match'; o.start(m, net, was, cu); });
+    net.onError(e => { if (e.code === 'replaced' && L.inMatch) { L.inMatch = false; status('This game was opened on another screen'); } });
+    net.onStatus(s => status(s === 'reconnecting' && L.inMatch ? 'Reconnecting…' : null));
+    net.onShot(m => { if (net.info.code) setSeen(net.info.code, m.n + 1); });
   }
-  function joined(m) { save(); L.room = m.room; lobbyScreen(); }
-  function leave() { if (L.net) { L.net.leave(); L.net = null; } L.room = null; L.inMatch = false; L.stage = null; forget(); banner(); status(null); }
+  function joined(m, fresh) { L.room = m.room; remember(); if (fresh) return afterJoin(); lobbyScreen(); }
   // ---------------------------------------------------------------- in-match bits
-  let bar = null, pill = null, barT = null;
+  let bar = null, pill = null, barT = null, gbtn = null;
+  function hideMatchBits() { L.waitSeat = null; banner(); status(null); }
   function banner() {
     const seat = L.waitSeat, r = L.room;
-    if (seat == null || !L.inMatch || !r || !r.players[seat]) { if (bar) bar.remove(); bar = null; clearInterval(barT); barT = null; return; }
+    if (seat == null || !L.inMatch || !r || !r.players[seat]) { if (bar) bar.remove(); bar = null; if (gbtn) gbtn.remove(); gbtn = null; clearInterval(barT); barT = null; return; }
     const p = r.players[seat];
-    if (!bar) { bar = $('<div id="waitBar" class="panel"><b class="wt"></b><span class="ws"></span></div>'); U.root.appendChild(bar); }
+    if (!bar) { bar = $('<div id="waitBar" class="panel"><span class="wn"></span><b class="wt"></b><span class="ws"></span></div>'); U.root.appendChild(bar); }
+    if (!gbtn) { gbtn = $('<button id="gamesBtn" class="back">&#8592; My Games</button>'); gbtn.onclick = () => exitToGames(); U.root.appendChild(gbtn); }
+    bar.querySelector('.wn').textContent = r.title || '';
     bar.querySelector('.wt').innerHTML = `<span class="dot" style="background:${p.color}"></span>Waiting for ${esc(p.name)}`;
-    const until = r.turn && r.turn.seat === seat ? Date.now() + r.turn.left : null;
-    const sub = () => { const left = until ? Math.max(0, Math.ceil((until - Date.now()) / 1000)) : null; bar.querySelector('.ws').textContent = !p.online ? (p.name + ' dropped' + (left != null ? ' — auto-plays in ' + left + 's' : '')) : (left != null && left <= 30 ? 'Auto-plays in ' + left + 's' : 'Watch their shot'); };
+    const until = r.turn && r.turn.seat === seat && r.turn.left != null ? Date.now() + r.turn.left : null;
+    const sub = () => { const left = until ? Math.max(0, Math.ceil((until - Date.now()) / 1000)) : null;
+      bar.querySelector('.ws').textContent = r.mode !== 'live' ? (p.name + ' gets a turn alert · come back anytime') : !p.online ? (p.name + ' dropped' + (left != null ? ' — auto-plays in ' + left + 's' : '')) : (left != null && left <= 30 ? 'Auto-plays in ' + left + 's' : 'Watch their shot'); };
     sub(); clearInterval(barT); barT = setInterval(() => { if (bar) sub(); }, 1000);
   }
   function status(t) { if (!t) { if (pill) pill.remove(); pill = null; return; } if (!pill) { pill = $('<div id="netPill" class="panel"></div>'); U.root.appendChild(pill); } pill.textContent = t; }
+  // leave the match view but keep the seat (the game stays in My Games)
+  function exit() { if (L.net) { L.net.close(); L.net = null; } L.room = null; L.inMatch = false; hideMatchBits(); }
+  function exitToGames() { exit(); o.home(); myGames(); }
+  // title-screen ONLINE button: how many games are waiting on you
+  function setBadge(rows) {
+    const b = document.querySelector('[data-a=online] small'); if (!b) return;
+    const mine = rows.filter(r => r.ok), turn = mine.filter(r => r.phase === 'play' && r.turn === r.you).length;
+    b.textContent = !mine.length ? '2–4 players, own phones' : turn ? (turn === 1 ? '1 game: your turn' : turn + ' games: your turn') : mine.length + (mine.length === 1 ? ' game' : ' games') + ' going';
+    b.parentNode.style.boxShadow = turn ? '0 0 0 3px #ffcf3f, 0 5px 0 #4b5a44' : '';
+  }
+  function badge() {
+    const list = games(); if (!list.length || !Net.serverUrl()) return;
+    ensureNet().connect().then(() => L.net.status(list.map(g => ({ code: g.code, token: g.token })))).then(setBadge, () => {});
+  }
+  // deep links: ?join=CODE (invite) and ?game=CODE (notification tap); one go, then the URL is cleaned
+  let booted = false;
+  function boot() {
+    if (booted) return false; booted = true;
+    let q; try { q = new URLSearchParams(location.search); } catch (e) { return false; }
+    const join = q.get('join'), game = q.get('game');
+    if (!join && !game) return false;
+    try { q.delete('join'); q.delete('game'); history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q : '') + location.hash); } catch (e) {}
+    if (!Net.serverUrl()) { offScreen('The game server address has not been set yet. Pass & Play works now.'); return true; }
+    if (game && entry(game.toUpperCase())) enterGame(game.toUpperCase()); else inviteScreen(join || game);
+    return true;
+  }
+  if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', e => { const d = e.data || {}; if (d.type === 'lsl-open' && d.code) { exit(); o.home(); if (entry(d.code)) enterGame(d.code); else myGames(); } });
   return {
-    open() {
-      if (!Net.serverUrl()) return offScreen('The game server address has not been set yet. Pass & Play works now.');
-      // already in a room (went Back, shared the code, or reopened the app): return to that same room, never a new code
-      if (L.net && L.room && L.room.phase === 'lobby') return lobbyScreen();
-      const s = saved();
-      if (s) return connect(() => L.net.resume(s.code, s.token).then(m => { if (!m.room || m.room.phase === 'lobby') joined(m); else busy('Rejoining your match…'); }, e => { forget(); nameScreen('That room has closed. Start a new one.'); }));
-      nameScreen();
-    },
+    open() { return myGames(); },
+    exit, boot, badge,
     wait(seat) { L.waitSeat = seat; banner(); },
-    leave, get seat() { return mySeat(); }, get room() { return L.room; }, get net() { return L.net; }
+    get seat() { return mySeat(); }, get room() { return L.room; }, get net() { return L.net; }
   };
 }

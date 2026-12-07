@@ -2,52 +2,64 @@
 // A connection is any object with send(msg). The server is the authority: it runs golf.js applyShot on every shot
 // and broadcasts the resulting state, so every phone snaps to the same resting spots (no float drift between engines).
 //
-// client -> server  {t:'create', name, color} | {t:'join', code, name, color} | {t:'resume', code, token}
-//                   {t:'start', opts} (host) | {t:'shot', n, input} | {t:'leave'} | {t:'ping'}
+// Two modes, chosen at create: 'anytime' (default; no timers, each player plays when they open the game; turn alerts by
+// Web Push) and 'live' (everyone on at once; 90 s turn timer, 20 s after a drop, then an auto shot).
+// A connection sits in one room at a time; a phone can hold seats in many rooms (tokens) and switch between them.
+//
+// client -> server  {t:'create', name, color, title, mode} | {t:'join', code, name, color} | {t:'resume', code, token}
+//                   {t:'start', opts} (host) | {t:'shot', n, input} | {t:'leave'} (LEAVE GAME) | {t:'ping'}
+//                   {t:'status', id, games:[{code, token}]} | {t:'peek', id, code} | {t:'push', sub} | {t:'unpush', endpoint}
 // server -> client  {t:'joined', code, seat, token, room} | {t:'room', room} | {t:'start', o, state, room}
-//                   {t:'shot', seat, n, input, auto, state, room} | {t:'sync', o, state, room} | {t:'error', code, msg} | {t:'pong'}
+//                   {t:'shot', seat, n, input, auto, state, room} | {t:'sync', o, state, room} | {t:'error', code, msg}
+//                   {t:'status', id, games:[...]} | {t:'peek', id, ...} | {t:'left'} | {t:'pong'}
 'use strict';
 const crypto = require('crypto');
 
 const GAME = 'golf';
 const MAX_PLAYERS = 4;
 const TYPES = ['normal', 'punch', 'flop'];
+const DAY = 24 * 3600e3;
 
 function createRooms(cfg) {
   const G = cfg.Golf, store = cfg.store, Net = cfg.Net;
   const now = cfg.now || Date.now;
   const T = {
-    turnMs: cfg.turnMs || 90e3,         // an online player who does nothing for this long gets an auto shot
-    awayMs: cfg.awayMs || 20e3,         // a dropped player's turn auto-plays after this long
-    lobbyGraceMs: cfg.lobbyGraceMs || 60e3, // a dropped player keeps a lobby seat this long (page reload)
-    idleMs: cfg.idleMs || 15 * 60e3     // everyone gone (or match over) this long -> room leaves memory (stays in the DB for resume until cleanup)
+    turnMs: cfg.turnMs || 90e3,         // live mode: an online player who does nothing for this long gets an auto shot
+    awayMs: cfg.awayMs || 20e3,         // live mode: a dropped player's turn auto-plays after this long
+    idleMs: cfg.idleMs || 15 * 60e3,    // nobody connected this long -> room leaves memory (stays in the DB)
+    keepMs: cfg.keepMs || 14 * DAY      // a game nobody touches for 14 days is gone (store.cleanup deletes the row)
   };
   const rand = cfg.rand || Math.random;
+  const pushSend = cfg.pushSend || null; // (sub, payload) -> Promise; rejects with {statusCode} on failure
   const live = new Map();   // code -> room (in memory)
   const loading = new Map();
   let chain = Promise.resolve();
+  const later = (fn) => { chain = chain.then(fn).catch(e => console.error('store', e && e.message)); return chain; };
 
   // ------------------------------------------------------------ helpers
   const err = (conn, code, msg) => { try { conn.send({ t: 'error', code, msg }); } catch (e) {} };
   const send = (conn, m) => { if (conn) try { conn.send(m); } catch (e) {} };
-  const cleanName = (n, i) => String(n == null ? '' : n).replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 14) || 'Player ' + (i + 1);
+  const clean = (n, max) => String(n == null ? '' : n).replace(/[\u0000-\u001f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, max);
+  const cleanName = (n, i) => clean(n, 14) || 'Player ' + (i + 1);
   const newToken = () => crypto.randomBytes(18).toString('base64url');
+  const normCode = c => String(c || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
   function pickColor(room, want) {
     const used = room.seats.map(s => s.color);
     if (want && G.COLORS.includes(want) && !used.includes(want)) return want;
     return G.COLORS.find(c => !used.includes(c)) || G.COLORS[0];
   }
   function view(room) {
-    const t = room.phase === 'play' && room.state && room.state.turn >= 0 ? { seat: room.state.turn, left: Math.max(0, (room.deadline || 0) - now()) } : null;
-    return { code: room.code, phase: room.phase, host: room.host, max: MAX_PLAYERS, players: room.seats.map((s, i) => ({ seat: i, name: s.name, color: s.color, online: !!s.conn })), turn: t };
+    const t = room.phase === 'play' && room.state && room.state.turn >= 0 ? { seat: room.state.turn, left: room.deadline ? Math.max(0, room.deadline - now()) : null } : null;
+    return { code: room.code, title: room.title, mode: room.mode, phase: room.phase, host: room.host, max: MAX_PLAYERS,
+      players: room.seats.map((s, i) => ({ seat: i, name: s.name, color: s.color, online: !!s.conn, left: !!s.left })), turn: t };
   }
   function broadcast(room, m) { room.seats.forEach(s => send(s.conn, m)); }
   function presence(room) { broadcast(room, { t: 'room', room: view(room) }); }
   function persistable(room) {
-    return { game: room.game, code: room.code, phase: room.phase, host: room.host, o: room.o, state: room.state, deadline: room.deadline, createdAt: room.createdAt,
-      seats: room.seats.map(s => ({ name: s.name, color: s.color, token: s.token, lastSeen: s.lastSeen })) };
+    return { game: room.game, code: room.code, title: room.title, mode: room.mode, phase: room.phase, host: room.host, o: room.o, state: room.state, deadline: room.deadline, createdAt: room.createdAt, touchedAt: room.touchedAt,
+      seats: room.seats.map(s => ({ name: s.name, color: s.color, token: s.token, lastSeen: s.lastSeen, left: !!s.left })) };
   }
-  function persist(room) { room.updatedAt = now(); const data = persistable(room); chain = chain.then(() => store.putRoom(GAME, room.code, data)).catch(e => console.error('store put', e.message)); return chain; }
+  function persist(room) { room.updatedAt = now(); room.touchedAt = now(); const data = persistable(room); return later(() => store.putRoom(GAME, room.code, data)); }
   async function newCode() {
     for (let i = 0; i < 40; i++) {
       const c = Net.roomCode(rand, 4);
@@ -55,65 +67,93 @@ function createRooms(cfg) {
     }
     throw new Error('no free room code');
   }
+  const expired = d => d && d.touchedAt && now() - d.touchedAt > T.keepMs;
   async function getRoom(code) {
-    code = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+    code = normCode(code);
     if (!code) return null;
     if (live.has(code)) return live.get(code);
     if (loading.has(code)) return loading.get(code);
     const p = store.getRoom(GAME, code).then(d => {
-      loading.delete(code); if (!d) return null; if (live.has(code)) return live.get(code);
-      const room = Object.assign({}, d, { seats: d.seats.map(s => Object.assign({}, s, { conn: null })), updatedAt: now() });
-      if (room.phase === 'play') room.deadline = Math.min(room.deadline || Infinity, now() + T.awayMs);
+      loading.delete(code); if (!d || expired(d)) return null; if (live.has(code)) return live.get(code);
+      const room = Object.assign({ mode: 'live', title: 'Game ' + code }, d, { seats: d.seats.map(s => Object.assign({}, s, { conn: null })), updatedAt: now() });
+      if (room.phase === 'play') { if (room.mode === 'live') room.deadline = Math.min(room.deadline || Infinity, now() + T.awayMs); else room.deadline = null; }
       live.set(code, room); return room;
     }, e => { loading.delete(code); throw e; });
     loading.set(code, p); return p;
   }
+  // read-only look by id (My Games list): memory first, else one row from the store; never cached, never a scan
+  async function peekRoom(code) { code = normCode(code); if (!code) return null; if (live.has(code)) return live.get(code); if (loading.has(code)) return loading.get(code); const d = await store.getRoom(GAME, code); return d && !expired(d) ? d : null; }
   function seatOf(conn) { const room = conn.code && live.get(conn.code); if (!room || conn.seat == null || !room.seats[conn.seat] || room.seats[conn.seat].conn !== conn) return null; return { room, seat: conn.seat }; }
+  // take a connection out of whatever room it is showing, keeping the seat (a phone can be in several games)
+  function detach(conn) {
+    const at = seatOf(conn); conn.code = null; conn.seat = null; if (!at) return;
+    const { room, seat } = at; room.seats[seat].conn = null; room.seats[seat].lastSeen = now();
+    if (room.phase === 'play' && room.mode === 'live' && room.state.turn === seat) room.deadline = Math.min(room.deadline || Infinity, now() + T.awayMs);
+    presence(room);
+  }
   function attach(room, seat, conn) {
+    if (conn.code && conn.code !== room.code) detach(conn);
     const s = room.seats[seat];
     if (s.conn && s.conn !== conn) { send(s.conn, { t: 'error', code: 'replaced', msg: 'This seat was opened on another screen.' }); s.conn.code = null; s.conn.seat = null; }
     s.conn = conn; s.lastSeen = now(); conn.code = room.code; conn.seat = seat;
   }
   function setDeadline(room) {
-    if (room.phase !== 'play' || room.state.turn < 0) { room.deadline = null; return; }
+    if (room.phase !== 'play' || room.state.turn < 0 || room.mode !== 'live') { room.deadline = null; return; }
     const s = room.seats[room.state.turn]; room.deadline = now() + (s && s.conn ? T.turnMs : T.awayMs);
   }
+  // ------------------------------------------------------------ push (turn alerts)
+  function notify(room, seats, payload) {
+    if (!pushSend) return;
+    const data = Object.assign({ code: room.code, url: './?game=' + room.code, tag: 'lsl-' + room.code }, payload);
+    seats.forEach(seat => later(async () => {
+      const subs = await store.listPush(GAME, room.code, seat);
+      for (const sub of subs) {
+        try { await pushSend(sub, data); }
+        catch (e) { const sc = e && e.statusCode; if (sc === 404 || sc === 410) await store.deletePush(GAME, room.code, seat, sub.endpoint); else console.error('push', sc || (e && e.message)); }
+      }
+    }));
+  }
+  const others = (room, seat) => room.seats.map((_, i) => i).filter(i => i !== seat && !room.seats[i].left);
 
   // ------------------------------------------------------------ actions
   async function create(conn, m) {
-    if (seatOf(conn)) leave(conn);
+    detach(conn);
     const code = await newCode();
-    const room = { game: GAME, code, phase: 'lobby', host: 0, seats: [], o: null, state: null, deadline: null, createdAt: now(), updatedAt: now() };
-    room.seats.push({ name: cleanName(m.name, 0), color: pickColor(room, m.color), token: newToken(), conn: null, lastSeen: now() });
+    const name = cleanName(m.name, 0);
+    const room = { game: GAME, code, title: clean(m.title, 24) || (name + "'s game").slice(0, 24), mode: m.mode === 'live' ? 'live' : 'anytime',
+      phase: 'lobby', host: 0, seats: [], o: null, state: null, deadline: null, createdAt: now(), updatedAt: now(), touchedAt: now() };
+    room.seats.push({ name, color: pickColor(room, m.color), token: newToken(), conn: null, lastSeen: now() });
     live.set(code, room); attach(room, 0, conn);
     send(conn, { t: 'joined', code, seat: 0, token: room.seats[0].token, room: view(room) });
     await persist(room); return room;
   }
   async function join(conn, m) {
     const room = await getRoom(m.code);
-    if (!room) return err(conn, 'nope', 'No room with that code.');
-    if (room.phase !== 'lobby') return err(conn, 'started', 'That match has already started.');
-    if (room.seats.length >= MAX_PLAYERS) return err(conn, 'full', 'That room is full (4 players).');
-    if (seatOf(conn)) leave(conn);
+    if (!room) return err(conn, 'nope', 'No game with that code.');
+    if (room.phase !== 'lobby') return err(conn, 'started', 'That game has already started.');
+    if (room.seats.length >= MAX_PLAYERS) return err(conn, 'full', 'That game is full (4 players).');
+    detach(conn);
     const i = room.seats.length;
     room.seats.push({ name: cleanName(m.name, i), color: pickColor(room, m.color), token: newToken(), conn: null, lastSeen: now() });
     attach(room, i, conn);
     send(conn, { t: 'joined', code: room.code, seat: i, token: room.seats[i].token, room: view(room) });
-    presence(room); await persist(room); return room;
+    presence(room);
+    notify(room, others(room, i), { kind: 'join', title: room.title, body: room.seats[i].name + ' joined your game' });
+    await persist(room); return room;
   }
   async function resume(conn, m) {
     const room = await getRoom(m.code);
-    if (!room) return err(conn, 'gone', 'That room has closed.');
+    if (!room) return err(conn, 'gone', 'That game has closed.');
     const seat = room.seats.findIndex(s => s.token && s.token === m.token);
-    if (seat < 0) return err(conn, 'gone', 'Your seat in that room is gone.');
+    if (seat < 0) return err(conn, 'gone', 'Your seat in that game is gone.');
     attach(room, seat, conn);
-    if (room.phase === 'play' && room.state.turn === seat) room.deadline = Math.max(room.deadline || 0, now() + Math.min(T.turnMs, 30e3));
+    if (room.phase === 'play' && room.mode === 'live' && room.state.turn === seat) room.deadline = Math.max(room.deadline || 0, now() + Math.min(T.turnMs, 30e3));
     send(conn, { t: 'joined', code: room.code, seat, token: room.seats[seat].token, room: view(room), resumed: true });
     if (room.phase !== 'lobby') send(conn, { t: 'sync', o: room.o, state: room.state, room: view(room) });
     presence(room); return room;
   }
   async function start(conn, m) {
-    const at = seatOf(conn); if (!at) return err(conn, 'nope', 'You are not in a room.');
+    const at = seatOf(conn); if (!at) return err(conn, 'nope', 'You are not in a game.');
     const { room, seat } = at;
     if (seat !== room.host) return err(conn, 'host', 'Only the host can start.');
     if (room.phase !== 'lobby') return err(conn, 'started', 'Already started.');
@@ -122,7 +162,15 @@ function createRooms(cfg) {
     room.o = { players: room.seats.map(s => ({ name: s.name, color: s.color })), seed: room.code + '-' + crypto.randomBytes(4).toString('hex'), opts: { skins: opts.skins !== false, ctp: opts.ctp !== false } };
     room.state = G.newMatch(room.o); room.phase = 'play'; setDeadline(room);
     broadcast(room, { t: 'start', o: room.o, state: room.state, room: view(room) });
-    await persist(room); return room;
+    notify(room, others(room, seat).filter(i => !(room.mode === 'live' && room.seats[i].conn)), { kind: 'start', title: room.title, body: room.seats[seat].name + ' started the game' + (room.state.turn !== seat ? ' — ' + room.seats[room.state.turn].name + ' is up' : '') });
+    turnAlert(room, seat);
+    await persist(room); await autoLeft(room); return room;
+  }
+  function turnAlert(room, prevSeat) {
+    const t = room.state && room.state.turn; if (room.phase !== 'play' || t == null || t < 0 || room.seats[t].left) return;
+    if (room.mode === 'live' && room.seats[t].conn) return; // live: only when you're not connected
+    if (room.mode === 'anytime' && t === prevSeat && room.seats[t].conn) return; // you just played and are still looking
+    notify(room, [t], { kind: 'turn', title: room.title, body: "It's your turn" });
   }
   function cleanInput(s, inp) {
     if (!inp || typeof inp !== 'object') return null;
@@ -132,7 +180,9 @@ function createRooms(cfg) {
     let type = TYPES.includes(inp.type) ? inp.type : 'normal'; if (G.CLUB[club].putter) type = 'normal';
     if (type === 'flop' && G.CLUB[club].i < G.CLUB.PW.i) type = 'normal';
     const seed = typeof inp.seed === 'string' && /^[\w:.-]{1,40}$/.test(inp.seed) ? inp.seed : crypto.randomBytes(6).toString('hex');
-    return { p: s.turn, club, aim: Math.atan2(Math.sin(aim), Math.cos(aim)), power: Math.max(0, Math.min(1.06, power)), path: Math.max(-1, Math.min(1, path)), type, seed };
+    const out = { p: s.turn, club, aim: Math.atan2(Math.sin(aim), Math.cos(aim)), power: Math.max(0, Math.min(1.06, power)), path: Math.max(-1, Math.min(1, path)), type, seed };
+    if (typeof inp.spin === 'string' && G.SPINS && Object.prototype.hasOwnProperty.call(G.SPINS, inp.spin) && inp.spin !== 'none') out.spin = inp.spin; // round 7 spin (back/roll), same rule golf.js logs by
+    return out;
   }
   async function applyAndBroadcast(room, input, auto) {
     const n = room.state.shotNo, seat = room.state.turn;
@@ -142,13 +192,18 @@ function createRooms(cfg) {
     setDeadline(room);
     broadcast(room, { t: 'shot', seat, n, input: r.state.log[n], auto: !!auto, state: room.state, room: view(room) });
     if (room.phase === 'over') {
-      const st = G.standings(room.state);
-      chain = chain.then(() => store.saveResult(GAME, room.code, { players: room.o.players, scores: { scores: room.state.scores, standings: st, skins: room.state.skins, ctp: room.state.ctp }, match: { o: room.o, log: room.state.log } })).catch(e => console.error('store result', e.message));
-    }
+      const st = G.standings(room.state), win = room.seats[st[0].p];
+      later(() => store.saveResult(GAME, room.code, { players: room.o.players, scores: { scores: room.state.scores, standings: st, skins: room.state.skins, ctp: room.state.ctp }, match: { o: room.o, log: room.state.log } }));
+      notify(room, room.seats.map((_, i) => i).filter(i => !room.seats[i].left && !(room.mode === 'live' && room.seats[i].conn)), { kind: 'over', title: room.title, body: 'Game over — ' + (win ? win.name : '') + ' wins' });
+    } else turnAlert(room, seat);
     await persist(room); return r;
   }
+  // a player who left a started game: their turns play themselves straight away (any mode), so nobody waits on them
+  async function autoLeft(room) {
+    for (let k = 0; k < 400 && room.phase === 'play' && room.state.turn >= 0 && room.seats[room.state.turn].left; k++) await applyAndBroadcast(room, autoInput(room.state, room.code), true);
+  }
   async function shot(conn, m) {
-    const at = seatOf(conn); if (!at) return err(conn, 'nope', 'You are not in a room.');
+    const at = seatOf(conn); if (!at) return err(conn, 'nope', 'You are not in a game.');
     const { room, seat } = at;
     if (room.phase !== 'play') return err(conn, 'phase', 'No match in play.');
     if (room.state.turn !== seat) return err(conn, 'turn', 'Not your turn.');
@@ -156,50 +211,72 @@ function createRooms(cfg) {
     const input = cleanInput(room.state, m.input);
     if (!input) return err(conn, 'bad', 'Bad shot.');
     room.seats[seat].lastSeen = now();
-    return applyAndBroadcast(room, input, false);
+    const r = await applyAndBroadcast(room, input, false); await autoLeft(room); return r;
   }
   function autoInput(s, code) {
     const club = G.suggestClub(s), d = G.distToPin(s, s.turn);
     const power = club === 'PT' ? Math.min(1, Math.max(0.05, d / G.puttScale(d))) : 0.8;
     return { p: s.turn, club, aim: G.aimAtPin(s), power: +power.toFixed(4), path: 0, type: 'normal', seed: 'auto-' + code + '-' + s.shotNo };
   }
-  function leave(conn) {
-    const at = seatOf(conn); conn.code = null; conn.seat = null; if (!at) return;
-    const { room, seat } = at;
-    if (room.phase === 'lobby') { removeSeat(room, seat); return; }
-    room.seats[seat].conn = null; // in a match the seat stays (auto-played when its turn comes)
-    if (room.phase === 'play' && room.state.turn === seat) room.deadline = Math.min(room.deadline, now() + T.awayMs);
-    presence(room); persist(room);
+  // LEAVE GAME: lobby -> seat removed; started -> seat marked left and auto-played; finished -> just detach
+  async function leave(conn) {
+    const at = seatOf(conn); if (!at) { send(conn, { t: 'left' }); return; }
+    const { room, seat } = at; conn.code = null; conn.seat = null;
+    if (room.phase === 'lobby') { removeSeat(room, seat); send(conn, { t: 'left' }); return; }
+    room.seats[seat].conn = null;
+    if (room.phase === 'play') { room.seats[seat].left = true; presence(room); await persist(room); await autoLeft(room); }
+    else { presence(room); persist(room); }
+    send(conn, { t: 'left' });
   }
   function removeSeat(room, seat) {
     const gone = room.seats.splice(seat, 1)[0]; if (gone && gone.conn) { gone.conn.code = null; gone.conn.seat = null; }
-    if (!room.seats.length) { live.delete(room.code); chain = chain.then(() => store.deleteRoom(GAME, room.code)).catch(() => {}); return; }
+    later(async () => { // push rows follow the seat numbers down
+      for (const sub of await store.listPush(GAME, room.code, seat)) await store.deletePush(GAME, room.code, seat, sub.endpoint);
+      for (let i = seat; i < room.seats.length; i++) for (const sub of await store.listPush(GAME, room.code, i + 1)) { await store.putPush(GAME, room.code, i, sub); await store.deletePush(GAME, room.code, i + 1, sub.endpoint); }
+    });
+    if (!room.seats.length) { live.delete(room.code); later(() => store.deleteRoom(GAME, room.code)); return; }
     room.seats.forEach((s, i) => { if (s.conn) s.conn.seat = i; });
     if (room.host === seat) room.host = 0; else if (room.host > seat) room.host--;
     room.seats.forEach(s => send(s.conn, { t: 'room', room: view(room), you: s.conn ? s.conn.seat : null }));
     persist(room);
   }
-  function disconnect(conn) {
-    const at = seatOf(conn); if (!at) return;
-    const { room, seat } = at; const s = room.seats[seat];
-    s.conn = null; s.lastSeen = now();
-    if (room.phase === 'play' && room.state.turn === seat) room.deadline = Math.min(room.deadline, now() + T.awayMs);
-    presence(room); persist(room);
+  function disconnect(conn) { const at = seatOf(conn); detach(conn); if (at) persist(at.room); }
+  // My Games: verify each stored {code, token} by id; returns what a card needs
+  async function status(conn, m) {
+    const list = Array.isArray(m.games) ? m.games.slice(0, 30) : [];
+    const out = [];
+    for (const g of list) {
+      let d = null; try { d = await peekRoom(g.code); } catch (e) {}
+      const seat = d ? d.seats.findIndex(s => s.token && s.token === g.token) : -1;
+      if (!d || seat < 0) { out.push({ code: normCode(g.code), ok: false }); continue; }
+      const st = d.state, standings = d.phase === 'over' && st ? G.standings(st) : null;
+      out.push({ code: d.code, ok: true, title: d.title || 'Game ' + d.code, mode: d.mode || 'live', phase: d.phase, host: d.host, you: seat,
+        players: d.seats.map((s, i) => ({ seat: i, name: s.name, color: s.color, left: !!s.left })), turn: d.phase === 'play' && st ? st.turn : null,
+        shotNo: st ? st.shotNo : 0, hole: st ? st.h + 1 : 0, winner: standings ? standings[0].p : null });
+    }
+    send(conn, { t: 'status', id: m.id, games: out });
   }
+  async function peek(conn, m) {
+    let d = null; try { d = await peekRoom(m.code); } catch (e) {}
+    if (!d) return send(conn, { t: 'peek', id: m.id, ok: false, code: normCode(m.code) });
+    send(conn, { t: 'peek', id: m.id, ok: true, code: d.code, title: d.title || 'Game ' + d.code, phase: d.phase, players: d.seats.map(s => s.name), max: MAX_PLAYERS });
+  }
+  async function pushSub(conn, m) {
+    const at = seatOf(conn); if (!at) return err(conn, 'nope', 'You are not in a game.');
+    const sub = m.sub || {};
+    if (typeof sub.endpoint !== 'string' || !/^https:\/\//.test(sub.endpoint) || sub.endpoint.length > 1000 || !sub.keys || typeof sub.keys.p256dh !== 'string' || typeof sub.keys.auth !== 'string') return err(conn, 'bad', 'Bad subscription.');
+    await store.putPush(GAME, at.room.code, at.seat, { endpoint: sub.endpoint, keys: { p256dh: sub.keys.p256dh.slice(0, 200), auth: sub.keys.auth.slice(0, 100) } });
+    send(conn, { t: 'pushed', ok: true });
+  }
+  async function unpush(conn, m) { const at = seatOf(conn); if (!at || typeof m.endpoint !== 'string') return; await store.deletePush(GAME, at.room.code, at.seat, m.endpoint); }
   // timers: call every second or so
   async function tick() {
     const t = now();
     for (const room of Array.from(live.values())) {
-      if (room.phase === 'lobby') {
-        for (let i = room.seats.length - 1; i >= 0; i--) { const s = room.seats[i]; if (!s.conn && t - s.lastSeen > T.lobbyGraceMs) removeSeat(room, i); }
-        continue;
-      }
-      if (room.phase === 'play' && room.deadline && t >= room.deadline) await applyAndBroadcast(room, autoInput(room.state, room.code), true);
+      if (room.phase === 'play' && room.mode === 'live' && room.deadline && t >= room.deadline) { await applyAndBroadcast(room, autoInput(room.state, room.code), true); await autoLeft(room); }
       const anyone = room.seats.some(s => s.conn), last = Math.max.apply(null, room.seats.map(s => s.lastSeen || 0).concat(room.updatedAt || 0));
-      if ((!anyone || room.phase === 'over') && t - last > T.idleMs) {
-        live.delete(room.code);
-        if (room.phase === 'over') chain = chain.then(() => store.deleteRoom(GAME, room.code)).catch(() => {});
-      }
+      if (!anyone && t - last > T.idleMs && !(room.phase === 'play' && room.mode === 'live')) live.delete(room.code); // stays in the store
+      else if (!anyone && room.phase === 'play' && room.mode === 'live' && t - last > T.idleMs * 8) live.delete(room.code);
     }
   }
   async function handle(conn, m) {
@@ -211,12 +288,16 @@ function createRooms(cfg) {
         case 'resume': return await resume(conn, m);
         case 'start': return await start(conn, m);
         case 'shot': return await shot(conn, m);
-        case 'leave': return leave(conn);
+        case 'leave': return await leave(conn);
+        case 'status': return await status(conn, m);
+        case 'peek': return await peek(conn, m);
+        case 'push': return await pushSub(conn, m);
+        case 'unpush': return await unpush(conn, m);
         case 'ping': return send(conn, { t: 'pong' });
         default: return err(conn, 'bad', 'Unknown message.');
       }
     } catch (e) { console.error('room error', e); err(conn, 'server', 'Server error.'); }
   }
-  return { handle, create, join, resume, start, shot, leave, disconnect, tick, flush: () => chain, live, T, view, getRoom, stats: () => ({ rooms: live.size, players: Array.from(live.values()).reduce((a, r) => a + r.seats.filter(s => s.conn).length, 0) }) };
+  return { handle, create, join, resume, start, shot, leave, disconnect, status, peek, tick, flush: () => chain, live, T, view, getRoom, stats: () => ({ rooms: live.size, players: Array.from(live.values()).reduce((a, r) => a + r.seats.filter(s => s.conn).length, 0) }) };
 }
 module.exports = { createRooms, GAME, MAX_PLAYERS };
