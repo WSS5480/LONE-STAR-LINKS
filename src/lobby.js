@@ -68,11 +68,13 @@ export function createLobby(o) {
     const instr = amHost ? (n < 2 ? 'Share the code — waiting for players' : 'Tap START when everyone is in') : 'Waiting for ' + (host ? host.name : 'the host') + ' to start';
     const el = sheet(`<h2>ROOM</h2><div class="code">${esc(r.code)}</div><div class="share">Share this code · ${n} of ${r.max} players</div><button class="btn alt" data-a="share" style="height:44px;font-size:15px">SHARE THE CODE</button>
       <div class="tip1" style="margin-top:12px">${esc(instr)}</div><div class="plist"></div>
-      ${amHost ? `<button class="btn" data-a="start" ${n < 2 ? 'disabled style="opacity:0.45"' : ''}>START</button>` : ''}`, () => { leave(); nameScreen(); });
+      ${amHost ? `<button class="btn" data-a="start" ${n < 2 ? 'disabled style="opacity:0.45"' : ''}>START</button>` : ''}
+      <button class="btn alt" data-a="quit" style="height:40px;font-size:13px;margin-top:10px;opacity:0.8">LEAVE ROOM</button>`, () => o.title());
     const P = el.querySelector('.plist');
     r.players.forEach(p => P.appendChild($(`<div class="pcard"><span class="dot" style="background:${p.color};width:18px;height:18px"></span><div class="nm"><b>${esc(p.name)}${p.seat === r.host ? '<span class="tag">HOST</span>' : ''}</b><span class="${p.online ? '' : 'off2'}">${p.online ? (p.seat === seat ? 'You' : 'Ready') : 'Reconnecting…'}</span></div></div>`)));
     el.querySelector('[data-a=share]').onclick = () => { const t = 'Join my Lone Star Links golf game — room code ' + r.code, url = location.href.split('?')[0];
       if (navigator.share) navigator.share({ title: 'Lone Star Links', text: t, url }).catch(() => {}); else if (navigator.clipboard) navigator.clipboard.writeText(t + ' ' + url).then(() => { el.querySelector('.share').textContent = 'Copied — paste it to your friends'; }, () => {}); };
+    el.querySelector('[data-a=quit]').onclick = () => { leave(); nameScreen(); };
     const sb = el.querySelector('[data-a=start]'); if (sb) sb.onclick = () => { if (n >= 2) { sb.disabled = true; L.net.start({ skins: true, ctp: true }).catch(() => {}); } };
   }
   // ---------------------------------------------------------------- transport glue
@@ -107,7 +109,14 @@ export function createLobby(o) {
   }
   function status(t) { if (!t) { if (pill) pill.remove(); pill = null; return; } if (!pill) { pill = $('<div id="netPill" class="panel"></div>'); U.root.appendChild(pill); } pill.textContent = t; }
   return {
-    open() { if (!Net.serverUrl()) return offScreen('The game server address has not been set yet. Pass & Play works now.'); nameScreen(); },
+    open() {
+      if (!Net.serverUrl()) return offScreen('The game server address has not been set yet. Pass & Play works now.');
+      // already in a room (went Back, shared the code, or reopened the app): return to that same room, never a new code
+      if (L.net && L.room && L.room.phase === 'lobby') return lobbyScreen();
+      const s = saved();
+      if (s) return connect(() => L.net.resume(s.code, s.token).then(m => { if (!m.room || m.room.phase === 'lobby') joined(m); else busy('Rejoining your match…'); }, e => { forget(); nameScreen('That room has closed. Start a new one.'); }));
+      nameScreen();
+    },
     wait(seat) { L.waitSeat = seat; banner(); },
     leave, get seat() { return mySeat(); }, get room() { return L.room; }, get net() { return L.net; }
   };

@@ -106,3 +106,5 @@ Three original holes at "Resaca Ranch" (Rio Grande Valley, Texas), fully playabl
 - src/index.html has an update check (compares the build stamp in sw.js; shows "New version ready · tap to update"). Fort and Rio still need the same.
 - Steve's standing instruction for this build: "Ship it once done". Shipped to /golf/ in RIO-SHOWDOWN main.
 - Next: move hittable trees back from play (golf.js placement), tree sway with wind (world.js), on-phone frame rate, more holes, icon.
+
+- Dec 6 2026 (manager): lobby fix after Steve lost his room code: ONLINE now returns to the room you are already in (same code) after Back, sharing, or reopening the app; lobby Back keeps the room; new LEAVE ROOM button is the only way out. Tested with /tmp/backtest.js-style run (same code after Back and after reopen). Not live until "Ship it".
