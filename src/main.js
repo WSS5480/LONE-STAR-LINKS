@@ -122,7 +122,7 @@ function defaultAim() {
 }
 function placeForTurn() {
   const s = A.s, b = ballPos(), p = s.players[s.turn];
-  A.club = G.suggestClub(s); A.type = 'normal'; A.aim = defaultAim();
+  A.club = G.suggestClub(s); A.type = 'normal'; A.spin = 'none'; A.aim = defaultAim();
   golfer.setColor(p.color); golfer.setClub(A.club); golfer.place(V3(b.x, b.y, b.z), A.aim); golfer.set(0); golfer.group.visible = true;
   world.setBall(b.x, b.y, b.z, camera, '#ffffff'); world.trailPush(false); world.updTrail(camera, 0);
 }
@@ -131,7 +131,8 @@ function aimStart() {
   placeForTurn(); A.read = false; world.showGrid(false);
   refreshAim(true); setAimCam(true);
   const putt = A.club === 'PT', first = A.s.shotNo === 0 || A.practice;
-  U.tip(A.practice ? null : putt ? 'Turn ◀ ▶ to the line · roll back for pace, forward to putt' : first ? 'Turn with ◀ ▶ · roll the ball back, then forward to swing' : null);
+  U.tip(A.practice ? null : putt ? '◀ ▶ aim · roll back for pace, then forward' : first ? '◀ ▶ aim · roll back, then forward to swing' : null);
+  let seenWheel = false; try { seenWheel = localStorage.getItem('lsl-wheel') === '1'; } catch (er) {} wheelHint(!putt && !A.practice && !seenWheel);
   if (!putt && !first && !A.practice) U.shotInfo(`<b>${G.LIES[A.s.balls[A.s.turn].lie] ? G.LIES[A.s.balls[A.s.turn].lie].name : ''}</b> · ◀ ▶ to turn`);
   SFX.wind(G.windFor(A.s, A.s.shotNo).mph);
 }
@@ -151,16 +152,16 @@ function refreshAim(force) {
     U.setHud(s, { putt: true, elev: G.heightAt(h, h.pin.x, h.pin.y) - b.z, brk: Math.abs(lat / 6) < 0.004 ? 'Straight' : lat > 0 ? 'Breaks left' : 'Breaks right' });
     if (!A.read) world.showGrid(true, true);
   } else {
-    const pr = G.predict(s, { club: A.club, aim: A.aim, power: 1, path: 0, type: A.type });
+    const pr = G.predict(s, { club: A.club, aim: A.aim, power: 1, path: 0, type: A.type, spin: A.spin, coarse: true }); setSpinBtn();
     AP.shot(pr.samples); A.pred = pr;
     U.setClub(A.club, Math.round((pr.carry || 0) * G.YD), A.type); U.setHud(s);
   }
-  const w = G.windFor(s, s.shotNo); U.setWind(w, A.aim); windReadout(w, A.aim);
+  const w = G.windFor(s, s.shotNo); U.setWind(w, A.aim); windReadout(w, A.aim); setSpinBtn();
 }
 // wind: big number + arrow relative to the shot (up = helping), plus plain words
 function windReadout(w, aim) {
   const along = w.x * Math.sin(aim) + w.y * Math.cos(aim), cross = w.x * Math.cos(aim) - w.y * Math.sin(aim), mph = Math.round(w.mph);
-  const words = mph < 2 ? 'CALM' : (Math.abs(along) > Math.abs(cross) * 0.6 ? (along > 0 ? 'HELPING' : 'INTO YOU') + (Math.abs(cross) > 1 ? ' · ' : '') : '') + (Math.abs(cross) > 1 ? (cross > 0 ? 'L → R' : 'R → L') : '');
+  const words = mph < 2 ? 'CALM' : (Math.abs(along) > Math.abs(cross) * 0.6 ? (along > 0 ? 'HELP ' : 'INTO ') : '') + (Math.abs(cross) > 1 ? (cross > 0 ? '→' : '←') : '');
   const t = document.getElementById('windTxt'), ar = document.getElementById('windArrow');
   if (t) t.innerHTML = '<span style="font-size:22px;line-height:1">' + mph + '</span><span style="font-size:10px"> MPH</span><small style="font-size:9px;letter-spacing:.5px">' + words + '</small>';
   if (ar) { ar.style.transform += ' scale(1.3)'; ar.style.filter = mph >= 10 ? 'hue-rotate(-35deg) saturate(1.6)' : ''; }
@@ -193,11 +194,11 @@ function padDown(e) {
   padR = pad.getBoundingClientRect().width / 2; // one layout read, on touch-down only
   const t = evTime(e);
   sw = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, pts: [{ x: e.clientX, y: e.clientY, t }], phase: 'back', maxBack: 0, back: 0, low: { x: e.clientX, y: e.clientY, t }, fwd: null, peak: 0 };
-  A.mode = 'swing'; U.tip(null); U.shotInfo(null); SFX.swingBack();
+  A.mode = 'swing'; U.tip(null); U.shotInfo(null); wheelHint(false); SFX.swingBack();
 }
 function winVel(t) { // px/ms over the last ~50 ms of samples (not just the last two)
   const P = sw.pts, cur = P[P.length - 1]; let j = P.length - 2; while (j > 0 && cur.t - P[j - 1].t <= 50) j--;
-  if (j < 0) return { v: 0, x: 0, y: 0 }; const o = P[j], dt = Math.max(8, cur.t - o.t), dx = cur.x - o.x, dy = cur.y - o.y; return { v: Math.hypot(dx, dy) / dt, x: dx, y: dy };
+  if (j < 0) return { v: 0, x: 0, y: 0 }; const o = P[j], dt = Math.max(8, j === P.length - 2 ? Math.min(34, cur.t - o.t) : cur.t - o.t), /* after a pause the move began at most a frame before this sample */ dx = cur.x - o.x, dy = cur.y - o.y; return { v: Math.hypot(dx, dy) / dt, x: dx, y: dy };
 }
 function padSample(x, y, t) {
   TB.ux += x - sw.x; TB.uy += y - sw.y; sw.x = x; sw.y = y;
@@ -228,7 +229,7 @@ function strokeFrom(maxBack, back, fwd, peak, putt, r) {
   const ref = r * 0.0115, revBack = Math.hypot(back.x, back.y) > 10 ? Math.atan2(-back.x, back.y) : 0, fwdAng = Math.atan2(fwd.x, -fwd.y);
   let diff = fwdAng - revBack; if (diff > Math.PI) diff -= 2 * Math.PI; if (diff < -Math.PI) diff += 2 * Math.PI;
   let power, path;
-  if (putt) { power = maxBack; path = clamp(diff / 0.9, -1, 1) * 0.6; } // putts: pace = how far back you roll; the forward roll just has to happen
+  if (putt) { power = maxBack * clamp(peak / (ref * 0.45), 0.35, 1); path = clamp(diff / 0.9, -1, 1) * 0.6; } // putts: same roll back then forward; a soft forward roll gives a softer putt
   else { const g = clamp(peak / ref, 0.25, 1), over = peak > ref * 2.3 && maxBack > 0.97 ? Math.min(0.06, (peak / ref - 2.3) * 0.04) : 0; power = maxBack * g + over; path = clamp(diff / 0.45, -1, 1); }
   return { power, path, speed: peak / ref };
 }
@@ -240,11 +241,13 @@ function fire() {
   const sh = strokeFrom(s0.maxBack, { x: low.x - s0.x0, y: low.y - s0.y0 }, { x: cur.x - low.x, y: cur.y - low.y }, s0.peak, A.club === 'PT', R());
   TB.vx = (cur.x - low.x) / Math.max(30, cur.t - low.t) * 1000; TB.vy = (cur.y - low.y) / Math.max(30, cur.t - low.t) * 1000; // the ball keeps spinning after the flick
   U.power(0); world.showShape(null); A.shapeName = A.club === 'PT' ? 'Putt' : G.pathShape(sh.path);
-  shoot({ club: A.club, aim: A.aim, power: +sh.power.toFixed(4), path: +sh.path.toFixed(4), type: A.club === 'PT' ? 'normal' : A.type }, s0.maxBack);
+  // the shot is simulated on the next frame, not inside the pointer handler, so the touch event returns at once
+  A.pending = [{ club: A.club, aim: A.aim, power: +sh.power.toFixed(4), path: +sh.path.toFixed(4), type: A.club === 'PT' ? 'normal' : A.type, spin: A.club === 'PT' ? 'none' : (A.spin || 'none') }, s0.maxBack]; if (!A.practice) { try { localStorage.setItem('lsl-wheel', '1'); } catch (er) {} } wheelHint(false);
 }
 // per frame: ball graphic rolls 1:1 under the thumb then coasts; the golfer eases after the thumb; live shape preview (throttled)
 let prevT = 0, prevKey = '';
 function trackballFrame(dt) {
+  if (A.pending) { const q = A.pending; A.pending = null; shoot(q[0], q[1]); }
   if (sw) { if (dt > 0) { TB.vx = TB.vx * 0.6 + (TB.ux / dt) * 0.4; TB.vy = TB.vy * 0.6 + (TB.uy / dt) * 0.4; } TB.bx += TB.ux; TB.by += TB.uy; }
   else { TB.bx += TB.vx * dt; TB.by += TB.vy * dt; const k = Math.exp(-3.2 * dt); TB.vx *= k; TB.vy *= k; }
   TB.ux = TB.uy = 0;
@@ -258,7 +261,7 @@ function trackballFrame(dt) {
   if (sw.maxBack < 0.04 || key === prevKey || t - prevT < 150) return; prevT = t; prevKey = key;
   const shp = strokeFrom(sw.maxBack, { x: bx, y: sw.low.y - sw.y0 }, { x: 0, y: -1 }, 99, A.club === 'PT', R());
   if (A.club === 'PT') { const b = ballPos(), d = G.distToPin(A.s, A.s.turn); world.puttLine(b.x, b.y, A.aim, G.puttScale(d) * sw.maxBack); return; }
-  const pr = G.predict(A.s, { club: A.club, aim: A.aim, power: sw.maxBack, path: shp.path, type: A.type, flightOnly: true });
+  const pr = G.predict(A.s, { club: A.club, aim: A.aim, power: sw.maxBack, path: shp.path, type: A.type, spin: A.spin, flightOnly: true, coarse: true });
   world.showShape(pr.samples); U.shotInfo('<b>' + G.pathShape(shp.path).toUpperCase() + '</b> · ' + Math.round(sw.maxBack * 100) + '%');
 }
 pad.addEventListener('pointerdown', padDown); pad.addEventListener('pointermove', padMove); window.addEventListener('pointermove', e => { if (!sw || !pad.hasPointerCapture || !pad.hasPointerCapture(e.pointerId)) padMove(e); dragMove(e); }); window.addEventListener('pointerup', e => { padUp(e); dragUp(e); }); window.addEventListener('pointercancel', e => { padUp(e); dragUp(e); });
@@ -283,9 +286,14 @@ const AP = (() => {
   const arc = new THREE.Mesh(new THREE.BufferGeometry(), arcMat), roll = new THREE.Mesh(new THREE.BufferGeometry(), rollMat); arc.frustumCulled = roll.frustumCulled = false; g.add(arc); g.add(roll);
   const ring = new THREE.Group(); [[0.78, 1, 0xffffff, 0.95], [0.5, 0.64, 0xffcf3f, 0.95], [0, 0.26, 0xff5a2a, 0.95]].forEach(([r0, r1, c, o]) => { const m = new THREE.Mesh(r0 ? new THREE.RingGeometry(r0, r1, 48) : new THREE.CircleGeometry(r1, 32), new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: o, depthWrite: false, side: THREE.DoubleSide })); m.rotation.x = -Math.PI / 2; m.renderOrder = 4; ring.add(m); });
   g.add(ring);
-  const tube = (pts, r, col) => { if (pts.length < 2) return new THREE.BufferGeometry(); const c = new THREE.CatmullRomCurve3(pts), n = Math.min(160, pts.length * 3), geo = new THREE.TubeGeometry(c, n, r, 6, false);
-    if (col) { const cnt = geo.attributes.position.count, cols = new Float32Array(cnt * 3), a = new THREE.Color(1, 1, 0.92), b2 = new THREE.Color(1, 0.74, 0.15), e2 = new THREE.Color(1, 0.38, 0.12); for (let i = 0; i < cnt; i++) { const u = Math.floor(i / 7) / n, k = u < 0.5 ? a.clone().lerp(b2, u * 2) : b2.clone().lerp(e2, (u - 0.5) * 2); cols.set([k.r, k.g, k.b], i * 3); } geo.setAttribute('color', new THREE.BufferAttribute(cols, 3)); }
-    return geo; };
+  // tapered tube: thin at the ball, widening down the flight so it reads the same thickness near and far
+  const tube = (pts, r, col, r0) => { if (pts.length < 2) return new THREE.BufferGeometry(); const c = new THREE.CatmullRomCurve3(pts), n = Math.min(140, pts.length * 3), S = 6, fr = c.computeFrenetFrames(n, false);
+    const pos = [], cols = [], idx = [], a = new THREE.Color(1, 0.93, 0.55), b2 = new THREE.Color(1, 0.72, 0.12), e2 = new THREE.Color(1, 0.36, 0.1);
+    for (let i = 0; i <= n; i++) { const u = i / n, P = c.getPointAt(u), rr = (r0 == null ? r * 0.08 : r0) + (r - (r0 == null ? r * 0.08 : r0)) * Math.pow(u, 0.75), k = u < 0.5 ? a.clone().lerp(b2, u * 2) : b2.clone().lerp(e2, (u - 0.5) * 2);
+      for (let j = 0; j < S; j++) { const q = j / S * Math.PI * 2, N = fr.normals[i], Bn = fr.binormals[i]; pos.push(P.x + (N.x * Math.cos(q) + Bn.x * Math.sin(q)) * rr, P.y + (N.y * Math.cos(q) + Bn.y * Math.sin(q)) * rr, P.z + (N.z * Math.cos(q) + Bn.z * Math.sin(q)) * rr); cols.push(k.r, k.g, k.b); } }
+    for (let i = 0; i < n; i++) for (let j = 0; j < S; j++) { const A0 = i * S + j, A1 = i * S + (j + 1) % S, B0 = A0 + S, B1 = A1 + S; idx.push(A0, B0, A1, A1, B0, B1); }
+    const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); if (col) geo.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3)); geo.setIndex(idx); return geo; };
+  arcMat.side = THREE.DoubleSide; rollMat.side = THREE.DoubleSide;
   const setG = (m, geo) => { m.geometry.dispose(); m.geometry = geo; };
   return {
     hide() { g.visible = false; },
@@ -293,18 +301,31 @@ const AP = (() => {
       const h = H(), n = samples.length / 3, pts = [], rl = []; let land = -1;
       for (let i = 0; i < n; i++) { const x = samples[i * 3], y = samples[i * 3 + 1], z = samples[i * 3 + 2]; if (land < 0 && i > 5 && z <= G.heightAt(h, x, y) + 0.05) land = i; if (land < 0) { if (i % 2 === 0) pts.push(V3(x, y, z)); } else if (i - land < 150 && (i - land) % 3 === 0) rl.push(V3(x, y, Math.max(z, G.heightAt(h, x, y)) + 0.06)); }
       if (land < 0) land = n - 1; const lx = samples[land * 3], ly = samples[land * 3 + 1]; pts.push(V3(lx, ly, G.heightAt(h, lx, ly) + 0.03));
-      const carry = Math.hypot(lx - samples[0], ly - samples[1]), r = clamp(carry * 0.0011, 0.03, 0.2);
-      setG(arc, tube(pts, r, true)); setG(roll, rl.length > 1 ? tube([pts[pts.length - 1]].concat(rl), r * 0.45, false) : new THREE.BufferGeometry());
+      const carry = Math.hypot(lx - samples[0], ly - samples[1]), r = clamp(carry * 0.0016, 0.03, 0.4);
+      setG(arc, tube(pts, r, true)); setG(roll, rl.length > 1 ? tube([pts[pts.length - 1]].concat(rl), r * 0.4, false, r * 0.4) : new THREE.BufferGeometry());
       const nn = G.normalAt(h, lx, ly); ring.position.copy(V3(lx, ly, G.heightAt(h, lx, ly) + 0.05)); ring.quaternion.setFromUnitVectors(UP, new THREE.Vector3(nn[0], nn[2], -nn[1])); ring.scale.setScalar(Math.max(1.1, carry * 0.017));
       ring.visible = true; g.visible = true; world.showAim(null);
     },
     putt(samples) { const h = H(), n = samples.length / 3, pts = []; for (let i = 0; i < n; i += 2) pts.push(V3(samples[i * 3], samples[i * 3 + 1], G.heightAt(h, samples[i * 3], samples[i * 3 + 1]) + 0.025));
-      setG(arc, tube(pts, 0.018, true)); setG(roll, new THREE.BufferGeometry()); ring.visible = false; g.visible = true; world.puttLine(null); }
+      setG(arc, tube(pts, 0.02, true, 0.02)); setG(roll, new THREE.BufferGeometry()); ring.visible = false; g.visible = true; world.puttLine(null); }
   };
 })();
 const clubList = () => G.CLUBS.filter(c => c.id !== 'DR' || A.s.balls[A.s.turn].lie === 'tee').map(c => c.id);
 U.el.clubUp.onclick = () => { if (A.mode !== 'aim') return; const L = clubList(), i = L.indexOf(A.club); if (i > 0) { A.club = L[i - 1]; if (A.type === 'flop' && G.CLUB[A.club].i < G.CLUB.PW.i) A.type = 'normal'; SFX.click(); refreshAim(); setAimCam(); } };
 U.el.clubDn.onclick = () => { if (A.mode !== 'aim') return; const L = clubList(), i = L.indexOf(A.club); if (i < L.length - 1) { A.club = L[i + 1]; SFX.click(); refreshAim(); setAimCam(); } };
+U.el.typeBtn.style.display = 'none';
+const spinBtn = document.createElement('button'); spinBtn.id = 'spinBtn'; spinBtn.className = 'panel tap';
+spinBtn.style.cssText = 'position:absolute;right:12px;bottom:calc(26px + env(safe-area-inset-bottom));width:72px;height:50px;border-radius:12px;color:#fff;font-weight:900;font-style:italic;font-size:11px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;line-height:1.05;';
+U.hud.appendChild(spinBtn);
+const SPIN_UI = { none: ['SPIN', 'NORMAL', '#cfe3c7'], back: ['&#8630; BACK', 'SPIN', '#7fd4ff'], roll: ['ROLL', '&#8631; RUN', '#ffcf3f'] };
+function setSpinBtn() { const putt = A.club === 'PT'; spinBtn.style.display = putt ? 'none' : 'flex'; const u = SPIN_UI[A.spin || 'none']; spinBtn.innerHTML = '<span style="font-size:13px;color:' + u[2] + '">' + u[0] + '</span><span>' + u[1] + '</span>'; spinBtn.style.borderColor = A.spin && A.spin !== 'none' ? u[2] : ''; }
+spinBtn.addEventListener('click', () => { if (A.mode !== 'aim' || A.club === 'PT') return; const o = ['none', 'back', 'roll']; A.spin = o[(o.indexOf(A.spin || 'none') + 1) % 3]; SFX.click(); refreshAim(); });
+// first time only: a tiny diagram of the trackball directions (shown in place of the instruction line, never with it)
+const wheelEl = document.createElement('div'); wheelEl.id = 'wheelHint'; wheelEl.className = 'panel';
+wheelEl.style.cssText = 'position:absolute;left:50%;transform:translateX(-50%);bottom:calc(196px + env(safe-area-inset-bottom));padding:6px 10px;border-radius:14px;display:none;pointer-events:none;';
+wheelEl.innerHTML = '<svg width="230" height="92" viewBox="0 0 230 92" font-family="system-ui,sans-serif" font-weight="800" font-size="10" fill="#fff"><circle cx="115" cy="50" r="22" fill="rgba(255,255,255,0.12)" stroke="rgba(255,255,255,0.4)"/><path d="M115 52 V84" stroke="#9fe8ff" stroke-width="4" marker-end="url(#ah2)"/><path d="M115 48 V14" stroke="#ffcf3f" stroke-width="4" marker-end="url(#ah)"/><path d="M111 48 L86 22" stroke="#ffcf3f" stroke-width="3" opacity="0.8" marker-end="url(#ah)"/><path d="M119 48 L144 22" stroke="#ffcf3f" stroke-width="3" opacity="0.8" marker-end="url(#ah)"/><defs><marker id="ah" markerWidth="6" markerHeight="6" refX="3" refY="3" orient="auto"><path d="M0 0 L6 3 L0 6z" fill="#ffcf3f"/></marker><marker id="ah2" markerWidth="6" markerHeight="6" refX="3" refY="3" orient="auto"><path d="M0 0 L6 3 L0 6z" fill="#9fe8ff"/></marker></defs><text x="128" y="80" fill="#9fe8ff">1 ROLL BACK</text><text x="124" y="11">2 FORWARD</text><text x="18" y="22">DRAW / HOOK</text><text x="150" y="30">FADE / SLICE</text><text x="6" y="60" font-size="9" fill="#cfe3c7">soft push = short shot</text></svg>';
+U.hud.appendChild(wheelEl);
+function wheelHint(on) { wheelEl.style.display = on ? 'block' : 'none'; if (on) U.tip(null); }
 U.el.typeBtn.onclick = () => { if (A.mode !== 'aim' || A.club === 'PT') return; const wedge = G.CLUB[A.club].i >= G.CLUB.PW.i, order = wedge ? ['normal', 'punch', 'flop'] : ['normal', 'punch']; A.type = order[(order.indexOf(A.type) + 1) % order.length]; SFX.click(); refreshAim(); };
 U.el.readBtn.onclick = () => { if (A.mode !== 'aim') return; A.read = !A.read; world.showGrid(true, !A.read); SFX.click(); setAimCam(); };
 U.el.scoreBtn.onclick = () => { if (A.mode !== 'aim' || A.practice) return; SFX.click(); U.card(A.s); };

@@ -49,7 +49,7 @@
   // ------------------------------------------------------------ the real transport: WebSocket to the games server
   // THE ONE CONFIG CONSTANT: the games server's address (separate origin from the static site). Empty = online is off.
   // A page can override it with window.LSL_SERVER; ?server=ws://localhost:PORT works for local tests (localhost only).
-  var SERVER = '';
+  var SERVER = 'https://games-server-g12o.onrender.com';
   function serverUrl() {
     try { var q = new URLSearchParams(root.location.search).get('server'); if (q && /^(wss?|https?):\/\/(localhost|127\.0\.0\.1)(:\d+)?\/?$/.test(q)) return q; } catch (e) {}
     if (root && typeof root.LSL_SERVER === 'string') return root.LSL_SERVER;

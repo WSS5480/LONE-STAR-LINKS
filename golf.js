@@ -48,6 +48,9 @@
     punch: { spd: 0.86, launch: 0.55, add: 0, spin: 0.55 },
     flop: { spd: 0.8, launch: 1, add: 17, spin: 1.15 }
   };
+  // spin set before the swing (optional input field `spin`; missing = none, so old inputs replay the same):
+  // back = more spin, a little higher, a little shorter, checks / pulls back on landing; roll = topspin-ish: low spin, lower, runs
+  var SPINS = { none: { spd: 1, launch: 0, spin: 1 }, back: { spd: 1.0, launch: 1.0, spin: 1.55 }, roll: { spd: 1.02, launch: -3, spin: 0.55 } };
   // lie: distance factor, spin factor, accuracy noise (stdev of power / path)
   var LIES = {
     tee: { spd: 1, spin: 1, acc: 0.006, name: 'Tee' }, fairway: { spd: 1, spin: 1, acc: 0.008, name: 'Fairway' },
@@ -305,9 +308,10 @@
       var S = clubSpeeds()[club.id], spd = S * Math.pow(power, 0.92) * (1 + noiseP) * type.spd * (club.id === 'DR' && start.lie !== 'tee' ? 0.9 : 1);
       if (start.lie === 'sand' && club.i >= CLUB.PW.i) spd *= 1.04; // wedges splash out cleanly
       spd *= lie.spd;
-      var la = (club.launch * type.launch + (club.i >= CLUB.PW.i ? type.add : type.add * 0.35)) * (0.86 + 0.14 * Math.min(1, power)) + (start.lie === 'rough' || start.lie === 'deep' ? 2 : 0);
+      var SP = SPINS[input.spin] || SPINS.none; spd *= SP.spd;
+      var la = (club.launch * type.launch + (club.i >= CLUB.PW.i ? type.add : type.add * 0.35)) * (0.86 + 0.14 * Math.min(1, power)) + (start.lie === 'rough' || start.lie === 'deep' ? 2 : 0) + SP.launch;
       if (start.lie === 'plugged') la += 6;
-      var rpm = club.spin * type.spin * lie.spin * (0.55 + 0.45 * Math.min(1, power));
+      var rpm = club.spin * type.spin * lie.spin * (0.55 + 0.45 * Math.min(1, power)) * SP.spin;
       var p2 = path + noiseA;
       var tilt = p2 * 0.42; // spin axis tilt: up to ~24 degrees at a full hook/slice
       var dir2 = aim - p2 * 0.045; // a draw starts right of the aim line and curves back
@@ -530,7 +534,7 @@
     if (s.opts.ctp && H.par === 3 && startLie === 'tee' && !penalty && (b.lie === 'green' || holed)) { var cur = s.ctp[s.h]; if (!cur || endD < cur.d) s.ctp[s.h] = { p: p, d: endD }; }
     if (holed) b.done = true;
     else if (b.strokes >= strokeLimit(H.par)) { b.picked = true; b.strokes = strokeLimit(H.par); }
-    var log = { p: p, club: input.club, aim: input.aim, power: input.power, path: input.path, type: input.type || 'normal', seed: input.seed };
+    var log = { p: p, club: input.club, aim: input.aim, power: input.power, path: input.path, type: input.type || 'normal', seed: input.seed }; if (SPINS[input.spin] && input.spin !== 'none') log.spin = input.spin;
     s.log.push(log); s.shotNo++;
     var result = { player: p, hole: s.h, sim: sim, wind: wind, penalty: penalty, out: sim.out, drop: drop, holed: holed, picked: b.picked, strokes: b.strokes, style: style, why: why,
       startD: startD, endD: endD, startLie: startLie, lie: b.lie, shape: club.putter ? 'Putt' : pathShape(input.path || 0), club: club.id };
@@ -582,7 +586,7 @@
   function standings(s) { return totals(s).sort(function (a, b) { return (a.toPar - b.toPar) || (b.style - a.style) || (a.p - b.p); }); }
 
   return {
-    YD: YD, FT: FT, CUP_R: CUP_R, BALL_R: BALL_R, DT: DT, SAMPLE: SAMPLE, CLUBS: CLUBS, CLUB: CLUB, TYPES: TYPES, LIES: LIES, SURF: SURF, COURSE: COURSE, TREE: TREE, COLORS: COLORS,
+    YD: YD, FT: FT, SPINS: SPINS, CUP_R: CUP_R, BALL_R: BALL_R, DT: DT, SAMPLE: SAMPLE, CLUBS: CLUBS, CLUB: CLUB, TYPES: TYPES, LIES: LIES, SURF: SURF, COURSE: COURSE, TREE: TREE, COLORS: COLORS,
     hole: hole, holeOf: holeOf, heightAt: heightAt, normalAt: normalAt, gradAt: gradAt, surfaceAt: surfaceAt, waterQ: waterQ, corr: corr,
     simulate: simulate, flatCarry: flatCarry, clubSpeeds: clubSpeeds, puttScale: puttScale, puttSpeed: puttSpeed, pathShape: pathShape, windFor: windFor,
     newMatch: newMatch, applyShot: applyShot, nextTurn: nextTurn, suggestClub: suggestClub, aimAtPin: aimAtPin, distToPin: distToPin, predict: predict, replay: replay,

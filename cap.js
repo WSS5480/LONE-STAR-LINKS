@@ -58,7 +58,7 @@ const SEED = process.env.SEED || 7;
     // full-power flick speed) along the shape angle until the pad fires
     const ang = plan.club === 'PT' ? 0 : plan.path * 0.45, ux = Math.sin(ang), uy = -Math.cos(ang);
     let px = x0, py = y0 + back;
-    for (let i = 0; i < 12; i++) { const stp = i === 0 ? 12 : 40; px += ux * stp; py += uy * stp; await G(([x, y]) => window.__golf.move(x, y), [px, py]); if (await M() !== 'swing') break; await adv(1); }
+    for (let i = 0; i < 12; i++) { const stp = 40; px += ux * stp; py += uy * stp; await G(([x, y]) => window.__golf.move(x, y), [px, py]); if (await M() !== 'swing') break; await adv(1); }
     await G(([x, y]) => window.__golf.up(x, y), [px, py]);
     const inp = await G(() => window.__golf.A.inp);
     if (!inp || Math.abs(inp.power - plan.power) > 0.002 || Math.abs(inp.aim - plan.aim) > 1e-6) console.log('  !! gesture mismatch', JSON.stringify(inp), plan.power, plan.aim);
@@ -136,17 +136,18 @@ const SEED = process.env.SEED || 7;
     if (VIDEO) { const keep = ['0:0:0', '0:1:0'].includes(key) || opt.want === 'water' || caps.impact === 'bunker-blast' || key === '2:0:0' || (opt.want === 'hole' && holedCaps < 1 && !did.vputt); rec = keep; if (keep) { recN++; if (opt.want === 'hole') did.vputt = 1; } }
     const before = await ev('cup');
     await playShot(opt, caps); shots++;
+    if (VIDEO && process.env.SHORT && shots >= +process.env.SHORT) break;
     if ((await ev('cup')) > before && caps.cup) holedCaps++;
     if (VIDEO) rec = false;
   }
   // final
-  await waitMode(['final'], 300);
+  if (!(VIDEO && process.env.SHORT)) await waitMode(['final'], 300);
   rec = true; await adv(VIDEO ? 70 : 20); await shot('final-card');
   if (!VIDEO) { await tap('.pcard'); await adv(4); await shot('final-detail'); await tap('.back'); await adv(4); }
   const fin = await G(() => { const s = window.__golf.A.s; return { over: s.over, scores: s.scores, totals: window.Golf.totals(s), skins: s.skins.won, ctp: s.ctp }; });
   console.log('end', JSON.stringify(fin), 'events', JSON.stringify(await G(() => window.__golf.evc())));
   if (VIDEO) {
-    const out = path.join(OUT, 'golf-highlight-' + VW + '.webm');
+    const out = path.join(OUT, process.env.SHORT ? 'golf-swing-' + VW + '.webm' : 'golf-highlight-' + VW + '.webm');
     execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-framerate', '30', '-i', FR + '/%05d.jpg', '-c:v', 'libvpx-vp9', '-crf', '34', '-b:v', '0', '-deadline', 'good', '-cpu-used', '5', '-row-mt', '1', '-pix_fmt', 'yuv420p', out]);
     console.log('video', out, fr, 'frames', (fr / 30).toFixed(1) + ' s');
   }

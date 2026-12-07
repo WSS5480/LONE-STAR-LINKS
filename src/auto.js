@@ -11,7 +11,7 @@ export function createAuto(ctx) {
     if (want === 'tree') return ev.some(e => e.type === 'tree') && r.out === 'ok' ? d * 0.01 + (ev.some(e => e.type === 'tree' && e.leaf) ? 0 : 5) : 1e4;
     if (want === 'sand') return r.lie === 'sand' && !r.sim.plugged ? d * 0.05 : 1e4 + d;
     if (want === 'hole') return r.holed ? 0 : d * 10 + 50;
-    let p = d; if (r.out !== 'ok' && r.out !== 'cup') p += 5000; if (r.holed) p -= 100;
+    let p = d; if (r.out !== 'ok' && r.out !== 'cup') p += 5000; if (r.holed) p += 4; // captures: don't let the seed-aware planner fish for hole-outs
     const lie = r.lie; p += lie === 'deep' ? 40 : lie === 'rough' ? 12 : lie === 'sand' ? 30 : lie === 'plugged' ? 60 : 0;
     if (ev.some(e => e.type === 'tree')) p += 25;
     return p;

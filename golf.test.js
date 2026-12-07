@@ -107,6 +107,19 @@ ok(G.hole(1).teeH - G.hole(1).gElev > 8, 'par 3 plays downhill');
   ok(k / n > 0.95, '20 ft putts drop with the right line and pace (' + k + '/' + n + ')');
   n = 0; k = 0; spots(1.83, (H, x, y, aim, sc) => [3, 4].forEach(o => { n++; if (putt(H, x, y, aim, (1.83 + o) / sc).out === 'cup') k++; }));
   ok(k / n < 0.02, 'blasted 6 ft putts (3-4 m past) do not drop (' + k + '/' + n + ')'); }
+// ---- spin button: backspin checks up (shorter after landing, a little less carry, higher); roll runs farther and flies lower
+{ for (const [hi, club, dist] of [[0, 'PW', 107], [0, '8I', 130], [2, 'PW', 107]]) {
+    const H = G.hole(hi), gc = H.green.c, sx = gc[0] - dist * 0.25, sy = gc[1] - dist * 0.97, aim = Math.atan2(gc[0] - sx, gc[1] - sy), st = { x: sx, y: sy, lie: 'fairway' }, inp = sp => ({ club, aim, power: 0.92, spin: sp });
+    const fit = sp => { let best = null; for (let pw = 0.6; pw <= 1.0001; pw += 0.01) { const q = G.simulate(H, st, Object.assign(inp(sp), { power: pw }), [0, 0], null), L = q.carryPt; if (!L) continue; const d = Math.hypot(L[0] - gc[0], L[1] - gc[1]); if (!best || d < best.d) best = { d, q, pw }; } return best; }; // land each on the green centre
+    const fn = fit(), n = fn.q, b = fit('back').q, r = fit('roll').q, z = G.simulate(H, st, Object.assign(inp('none'), { power: fn.pw }), [0, 0], null), nb = G.simulate(H, st, Object.assign(inp('back'), { power: fn.pw }), [0, 0], null);
+    const after = q => q.total - q.carry;
+    ok(after(b) < after(n) - 1.5, club + ' backspin stops shorter after landing (' + (after(b) * YD).toFixed(1) + ' vs ' + (after(n) * YD).toFixed(1) + ' yd)');
+    ok(after(r) > after(n) + 3, club + ' roll runs farther (' + (after(r) * YD).toFixed(1) + ' yd)');
+    ok(nb.carry > n.carry * 0.9 && nb.carry < n.carry, club + ' backspin costs a little carry (same swing)'); ok(r.apex < n.apex, club + ' roll flies lower');
+    ok(JSON.stringify(z.rest) === JSON.stringify(n.rest), 'spin none = old inputs');
+  }
+  let bad = 0; try { G.simulate(G.hole(0), { x: 0, y: 0, lie: 'tee' }, { club: 'DR', aim: 0, power: 1, spin: 'warp' }, [0, 0], null); } catch (e) { bad = 1; } ok(!bad, 'unknown spin is ignored, not an error');
+}
 // ---- determinism: same inputs -> identical match, different seed -> different swing noise
 { const o = { players: [{ name: 'A' }, { name: 'B' }], seed: 'det' }, inp = [];
   let s = G.newMatch(o); const r0 = G.rng(5);

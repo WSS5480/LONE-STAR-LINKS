@@ -125,7 +125,25 @@
 <div id="ui"></div>
 <div id="boot"><div class="t">LONE STAR LINKS<i></i></div></div>
 <script>window.ART = /*ART*/{};
-if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(function () {});</script>
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(function () {});
+// installed apps: when the app is opened or brought back, look for a newer build and offer a one-tap update
+(function () {
+  var mine = 'lsl-__V__', asked = false;
+  function check() {
+    if (asked || location.protocol !== 'https:') return;
+    fetch('sw.js?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.ok ? r.text() : ''; }).then(function (t) {
+      var m = /const V = '([^']+)'/.exec(t); if (!m || m[1] === mine || asked) return;
+      asked = true;
+      var b = document.createElement('button');
+      b.textContent = 'New version ready · tap to update';
+      b.style.cssText = 'position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 10px);transform:translateX(-50%);z-index:9999;padding:12px 18px;border:0;border-radius:999px;background:#ffc22e;color:#1a1a12;font:800 15px system-ui,sans-serif;box-shadow:0 4px 14px rgba(0,0,0,.4)';
+      b.onclick = function () { b.textContent = 'Updating…'; (window.caches ? caches.keys().then(function (ks) { return Promise.all(ks.map(function (k) { return caches.delete(k); })); }) : Promise.resolve()).then(function () { location.reload(); }, function () { location.reload(); }); };
+      document.body.appendChild(b);
+    }).catch(function () {});
+  }
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) check(); });
+  setInterval(check, 5 * 60 * 1000); setTimeout(check, 8000);
+})();</script>
 <script src="golf.js?v=__V__"></script>
 <script src="net.js?v=__V__"></script>
 <script src="sfx.js?v=__V__"></script>
