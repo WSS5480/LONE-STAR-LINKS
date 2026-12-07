@@ -16,12 +16,14 @@ if (fs.existsSync('art/golfer.webp')) { cp('art/golfer.webp', 'art/golfer.webp')
 cp('src/vendor/three.module.min.js', 'three.module.min.js');
 const JS = ['golf.js', 'net.js', 'src/sfx.js', 'src/tex.js', 'src/world.js', 'src/golfer.js', 'src/ui.js', 'src/howto.js', 'src/lobby.js', 'src/auto.js', 'src/main.js'];
 const V = Date.now().toString(36);
+// human build label in US Central time, e.g. "Build Dec 7 · 12:41 AM"
+const BUILT = 'Build ' + new Date().toLocaleString('en-US', { timeZone: 'America/Chicago', month: 'short', day: 'numeric' }) + ' · ' + new Date().toLocaleString('en-US', { timeZone: 'America/Chicago', hour: 'numeric', minute: '2-digit' });
 for (const f of JS) {
   // module imports carry the build version so a phone never mixes old and new files
   const src = fs.readFileSync(f, 'utf8').replace(/from '\.\/([a-z]+)\.js'/g, (m, n) => `from './${n}.js?v=${V}'`).replace(/from '\.\/three\.module\.min\.js\?v=[a-z0-9]+'/g, "from './three.module.min.js'");
   fs.writeFileSync(path.join(out, path.basename(f)), src);
 }
-let h = fs.readFileSync('src/index.html', 'utf8').replace('/*ART*/{}', () => JSON.stringify(art)).replace(/__V__/g, V);
+let h = fs.readFileSync('src/index.html', 'utf8').replace('/*ART*/{}', () => JSON.stringify(art)).replace(/__V__/g, V).replace(/__BUILT__/g, BUILT);
 fs.writeFileSync(path.join(out, 'index.html'), h);
 for (const f of fs.readdirSync('pwa')) cp('pwa/' + f, f);
 const walk = d => fs.readdirSync(d, { withFileTypes: true }).flatMap(e => e.isDirectory() ? walk(d + '/' + e.name) : [d + '/' + e.name]);

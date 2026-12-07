@@ -1,0 +1,52 @@
+// node tools/putt-cap.js [w h] -> shots/putt-<w>-*.png: title, putting menu, hole list, then a 2-player pass & play round of all
+// nine putting holes played through the real pad (two-step gesture, planned by Golf.planPutt), intro card + mid-hole view per hole,
+// final card, player detail, hole detail. Reports mismatches, page errors and per-shot planning time.
+const { chromium } = require('/opt/npm-tools/node_modules/playwright');
+const fs = require('fs'), path = require('path'), ROOT = path.join(__dirname, '..', 'dist'), OUT = path.join(__dirname, '..', 'shots');
+const VW = +process.argv[2] || 390, VH = +process.argv[3] || 844;
+(async () => {
+  const b = await chromium.launch({ args: ['--enable-webgl', '--ignore-gpu-blocklist', '--use-angle=swiftshader'] });
+  const ctx = await b.newContext({ viewport: { width: VW, height: VH }, deviceScaleFactor: 2, hasTouch: true });
+  await ctx.route('http://golf.local/**', r => { let u = new URL(r.request().url()).pathname.replace(/^\/golf/, ''); if (u.endsWith('/')) u += 'index.html'; const f = path.join(ROOT, u); if (!fs.existsSync(f)) return r.fulfill({ status: 404, body: 'nf' }); const e = path.extname(f); r.fulfill({ status: 200, body: fs.readFileSync(f), headers: { 'content-type': { '.js': 'application/javascript', '.html': 'text/html', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.png': 'image/png', '.json': 'application/json' }[e] || 'application/octet-stream' } }); });
+  const p = await ctx.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()); });
+  await p.goto('http://golf.local/golf/?seed=5'); await p.waitForFunction(() => window.__golf && __golf.mode() === 'title', null, { timeout: 60000 });
+  const G = (f, a) => p.evaluate(f, a), adv = n => G(n => __golf.advance(n, 0, true), n), M = () => G(() => __golf.mode());
+  const shot = async n => { await G(() => __golf.render()); await p.screenshot({ path: path.join(OUT, 'putt-' + VW + '-' + n + '.png'), timeout: 120000 }); console.log('shot', n); };
+  const rect = s => G(s => __golf.rect(s), s), tap = async s => { const r = await rect(s); if (!r) { console.log('no element', s); return; } await G(([x, y]) => __golf.tap(x, y), [r.x, r.y]); };
+  await adv(20); await shot('00-title');
+  await tap('[data-a=putt]'); await adv(4); await shot('01-menu');
+  await tap('[data-a=list]'); await adv(4); await shot('02-hole-list'); await tap('.back'); await adv(3);
+  await tap('[data-a=pass]'); await adv(4);
+  await G(() => { const ins = document.querySelectorAll('.prow input'); ins[0].value = 'Tex'; ins[0].dispatchEvent(new Event('input')); ins[1].value = 'Rosa'; ins[1].dispatchEvent(new Event('input')); });
+  await tap('.go'); await adv(6);
+  let mism = 0, shots = 0, plan_ms = [], seenIntro = {}, seenMid = {};
+  for (let guard = 0; guard < 400; guard++) {
+    const m = await M();
+    if (m === 'final') break;
+    if (m === 'flyover') { const h = await G(() => __golf.A.s.h); if (!seenIntro[h]) { seenIntro[h] = 1; await adv(60); await shot(String(10 + h * 2) + '-h' + (h + 1) + '-intro'); } await tap('#skip'); await adv(4); continue; }
+    if (m === 'handoff') { await tap('#handoff .btn'); await adv(3); continue; }
+    if (m === 'holecard') { await adv(6); await tap('.btns .btn'); await adv(4); continue; }
+    if (m !== 'aim') { await adv(4); continue; }
+    const st = await G(() => { const s = __golf.A.s; return { h: s.h, n: s.balls[s.turn].strokes, p: s.turn }; });
+    if (st.n === 0 && !seenMid['t' + st.h]) { seenMid['t' + st.h] = 1; await adv(4); await shot(String(10 + st.h * 2) + '-h' + (st.h + 1) + '-tee'); }
+    if (st.n === 1 && !seenMid[st.h]) { seenMid[st.h] = 1; await adv(4); await shot(String(11 + st.h * 2) + '-h' + (st.h + 1) + '-mid'); }
+    const t0 = Date.now(); const plan = await G(() => __golf.auto.plan({})); plan_ms.push(Date.now() - t0);
+    const cur = await G(() => __golf.A.aim), dx = (plan.aim - cur) / 0.0011;
+    if (Math.abs(dx) > 0.01) { const y = VH * 0.36, x0 = VW * 0.5; await G(([x, y]) => __golf.down(x, y), [x0, y]); for (let i = 1; i <= 6; i++) { await G(([x, y]) => __golf.move(x, y), [x0 + dx * i / 6, y]); await adv(1); } await G(([x, y]) => __golf.up(x, y), [x0 + dx, y]); await adv(2); }
+    const pad = await rect('#pad'), R = pad.w / 2, x0 = pad.x, y0 = pad.y - R * 0.45, back = plan.power * R * 0.85;
+    await G(([x, y]) => __golf.down(x, y), [x0, y0]); await adv(1); for (let i = 1; i <= 8; i++) { await G(([x, y]) => __golf.move(x, y), [x0, y0 + back * i / 8]); await adv(1); }
+    await G(([x, y]) => __golf.up(x, y), [x0, y0 + back]); await adv(3);
+    let py = pad.y + R * 0.2; await G(([x, y]) => __golf.down(x, y), [x0, py]); await adv(1);
+    for (let i = 0; i < 8; i++) { py -= 42; await G(([x, y]) => __golf.move(x, y), [x0, py]); if (await M() !== 'swing') break; await adv(1); }
+    await G(([x, y]) => __golf.up(x, y), [x0, py]);
+    const inp = await G(() => __golf.A.inp); shots++;
+    if (!inp || Math.abs(inp.power - plan.power) > 0.002 || Math.abs(inp.aim - plan.aim) > 1e-6) { mism++; console.log('  !! mismatch', JSON.stringify(inp), plan.power, plan.aim); }
+    for (let i = 0; i < 1500; i++) { const mm = await M(); if (mm !== 'downswing' && mm !== 'flight' && mm !== 'settle' && mm !== 'swing') break; await adv(4); }
+  }
+  await adv(20); await shot('30-final-card');
+  await tap('.pcard'); await adv(4); await shot('31-player-detail');
+  await tap('.hrow'); await adv(4); await shot('32-hole-detail');
+  const fin = await G(() => { const s = __golf.A.s; return { over: s.over, scores: s.scores, pars: s.holes.map(i => window.Golf.hole(i, 'putt').par) }; });
+  console.log('end', JSON.stringify(fin), 'shots', shots, 'mismatches', mism, 'plan ms avg', Math.round(plan_ms.reduce((a, b) => a + b, 0) / Math.max(1, plan_ms.length)), 'errors', errs.length ? errs.slice(0, 5) : 'none');
+  await b.close();
+})();

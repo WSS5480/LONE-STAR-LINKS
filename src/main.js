@@ -76,13 +76,25 @@ function go(k, cfg) {
   if (k === 'solo') { A.cfg = { players: [{ name: 'You', color: G.COLORS[0] }], opts: { ctp: false } }; let done = false; try { done = localStorage.getItem('lsl-practiced') === '1'; } catch (e) {} if (!done && !QS.has('nopractice')) return practice(); return startMatch(A.cfg); }
   if (k === 'start') return startMatch(cfg || A.cfg);
   if (k === 'again') { if (A.online) { lobby.exit(); A.online = null; title(); return lobby.open(); } return startMatch(A.cfg); }
-  if (k === 'online') return lobby.open();
+  if (k === 'online') { window.LSL_COURSE = 'main'; return lobby.open(); }
+  if (k === 'puttMenu') { if (A.online) { lobby.exit(); A.online = null; } if (A.mode !== 'title') title(); A.mode = 'title'; return U.puttMenu(); }
+  if (k === 'puttSolo') { A.cfg = { players: [{ name: 'You', color: G.COLORS[0] }], opts: { ctp: false }, course: 'putt' }; return startMatch(A.cfg); }
+  if (k === 'puttSetup') { A.mode = 'setup'; A.cfg = { players: [{ name: 'Player 1', color: G.COLORS[0] }, { name: 'Player 2', color: G.COLORS[1] }], opts: { skins: true, ctp: false }, course: 'putt' }; U.setup(A.cfg); return; }
+  if (k === 'puttOnline') { window.LSL_COURSE = 'putt'; return lobby.open(); }
 }
 function title() {
   A.mode = 'title'; U.hud.classList.add('hide'); U.announce(null); U.tip(null);
   A.s = G.newMatch({ seed: 'title' }); loadHole(); golfer.group.visible = true;
   const b = ballPos(0); golfer.place(V3(b.x, b.y, b.z), G.hole(0).teeHead); golfer.setClub('DR'); golfer.set(0); world.setBall(b.x, b.y, b.z, camera);
-  U.title(); addHowToButton(); lobby.badge();
+  U.title(); addHowToButton(); buildTag(document.getElementById('title')); lobby.badge();
+}
+// build label (bottom corner): tap = check for a newer build now
+function buildTag(parent, style) {
+  if (!parent) return; const t = document.createElement('button'); t.className = 'buildTag'; t.textContent = window.LSL_BUILD && window.LSL_BUILD.indexOf('__') !== 0 ? window.LSL_BUILD : 'Build (dev)';
+  t.style.cssText = 'position:absolute;right:10px;bottom:calc(6px + env(safe-area-inset-bottom));border:0;background:rgba(0,0,0,0.35);color:rgba(255,255,255,0.8);font:700 11px system-ui,sans-serif;padding:5px 9px;border-radius:10px;z-index:2;' + (style || '');
+  t.onclick = e => { e.stopPropagation(); SFX.click(); const old = t.textContent; t.textContent = 'Checking…'; const done = newer => { t.textContent = newer ? 'Update ready ↑' : "You're on the latest version"; setTimeout(() => { t.textContent = old; }, 2200); };
+    if (window.__checkUpdate) window.__checkUpdate(done); else done(false); };
+  parent.appendChild(t); return t;
 }
 function addHowToButton() {
   const box = document.getElementById('titleBtns'); if (!box) return;
@@ -90,13 +102,13 @@ function addHowToButton() {
   const b = document.createElement('button'); b.className = 'btn alt'; b.id = 'howBtn'; b.innerHTML = seen ? 'HOW TO PLAY' : 'HOW TO PLAY<small>New here? Start with this</small>';
   if (!seen) { b.style.boxShadow = '0 5px 0 #4b5a44, 0 0 0 3px #ffcf3f, 0 10px 20px rgba(0,0,0,0.45)'; }
   b.onclick = () => { SFX.unlock(); SFX.click(); A.howto = showHowTo(U.root, () => { A.howto = null; const o = document.getElementById('howBtn'); if (o) o.innerHTML = 'HOW TO PLAY'; if (o) o.style.boxShadow = ''; }); };
-  box.insertBefore(b, box.firstChild.nextSibling);
+  box.appendChild(b);
 
 }
 function loadHole() { world.loadHole(H(), A.s.h + 1); world.setPin(A.s.pin); world.showGrid(false); world.trailPush(false); }
 function startMatch(cfg) {
   A.cfg = cfg; A.practice = false; A.lastP = -1;
-  A.s = G.newMatch({ players: cfg.players, seed: nextSeed(), opts: cfg.opts });
+  A.s = G.newMatch({ players: cfg.players, seed: nextSeed(), opts: cfg.opts, course: cfg.course || 'main' });
   A.solo = cfg.players.length === 1;
   loadHole(); flyover();
 }
@@ -105,6 +117,15 @@ function flyover() {
   A.mode = 'flyover'; U.hud.classList.add('hide'); U.announce(null); U.plate(A.s); world.marker.visible = false; world.arc.visible = false; world.showShape(null); AP.hide();
   const h = H(), r = h.def.route, pts = [];
   const tz = h.teeH;
+  if (h.kind === 'putt') { // low glide from behind the tee, along the route, over the green
+    const gc0 = h.green.c, L = Math.hypot(gc0[0] - h.tee.x, gc0[1] - h.tee.y);
+    pts.push(V3(h.tee.x - Math.sin(h.teeHead) * (5 + L * 0.3), h.tee.y - Math.cos(h.teeHead) * (5 + L * 0.3), tz + 5 + L * 0.55));
+    r.forEach((p, i) => { if (i > 0) pts.push(V3(p[0] + 1, p[1] - 4, G.heightAt(h, p[0], p[1]) + 7 + L * 0.2)); });
+    const gc = h.green.c; pts.push(V3(gc[0] + 2, gc[1] - 7, G.heightAt(h, gc[0], gc[1]) + 6)); pts.push(V3(gc[0] + 1, gc[1] + 8, G.heightAt(h, gc[0], gc[1]) + 5));
+    const mid = V3((h.tee.x + gc0[0]) / 2, (h.tee.y + gc0[1]) / 2, G.heightAt(h, (h.tee.x + gc0[0]) / 2, (h.tee.y + gc0[1]) / 2));
+    A.fly = { curve: new THREE.CatmullRomCurve3(pts), t: 0, dur: 4.5, putt: true, p0: pts[0].clone(), mid };
+    cam.tPos.copy(pts[0]); cam.tLook.copy(mid); snap(); SFX.stinger(false); return;
+  }
   pts.push(V3(h.tee.x - Math.sin(h.teeHead) * 40, h.tee.y - Math.cos(h.teeHead) * 40, tz + 30));
   r.forEach((p, i) => { if (i % 2 === 0 || i === r.length - 1) pts.push(V3(p[0] + 10, p[1] - 8, G.heightAt(h, p[0], p[1]) + 34 - i * 2)); });
   const gc = h.green.c; pts.push(V3(gc[0] + 26, gc[1] + 10, G.heightAt(h, gc[0], gc[1]) + 16)); pts.push(V3(gc[0] + 8, gc[1] + 34, G.heightAt(h, gc[0], gc[1]) + 12));
@@ -141,9 +162,13 @@ function placeForTurn() {
   golfer.setColor(p.color); golfer.setClub(A.club); golfer.place(V3(b.x, b.y, b.z), A.aim); golfer.set(0); golfer.group.visible = true;
   world.setBall(b.x, b.y, b.z, camera, '#ffffff'); world.trailPush(false); world.updTrail(camera, 0);
 }
+const mapBtn = document.createElement('button'); mapBtn.id = 'mapBtn'; mapBtn.className = 'panel tap'; mapBtn.innerHTML = '<span style="font-size:18px">&#9638;</span><br>MAP';
+mapBtn.style.cssText = 'position:absolute;right:10px;top:10px;width:64px;height:58px;border-radius:12px;color:#fff;font-weight:900;font-style:italic;font-size:11px;display:none;line-height:1.1;';
+mapBtn.onclick = () => { if (A.mode !== 'aim' && A.mode !== 'swing') return; SFX.click(); U.mapOverlay(A.s); }; U.hud.appendChild(mapBtn);
+function puttHud() { const pc = A.s && A.s.cid === 'putt'; ['clubBox', 'wind', 'typeBtn'].forEach(id => { const e = document.getElementById(id); if (e) e.style.visibility = pc ? 'hidden' : ''; }); mapBtn.style.display = pc ? 'block' : 'none'; }
 function aimStart() {
   A.mode = 'aim'; A.lastP = A.s.turn; U.show(null); U.hud.classList.remove('hide'); U.announce(null);
-  placeForTurn(); A.read = false; world.showGrid(false); if (typeof wheelZones === 'function') wheelZones(null, null);
+  placeForTurn(); A.read = false; world.showGrid(false); if (typeof wheelZones === 'function') wheelZones(null, null); puttHud();
   refreshAim(true); setAimCam(true);
   const putt = A.club === 'PT', first = A.s.shotNo === 0 || A.practice;
   U.tip(A.practice ? null : putt ? '◀ ▶ aim · roll back for pace, then forward' : first ? '◀ ▶ aim · roll back, then forward to swing' : null);
@@ -159,9 +184,9 @@ function refreshAim(force) {
   U.putting(putt);
   const d = G.distToPin(s, s.turn);
   if (putt) {
-    const sc = G.puttScale(d); world.showShape(null);
+    const sc = puttSc(), dr = H().kind === 'putt' ? G.puttRemain(H(), b.x, b.y) : d; world.showShape(null);
     // the line with break: where this aim goes at a sensible pace (finishing ~0.4 m past the cup on the flat)
-    const pp = G.predict(s, { club: 'PT', aim: A.aim, power: Math.min(1, (d + 0.4) / sc), path: 0 }); AP.putt(pp.samples);
+    const pp = G.predict(s, { club: 'PT', aim: A.aim, power: Math.min(1, (Math.min(dr, d + 6) + 0.4) / sc), path: 0 }); AP.putt(pp.samples);
     U.setClub('PT', Math.round(sc * G.FT), 'normal');
     const h = H(); let lat = 0; const ca = Math.cos(A.aim), sa = Math.sin(A.aim); for (let k = 1; k <= 6; k++) { const t = Math.min(d, 12) * k / 6, gr = G.gradAt(h, b.x + sa * t, b.y + ca * t); lat += gr[0] * ca - gr[1] * sa; }
     U.setHud(s, { putt: true, elev: G.heightAt(h, h.pin.x, h.pin.y) - b.z, brk: Math.abs(lat / 6) < 0.004 ? 'Straight' : lat > 0 ? 'Breaks left' : 'Breaks right' });
@@ -186,7 +211,8 @@ function setAimCam(cut) {
   if (putt && A.read) { // green read: high over the line
     const h = H(), pin = V3(h.pin.x, h.pin.y, G.heightAt(h, h.pin.x, h.pin.y)), mid = bp.clone().lerp(pin, 0.5), dist = bp.distanceTo(pin);
     cam.tPos.copy(mid).addScaledVector(d, -(dist * 0.35 + 3)).add(new THREE.Vector3(0, dist * 0.9 + 6, 0)); cam.tLook.copy(mid); cam.k = 3;
-  } else if (putt) { const h = H(), dist = Math.hypot(h.pin.x - b.x, h.pin.y - b.y); cam.tPos.copy(bp).addScaledVector(d, -3.4 - Math.min(dist, 20) * 0.1).addScaledVector(r, -0.15).add(new THREE.Vector3(0, 1.15 + Math.min(dist, 20) * 0.05, 0)); cam.tLook.copy(bp).addScaledVector(d, Math.min(dist, 14) * 0.9 + 0.8).add(new THREE.Vector3(0, -0.35, 0)); cam.k = 5; } // low behind the ball, cup in view
+  } else if (putt && H().kind === 'putt' && Math.hypot(H().pin.x - b.x, H().pin.y - b.y) > 6) { const h = H(), dist = Math.min(20, G.puttRemain(h, b.x, b.y)); cam.tPos.copy(bp).addScaledVector(d, -4.5 - dist * 0.18).add(new THREE.Vector3(0, 2.0 + dist * 0.12, 0)); cam.tLook.copy(bp).addScaledVector(d, 3); cam.k = 5; } // putting course, longer strokes: higher, looking down the route with the ball above the pad
+  else if (putt) { const h = H(), dist = Math.hypot(h.pin.x - b.x, h.pin.y - b.y), kk = 1; cam.tPos.copy(bp).addScaledVector(d, -3.4 - Math.min(dist, 20) * 0.1 * kk).addScaledVector(r, -0.15).add(new THREE.Vector3(0, 1.15 + Math.min(dist, 20) * 0.05 * kk, 0)); cam.tLook.copy(bp).addScaledVector(d, Math.min(dist, 14) * 0.9 + 0.8).add(new THREE.Vector3(0, -0.35, 0)); cam.k = 5; } // low behind the ball, cup in view
   else { const carry = A.pred ? A.pred.carry : 150; cam.tPos.copy(bp).addScaledVector(d, -6.1).addScaledVector(r, 0.2).add(new THREE.Vector3(0, 1.85, 0)); cam.tLook.copy(bp).addScaledVector(d, 5).addScaledVector(r, 0.2).add(new THREE.Vector3(0, 0.15, 0)); cam.k = 6; }
   cam.kl = cam.k; if (cut) snap();
   world.focus = bp;
@@ -274,6 +300,7 @@ function strokeFrom(maxBack, bz, fz, peak, putt, r) {
   return { power, path: z.path, aimOff: z.aimOff, name: z.name, speed: peak / ref };
 }
 // putting pace: a wide flat sweet spot over normal thumb speeds (0.6-1.5x the reference), easing to -25% (very soft) / +25% (very fast)
+function puttSc() { const h = H(), b = A.s.balls[A.s.turn]; return h.kind === 'putt' ? G.puttScaleP(G.puttRemain(h, b.x, b.y)) : G.puttScale(G.distToPin(A.s, A.s.turn)); }
 function puttPace(sv) { return sv < 0.6 ? 1 - 0.25 * Math.min(1, (0.6 - sv) / 0.45) : sv > 1.5 ? 1 + 0.25 * Math.min(1, (sv - 1.5) / 1.5) : 1; }
 function swingFrom(maxBack, dx, dy, ms, putt, r) { return strokeFrom(maxBack, 0, zoneOf(dx, dy), Math.hypot(dx, dy) / Math.max(16, ms), putt, r); }
 function fire() {
@@ -312,7 +339,7 @@ function showLock(on) { resetBtn.style.display = on ? 'block' : 'none'; }
 function previewLocked() { // the shape implied by the locked back zone with a straight-forward finish
   const L = A.lockBS; if (!L) return; const sh = strokeFrom(L.maxBack, L.bz, 0, 99, A.club === 'PT', R());
   wheelZones(L.bz, null);
-  if (A.club === 'PT') { const b = ballPos(), d = G.distToPin(A.s, A.s.turn); world.puttLine(b.x, b.y, A.aim + sh.aimOff, G.puttScale(d) * L.maxBack); U.shotInfo('<b>PACE SET</b> · ' + Math.round(L.maxBack * 100) + '% · roll forward'); return; }
+  if (A.club === 'PT') { const b = ballPos(), d = G.distToPin(A.s, A.s.turn); world.puttLine(b.x, b.y, A.aim + sh.aimOff, puttSc() * L.maxBack); U.shotInfo('<b>PACE SET</b> · ' + Math.round(L.maxBack * 100) + '% · roll forward'); return; }
   const pr = G.predict(A.s, { club: A.club, aim: A.aim + sh.aimOff, power: L.maxBack, path: sh.path, type: A.type, spin: A.spin, flightOnly: true, coarse: true });
   world.showShape(pr.samples); if (resetBtn.style.display === 'block' && U.el.tip.classList.contains('hide')) U.shotInfo('<b>BACKSWING SET</b> · ' + sh.name.toUpperCase() + ' · ' + Math.round(L.maxBack * 100) + '%');
 }
@@ -334,7 +361,7 @@ function trackballFrame(dt) {
   const t = nowMs(), key = (sw.maxBack * 30 | 0) + ':' + sw.bz;
   if (sw.maxBack < 0.04 || key === prevKey || t - prevT < 150) return; prevT = t; prevKey = key;
   const sh = strokeFrom(sw.maxBack, sw.bz, 0, 99, A.club === 'PT', R());
-  if (A.club === 'PT') { const b = ballPos(), d = G.distToPin(A.s, A.s.turn); world.puttLine(b.x, b.y, A.aim + sh.aimOff, G.puttScale(d) * sw.maxBack); return; }
+  if (A.club === 'PT') { const b = ballPos(), d = G.distToPin(A.s, A.s.turn); world.puttLine(b.x, b.y, A.aim + sh.aimOff, puttSc() * sw.maxBack); return; }
   const pr = G.predict(A.s, { club: A.club, aim: A.aim + sh.aimOff, power: sw.maxBack, path: sh.path, type: A.type, spin: A.spin, flightOnly: true, coarse: true });
   world.showShape(pr.samples); U.shotInfo('<b>' + sh.name.toUpperCase() + '</b> · ' + Math.round(sw.maxBack * 100) + '%');
 }
@@ -402,7 +429,7 @@ U.hud.appendChild(wheelEl);
 function wheelHint(on) { wheelEl.style.display = 'none'; }
 U.el.typeBtn.onclick = () => { if (A.mode !== 'aim' || A.club === 'PT') return; const wedge = G.CLUB[A.club].i >= G.CLUB.PW.i, order = wedge ? ['normal', 'punch', 'flop'] : ['normal', 'punch']; A.type = order[(order.indexOf(A.type) + 1) % order.length]; SFX.click(); refreshAim(); };
 U.el.readBtn.onclick = () => { if (A.mode !== 'aim') return; A.read = !A.read; world.showGrid(true, !A.read); SFX.click(); setAimCam(); };
-U.el.scoreBtn.onclick = () => { if (A.mode !== 'aim' || A.practice) return; SFX.click(); U.card(A.s); const bx = U.root.querySelector('.btns'); if (bx) { const h = document.createElement('button'); h.className = 'btn alt'; h.id = 'howCard'; h.textContent = 'HOW TO PLAY'; h.onclick = () => { SFX.click(); A.howto = showHowTo(U.root, () => { A.howto = null; }); }; bx.appendChild(h); } };
+U.el.scoreBtn.onclick = () => { if (A.mode !== 'aim' || A.practice) return; SFX.click(); U.card(A.s); const bx = U.root.querySelector('.btns'); if (bx) { const h = document.createElement('button'); h.className = 'btn alt'; h.id = 'howCard'; h.textContent = 'HOW TO PLAY'; h.onclick = () => { SFX.click(); A.howto = showHowTo(U.root, () => { A.howto = null; }); }; bx.appendChild(h); const sh = U.root.querySelector('.sheet'); if (sh) { const w = document.createElement('div'); w.style.cssText = 'text-align:center;margin-top:8px'; sh.appendChild(w); buildTag(w, 'position:static;'); } } };
 U.el.muteBtn.onclick = () => { SFX.mute(!SFX.muted); U.el.muteBtn.innerHTML = SFX.muted ? '&#128263;' : '&#128264;'; };
 U.el.holeCard.onclick = () => U.el.scoreBtn.onclick();
 
@@ -631,14 +658,17 @@ function step(dt, noRender) {
   if (drag && A.practice && A.mode === 'aim') A.pAimed = Math.max(A.pAimed, drag.moved);
   switch (A.mode) {
     case 'title': { const h = H(), gc = h.green.c, a = A.t * 0.05, c = V3(gc[0] - 30, gc[1] - 90, G.heightAt(h, gc[0], gc[1])); cam.tPos.copy(c).add(new THREE.Vector3(Math.cos(a) * 140, 38, Math.sin(a) * 140)); cam.tLook.copy(c); cam.k = 2; cam.kl = 2; if (A.t < 0.1) snap(); world.focus = c; break; }
-    case 'flyover': { const f = A.fly; f.t += dt; const u = Math.min(1, f.t / f.dur), uu = ease(u); cam.tPos.copy(f.curve.getPoint(uu)); const ah = f.curve.getPoint(Math.min(1, uu + 0.12)); const h = H(); cam.tLook.copy(u > 0.75 ? V3(h.pin.x, h.pin.y, G.heightAt(h, h.pin.x, h.pin.y)) : V3(ah.x, -ah.z - 0 + 0, 0).setY(0)); if (u <= 0.75) { const gx = ah.x, gy = -ah.z; cam.tLook.set(gx, G.heightAt(h, gx, gy) - 4, ah.z); } cam.k = 8; cam.kl = 3; world.focus = cam.tLook.clone(); if (f.t > f.dur + 1.2) endFlyover(); break; }
+    case 'flyover': { const f = A.fly; f.t += dt; if (f.putt) { cam.tPos.copy(f.p0).add(new THREE.Vector3(0, -f.t * 0.25, 0)).lerp(f.mid, Math.min(0.25, f.t * 0.05)); cam.tLook.copy(f.mid); cam.k = 3; cam.kl = 3; world.focus = f.mid.clone(); if (f.t > f.dur + 1.2) endFlyover(); break; } const u = Math.min(1, f.t / f.dur), uu = ease(u); cam.tPos.copy(f.curve.getPoint(uu)); const ah = f.curve.getPoint(Math.min(1, uu + 0.12)); const h = H(); cam.tLook.copy(u > 0.75 ? V3(h.pin.x, h.pin.y, G.heightAt(h, h.pin.x, h.pin.y)) : V3(ah.x, -ah.z - 0 + 0, 0).setY(0)); if (u <= 0.75) { const gx = ah.x, gy = -ah.z; cam.tLook.set(gx, G.heightAt(h, gx, gy) - (f.putt ? 1 : 4), ah.z); } cam.k = 8; cam.kl = 3; world.focus = cam.tLook.clone(); if (f.t > f.dur + 1.2) endFlyover(); break; }
     case 'aim': if (A.aimDirty) { golfer.place(golfer.group.position, A.aim); setAimCam(); const now = nowMs(); if (!A.lastAimRef || now - A.lastAimRef > 120) { A.lastAimRef = now; refreshAim(); } } break;
     case 'swing': break;
     case 'downswing': { A.dsT += wdt; const dur = A.inp.club === 'PT' ? 0.22 : 0.16, u = lerp(A.dsFrom, 0.62, Math.min(1, Math.pow(A.dsT / dur, 1.6))); golfer.set(u); if (A.dsT >= dur) { golfer.set(0.62); impact(); } break; }
     case 'flight': playback(wdt); if (golfer.u < 1) golfer.set(Math.min(1, golfer.u + wdt * (A.inp.club === 'PT' ? 0.9 : 0.75))); break;
     case 'settle': A.settleT += dt; if (golfer.u < 1) golfer.set(Math.min(1, golfer.u + dt * 0.8)); else if (!golfer.reactKind && A.reactKind) golfer.react(A.reactKind); { const b = A.res.sim.rest; const bp = V3(b.x, b.y, b.z);
       if (A.settleT > 0.7 && A.res.out === 'ok' && !A.res.holed && A.res.club !== 'PT') { const h = H(), dp = new THREE.Vector3(h.pin.x - b.x, 0, -(h.pin.y - b.y)).normalize(); cam.tPos.copy(bp).addScaledVector(dp, -11).add(new THREE.Vector3(0, 4.6, 0)); cam.tLook.copy(bp).addScaledVector(dp, 12); cam.k = 1.3; cam.kl = 1.5; }
-      else cam.tLook.lerp(bp, 0.05); } if (A.settleT > (A.great ? 3.4 : A.res.holed ? 2.6 : 2.0)) afterShot(); break;
+      else if (A.res.club === 'PT') { const h = H(), cp = V3(h.pin.x, h.pin.y, G.heightAt(h, h.pin.x, h.pin.y)); cam.tLook.lerp(A.settleT > 0.35 ? cp : bp, 0.04); } // putts: a small pan to the cup
+      else cam.tLook.lerp(bp, 0.05);
+      if (A.res.out === 'cup') { const h = H(), g = G.heightAt(h, h.pin.x, h.pin.y), u = Math.min(1, A.settleT / 0.32); world.setBall(h.pin.x, h.pin.y, g - 0.075 * (1 - Math.pow(1 - u, 3)) + (u < 1 ? 0.008 * Math.sin(A.settleT * 46) * (1 - u) : 0), camera); } // drops with a little settle
+    } if (A.settleT > (A.great ? 3.4 : A.res.holed ? 2.6 : 2.0)) afterShot(); break;
     case 'replay': replayTick(dt); break;
     case 'drop': A.dropT += dt; if (A.dropT > 1.6) { U.announce(null); beginTurn(); } break;
   }

@@ -114,15 +114,17 @@ export function createLobby(o) {
     }, () => { if (L.stage === 'games') el.querySelector('.msg').textContent = "Can't reach the game server — try again in a minute"; });
   }
   function newGame(msg) {
-    L.stage = 'new'; let mode = 'anytime';
+    L.stage = 'new'; let mode = 'anytime', course = window.LSL_COURSE === 'putt' ? 'putt' : 'main';
     const el = sheet(`<h2>NEW GAME</h2><div class="tip1">Name your game</div>${nameRow()}
       <div class="lbl">GAME NAME</div><input class="tin gname" maxlength="24" placeholder="${esc((me.name || 'My') + "'s game")}" aria-label="Game name">
       <div class="lbl">HOW YOU PLAY</div><div class="modes"><button class="mode on" data-m="anytime">TAKE TURNS ANYTIME<small>Play your shot whenever you open the game. Turn alerts tell you when you're up.</small></button><button class="mode" data-m="live">PLAY LIVE<small>Everyone on at the same time. 90 seconds a shot.</small></button></div>
+      <div class="lbl">COURSE</div><div class="modes"><button class="mode crs ${course === 'main' ? 'on' : ''}" data-c="main">RESACA RANCH<small>3 holes, full swings</small></button><button class="mode crs ${course === 'putt' ? 'on' : ''}" data-c="putt">PUTTING COURSE<small>9 famous holes, putter only</small></button></div>
       <div class="msg">${esc(msg || '')}</div><button class="btn" data-a="go">CREATE GAME</button>`, () => myGames());
     const take = bindName(el), gn = el.querySelector('.gname');
     el.querySelector('input.nm').oninput = e => { gn.placeholder = (e.target.value.trim() || 'My') + "'s game"; };
-    el.querySelectorAll('.mode').forEach(b => b.onclick = () => { mode = b.dataset.m; el.querySelectorAll('.mode').forEach(x => x.classList.toggle('on', x === b)); });
-    el.querySelector('[data-a=go]').onclick = () => { if (!take()) return; const title = gn.value.trim() || (me.name + "'s game"); connect(() => L.net.create(me, { title, mode }).then(m => joined(m, true), e => newGame(e.message))); };
+    el.querySelectorAll('.mode:not(.crs)').forEach(b => b.onclick = () => { mode = b.dataset.m; el.querySelectorAll('.mode:not(.crs)').forEach(x => x.classList.toggle('on', x === b)); });
+    el.querySelectorAll('.mode.crs').forEach(b => b.onclick = () => { course = b.dataset.c; el.querySelectorAll('.mode.crs').forEach(x => x.classList.toggle('on', x === b)); });
+    el.querySelector('[data-a=go]').onclick = () => { if (!take()) return; const title = gn.value.trim() || (me.name + "'s game"); connect(() => L.net.create(me, { title, mode }).then(m => { try { const c = JSON.parse(localStorage.getItem('lsl-courses') || '{}'); c[m.room.code] = course; localStorage.setItem('lsl-courses', JSON.stringify(c)); } catch (e2) {} joined(m, true); }, e => newGame(e.message))); };
   }
   function joinScreen(msg) {
     L.stage = 'join';
@@ -166,7 +168,7 @@ export function createLobby(o) {
     r.players.forEach(p => P.appendChild($(`<div class="pcard"><span class="dot" style="background:${p.color};width:18px;height:18px"></span><div class="nm"><b>${esc(p.name)}${p.seat === r.host ? '<span class="tag">HOST</span>' : ''}</b><span>${p.seat === seat ? 'You' : 'Joined'}${p.online && p.seat !== seat ? ' · here now' : ''}</span></div></div>`)));
     el.querySelector('[data-a=share]').onclick = () => share(r, el.querySelector('.share'));
     el.querySelector('[data-a=quit]').onclick = () => { const code = r.code, t = r.title; L.net.leaveGame().then(() => { forgetGame(code); L.room = null; myGames('You left ' + (t || 'the game')); }); };
-    const sb = el.querySelector('[data-a=start]'); if (sb) sb.onclick = () => { if (n >= 2) { sb.disabled = true; L.net.start({ skins: true, ctp: true }).catch(() => {}); } };
+    const sb = el.querySelector('[data-a=start]'); if (sb) sb.onclick = () => { if (n >= 2) { sb.disabled = true; let course = 'main'; try { course = JSON.parse(localStorage.getItem('lsl-courses') || '{}')[L.room.code] || 'main'; } catch (e2) {} L.net.start({ skins: true, ctp: true, course }).catch(() => {}); } };
   }
   function inviteUrl(code) { return location.origin + location.pathname.replace(/[^/]*$/, '') + '?join=' + code; } // ".../golf/?join=CODE" (trailing slash kept)
   function share(r, out) {

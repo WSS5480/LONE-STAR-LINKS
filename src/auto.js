@@ -18,6 +18,7 @@ export function createAuto(ctx) {
   }
   function plan(o) {
     o = o || {}; const s = A.s, p = s.turn, b = s.balls[p], h = G.holeOf(s), seed = seedNext();
+    if (s.cid === 'putt') { const pl = G.planPutt(s, seed); return { sc: pl.sc, club: 'PT', aim: pl.aim, shotAim: pl.aim, power: pl.power, path: 0, b: 0, f: 0, name: 'Putt', type: 'normal', out: pl.out, lie: pl.lie, holed: pl.holed }; }
     const tgt = o.target || { x: h.pin.x, y: h.pin.y }, want = o.want || null, base = Math.atan2(tgt.x - b.x, tgt.y - b.y);
     const d = Math.hypot(tgt.x - b.x, tgt.y - b.y);
     let best = null;

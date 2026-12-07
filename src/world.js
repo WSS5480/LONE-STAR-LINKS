@@ -191,7 +191,7 @@ export function createWorld(renderer, T) {
     W.hole = H; holeGroup = new THREE.Group(); scene.add(holeGroup);
     const b = H.bounds, Wd = b.x1 - b.x0, Ld = b.y1 - b.y0, r = rnd(H.seed), D = H.def;
     // far ground height beyond the course edge (shared by the terrain skirt)
-    const farH = (x, y) => H.teeH * 0.3 + 7 + G.fbm(x / 260, y / 260, 9, 3) * 9;
+    const farH = H.kind === 'putt' ? (x, y) => 0.15 + G.fbm(x / 90, y / 90, 9, 3) * 0.5 : (x, y) => H.teeH * 0.3 + 7 + G.fbm(x / 260, y / 260, 9, 3) * 9;
     const hAt = (x, y) => { const e = Math.min(x - b.x0, b.x1 - x, y - b.y0, b.y1 - y); if (e < 0) return farH(x, y); const h = G.heightAt(H, x, y); return e < 30 ? farH(x, y) + (h - farH(x, y)) * sstep(0, 30, e) : h; };
     W.hAt = hAt;
     // -- terrain: rectilinear grid, 2 m inside the course, stretching out to the horizon
@@ -392,6 +392,16 @@ export function createWorld(renderer, T) {
       cart.add(box(1.2, 0.55, 2.3, wht, 0, 0.55, 0)); cart.add(box(1.1, 0.35, 0.6, L(0x2b4a2f), 0, 0.95, 0.15)); cart.add(box(1.1, 0.6, 0.12, L(0x2b4a2f), 0, 1.2, 0.48)); cart.add(box(1.3, 0.06, 1.9, L(0x2f5d39), 0, 2.0, 0.1));
       [[-0.55, -0.85], [0.55, -0.85], [-0.55, 0.75], [0.55, 0.75]].forEach(([x, z]) => { const pole = cyl(0.025, 0.025, 1.3, L(0xcfcfcf)); pole.position.set(x, 1.35, z + (z > 0 ? 0 : 0.3)); cart.add(pole); const wh = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.16, 12), L(0x1a1a1a)); wh.rotation.z = Math.PI / 2; wh.position.set(x * 1.05, 0.22, z); cart.add(wh); });
       cart.position.copy(V3(cx2, cy2, hAt(cx2, cy2))); cart.rotation.y = -ang + Math.PI; cart.traverse(o => { o.castShadow = true; }); holeGroup.add(cart); }
+    // -- the stadium hole: three stands around the green with a crowd
+    if (D.stadium) { const gc = H.green.c, crowdP = [], crowdC = [], stand = new THREE.MeshLambertMaterial({ color: 0x8f9aa6 }), rail = new THREE.MeshLambertMaterial({ color: 0x2b4a2f });
+      const pal = [[0.95, 0.95, 0.95], [0.9, 0.2, 0.2], [0.2, 0.45, 0.9], [1, 0.8, 0.2], [0.3, 0.75, 0.35], [0.95, 0.55, 0.15], [0.15, 0.15, 0.2]], rr = rnd(77);
+      [[-11.5, 3, Math.PI / 2], [11.5, 3, -Math.PI / 2], [0, 10.5, Math.PI], [-9, -6, Math.PI / 2.5], [9, -6, -Math.PI / 2.5]].forEach(([ox, oy, ry]) => {
+        const g = new THREE.Group(), W2 = 13, rows = 6; for (let k = 0; k < rows; k++) { const st = new THREE.Mesh(new THREE.BoxGeometry(W2, 0.45 + k * 0.45, 0.85), stand); st.position.set(0, (0.45 + k * 0.45) / 2, -k * 0.85); st.castShadow = true; g.add(st);
+          for (let c = 0; c < 26; c++) { if (rr() < 0.12) continue; const lx = -W2 / 2 + 0.3 + c * (W2 - 0.6) / 25, v = new THREE.Vector3(lx, 0.45 + k * 0.45 + 0.35, -k * 0.85 + 0.1); crowdP.push(v); crowdC.push(pal[(rr() * pal.length) | 0]); } }
+        const fr = new THREE.Mesh(new THREE.BoxGeometry(W2, 0.9, 0.12), rail); fr.position.set(0, 0.45, 0.48); g.add(fr);
+        const x = gc[0] + ox, y = gc[1] + oy; g.position.copy(V3(x, y, hAt(x, y) - 0.05)); g.rotation.y = ry; g.updateMatrixWorld(true); crowdP.forEach((v, i) => { if (!v.done) { v.applyMatrix4(g.matrixWorld); v.done = true; } }); holeGroup.add(g); });
+      const cg = new THREE.BufferGeometry(); cg.setAttribute('position', new THREE.Float32BufferAttribute(crowdP.flatMap(v => [v.x, v.y, v.z]), 3)); cg.setAttribute('color', new THREE.Float32BufferAttribute(crowdC.flat(), 3));
+      holeGroup.add(new THREE.Points(cg, new THREE.PointsMaterial({ size: 0.42, vertexColors: true, map: T.soft, transparent: true, alphaTest: 0.3 }))); }
     // -- tee markers (painted longhorn-red), flag, cup
     const th = H.teeHead, tmG = new THREE.SphereGeometry(0.13, 12, 8);
     [-1, 1].forEach(sd => { const x = H.tee.x + Math.cos(th) * 3.2 * sd + Math.sin(th) * 2.5, y = H.tee.y - Math.sin(th) * 3.2 * sd + Math.cos(th) * 2.5; const m = new THREE.Mesh(tmG, new THREE.MeshStandardMaterial({ color: 0xb3262b, roughness: 0.45 })); m.position.copy(V3(x, y, G.heightAt(H, x, y) + 0.1)); m.castShadow = true; holeGroup.add(m); });
