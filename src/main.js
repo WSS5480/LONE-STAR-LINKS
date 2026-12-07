@@ -79,9 +79,10 @@ function go(k, cfg) {
   if (k === 'again') { if (A.online) { lobby.exit(); A.online = null; title(); return lobby.open(); } return startMatch(A.cfg); }
   if (k === 'online') { window.LSL_COURSE = 'main'; return lobby.open(); }
   if (k === 'puttMenu') { if (A.online) { lobby.exit(); A.online = null; } if (A.mode !== 'title') title(); A.mode = 'title'; return U.puttMenu(); }
-  if (k === 'puttSolo') { A.cfg = { players: [{ name: 'You', color: G.COLORS[0] }], opts: { ctp: false }, course: 'putt' }; return startMatch(A.cfg); }
-  if (k === 'puttSetup') { A.mode = 'setup'; A.cfg = { players: [{ name: 'Player 1', color: G.COLORS[0] }, { name: 'Player 2', color: G.COLORS[1] }], opts: { skins: true, ctp: false }, course: 'putt' }; U.setup(A.cfg); return; }
-  if (k === 'puttOnline') { window.LSL_COURSE = 'putt'; return lobby.open(); }
+  if (k === 'puttCourse') { A.pk = G.pcourseKey(cfg) || 'famous'; if (A.mode !== 'title') title(); A.mode = 'title'; return U.puttCourse(A.pk); } // Famous Nine / Classic Greens / Putting 18
+  if (k === 'puttSolo') { A.cfg = { players: [{ name: 'You', color: G.COLORS[0] }], opts: { ctp: false }, course: A.pk || 'famous' }; return startMatch(A.cfg); }
+  if (k === 'puttSetup') { A.mode = 'setup'; A.cfg = { players: [{ name: 'Player 1', color: G.COLORS[0] }, { name: 'Player 2', color: G.COLORS[1] }], opts: { skins: true, ctp: false }, course: A.pk || 'famous' }; U.setup(A.cfg); return; }
+  if (k === 'puttOnline') { window.LSL_COURSE = A.pk || 'famous'; return lobby.open(); }
 }
 function title() {
   A.mode = 'title'; U.hud.classList.add('hide'); U.announce(null); U.tip(null);
@@ -109,7 +110,7 @@ function addHowToButton() {
 function loadHole() { world.ballPx = groundPx(); world.loadHole(H(), A.s.h + 1); world.setPin(A.s.pin); world.showGrid(false); world.trailPush(false); }
 function startMatch(cfg) {
   A.cfg = cfg; A.practice = false; A.lastP = -1;
-  A.s = G.newMatch({ players: cfg.players, seed: nextSeed(), opts: cfg.opts, course: cfg.course || 'main' });
+  A.s = G.newMatch({ players: cfg.players, seed: nextSeed(), opts: cfg.opts, course: cfg.course || 'main', holes: cfg.holes });
   A.solo = cfg.players.length === 1;
   loadHole(); flyover();
 }
@@ -242,7 +243,7 @@ function setAimCam(cut) {
   if (putt && A.read) { // green read: high over the line
     const h = H(), pin = V3(h.pin.x, h.pin.y, G.heightAt(h, h.pin.x, h.pin.y)), mid = bp.clone().lerp(pin, 0.5), dist = bp.distanceTo(pin);
     cam.tPos.copy(mid).addScaledVector(d, -(dist * 0.35 + 3)).add(new THREE.Vector3(0, dist * 0.9 + 6, 0)); cam.tLook.copy(mid); cam.k = 3;
-  } else if (putt && H().kind === 'putt') { const fr = puttFrame(bp, d, { short: Math.hypot(H().pin.x - b.x, H().pin.y - b.y) <= 2.2 }); cam.tPos.copy(fr.pos); cam.tLook.copy(fr.look); cam.k = 4; A.frame = fr; } // putting course: always from above — the whole hole, or for a short putt the ball, the line and the cup (a low camera behind the ball sat inside the steep banks)
+  } else if (putt && H().kind === 'putt') { const hh = H(), tg = G.puttTarget(hh, b.x, b.y), first = A.s.balls[A.s.turn].strokes === 0, fr = puttFrame(bp, d, { short: Math.hypot(hh.pin.x - b.x, hh.pin.y - b.y) <= 2.2 || (!first && tg.x === hh.pin.x && tg.y === hh.pin.y) }); cam.tPos.copy(fr.pos); cam.tLook.copy(fr.look); cam.k = 4; A.frame = fr; } // putting course: always from above — the whole hole from the tee (or round a corner), else the ball, its line and the cup (round 11)
   else if (putt) { const h = H(), dist = Math.hypot(h.pin.x - b.x, h.pin.y - b.y), kk = 1; cam.tPos.copy(bp).addScaledVector(d, -3.4 - Math.min(dist, 20) * 0.1 * kk).addScaledVector(r, -0.15).add(new THREE.Vector3(0, 1.15 + Math.min(dist, 20) * 0.05 * kk, 0)); cam.tLook.copy(bp).addScaledVector(d, Math.min(dist, 14) * 0.9 + 0.8).add(new THREE.Vector3(0, -0.35, 0)); cam.k = 5; } // low behind the ball, cup in view
   else { const carry = A.pred ? A.pred.carry : 150; cam.tPos.copy(bp).addScaledVector(d, -6.1).addScaledVector(r, 0.2).add(new THREE.Vector3(0, 1.85, 0)); cam.tLook.copy(bp).addScaledVector(d, 5).addScaledVector(r, 0.2).add(new THREE.Vector3(0, 0.15, 0)); cam.k = 6; }
   cam.kl = cam.k; if (cut) snap();
@@ -730,7 +731,7 @@ function step(dt, noRender) {
   world.update(wdt, camera, wind);
   if (A.mode === 'flight' || A.mode === 'settle' || A.mode === 'replay') world.updTrail(camera, A.mode === 'settle' ? Math.max(0, 1 - A.settleT) : 1); else world.updTrail(camera, 0);
   if (['aim', 'swing', 'handoff', 'title', 'downswing'].includes(A.mode) && A.s) { const b = ballPos(A.mode === 'title' ? 0 : null); world.setBall(b.x, b.y, b.z, camera); }
-  golferFade(dt);
+  golferFade(dt); flagFade(dt);
   if (A.checkOn) ballCheck();
   if (!noRender) renderFrame();
 }
@@ -764,6 +765,14 @@ function golferFade(dt) {
     if (_gr.intersectObjects(_gMeshes.filter(o => !o.userData.thin), false).length) want = 0.3; }
   _gFade += (want - _gFade) * (1 - Math.exp(-dt * 10)); if (Math.abs(_gFade - want) < 0.01) _gFade = want;
   const tr = _gFade < 0.99; _gMeshes.forEach(o => { const m = o.material; if (m.transparent !== tr) { m.transparent = tr; m.depthWrite = !tr; m.needsUpdate = true; } m.opacity = tr ? _gFade : 1; });
+}
+// the flag never hides the ball either: when the cloth is between the camera and the ball it turns see-through (round 11)
+let _fFade = 1;
+function flagFade(dt) {
+  const f = world.flag; if (!f) return; let want = 1;
+  if (A.s && ['aim', 'swing', 'downswing', 'flight', 'settle'].includes(A.mode)) { camera.updateMatrixWorld(); f.updateMatrixWorld(); const bp = world.ball.position, dir = bp.clone().sub(camera.position), dist = dir.length(); dir.normalize(); _gr.set(camera.position, dir); _gr.near = 0; _gr.far = dist; if (_gr.intersectObject(f, false).length) want = 0.3; }
+  _fFade = want < _fFade ? want : _fFade + (want - _fFade) * (1 - Math.exp(-dt * 6)); if (Math.abs(_fFade - want) < 0.01) _fFade = want;
+  const m = f.material, tr = _fFade < 0.99; if (m.transparent !== tr) { m.transparent = tr; m.depthWrite = !tr; m.needsUpdate = true; } m.opacity = tr ? _fFade : 1;
 }
 // capture/debug: is the drawn ball sitting on the drawn turf, in view and unoccluded, on the surface the engine reports?
 // Enabled by the capture harness (A.checkOn); failures pile up in A.checkLog. Runs once per frame.
@@ -804,6 +813,7 @@ window.__golf = {
   down(x, y) { downEl = at(x, y); pe('pointerdown', x, y, downEl); }, move(x, y) { pe('pointermove', x, y, window); }, up(x, y) { pe('pointerup', x, y, window); },
   tap(x, y) { const el = at(x, y); pe('pointerdown', x, y, el); pe('pointerup', x, y, window); el.click && el.click(); },
   rect(sel) { const e = typeof sel === 'string' ? document.querySelector(sel) : sel; if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height }; },
+  q: () => A.q, fps: () => fpsAcc.v, start: cfg => startMatch(cfg), // captures: start a match directly (cfg.holes = a subset)
   q: () => A.q, fps: () => fpsAcc.v,
   check(on) { A.checkOn = on; A.checkLog = A.checkLog || []; }, checkLog: () => ({ n: A.checkN || 0, max: A.checkMax || 0, fails: A.checkLog || [] })
 };

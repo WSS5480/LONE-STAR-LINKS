@@ -89,6 +89,11 @@ const inp = (s, x) => Object.assign({ club: G.suggestClub(s), aim: G.aimAtPin(s)
     const back = conn(); await R2.resume(back, { code: code2, token: c.last('joined').token }); ok(back.last('joined') && back.last('joined').room.players.length === 2, 'pending game keeps both seats 3 days later');
     await R2.leave(back); ok(back.last('left') && R2.live.get(code2).seats.length === 1, 'LEAVE GAME in the lobby frees the seat');
   }
+  // ---- course choice is passed through to golf.js (main, Famous Nine, Classic Greens, Putting 18; the old 'putt' = Famous Nine)
+  for (const [ask, want, n] of [['classic', 'Classic Greens', 9], ['putt18', 'Putting 18', 18], ['famous', 'Famous Nine', 9], ['putt', 'Famous Nine', 9], ['bogus', 'Resaca Ranch', 3]]) {
+    const { R } = mk(); const a = conn(), b = conn(); await R.create(a, { name: 'A' }); const code = a.last('joined').code; await R.join(b, { code, name: 'B' });
+    await R.start(a, { opts: { course: ask } }); const st = b.last('start'); ok(st && st.state.course === want && st.state.holes.length === n, 'room course ' + ask + ' -> ' + want);
+    if (n !== 3) { await R.shot(a, { n: 0, input: { p: 0, club: 'PT', aim: 0.02, power: 0.4, path: 0, type: 'normal', seed: 'cs1' } }); ok(b.last('shot') && b.last('shot').state.balls[0].strokes >= 1, 'putting room plays a putt (' + ask + ')'); } }
   // ---- results table + cleanup
   { const { R, store, adv } = mk(); const a = conn(), b = conn(); await R.create(a, { name: 'A', mode: 'live' }); const code = a.last('joined').code; await R.join(b, { code, name: 'B' }); await R.start(a, {});
     R.disconnect(a); R.disconnect(b); for (let i = 0; i < 400 && R.live.get(code).phase === 'play'; i++) { adv(11e3); await R.tick(); }

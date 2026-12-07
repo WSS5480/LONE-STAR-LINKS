@@ -53,7 +53,7 @@ export function createUI(app) {
   U.show = (el) => { if (screen) screen.remove(); screen = el; if (el) root.appendChild(el); };
   U.title = () => {
     const el = $(`<div id="title" class="screen"><div class="logo"><div class="star"></div><div class="w1">LONE STAR<br>LINKS</div><div class="w2">ARCADE GOLF · RESACA RANCH</div></div>
-      <div id="titleBtns"><div class="trow"><button class="btn tbig" data-a="solo">PLAY<small>3 holes · Resaca Ranch</small></button><button class="btn tbig putt" data-a="putt">PUTTING<br>COURSE<small>9 famous holes</small></button></div>
+      <div id="titleBtns"><div class="trow"><button class="btn tbig" data-a="solo">PLAY<small>3 holes · Resaca Ranch</small></button><button class="btn tbig putt" data-a="putt">PUTTING<br>COURSE<small>2 courses · 18 holes</small></button></div>
         <div class="trow"><button class="btn alt thalf" data-a="pass">PASS &amp; PLAY<small>1–4, one phone</small></button><button class="btn alt thalf" data-a="online">ONLINE<small>2–4, own phones</small></button></div></div></div>`);
     el.querySelector('[data-a=solo]').onclick = () => app.go('solo'); el.querySelector('[data-a=pass]').onclick = () => app.go('setup'); el.querySelector('[data-a=online]').onclick = () => app.go('online'); el.querySelector('[data-a=putt]').onclick = () => app.go('puttMenu');
     U.show(el); return el;
@@ -69,27 +69,40 @@ export function createUI(app) {
     const pn = pin || H.pin, f = P(pn.x, pn.y); x.fillStyle = '#111'; x.beginPath(); x.arc(f[0], f[1], 2.5, 0, 6.283); x.fill(); x.strokeStyle = '#fff'; x.lineWidth = 1.5; x.beginPath(); x.moveTo(f[0], f[1]); x.lineTo(f[0], f[1] - 14); x.stroke(); x.fillStyle = '#e8343f'; x.beginPath(); x.moveTo(f[0], f[1] - 14); x.lineTo(f[0] + 9, f[1] - 11); x.lineTo(f[0], f[1] - 8); x.fill();
     c.style.cssText = 'display:block;border-radius:10px;box-shadow:0 0 0 2px rgba(255,255,255,0.25);'; return c;
   };
-  const modelled = H => H.def.modelledOn ? 'Modeled on No. ' + H.def.modelledOn.hole + ', ' + esc(H.def.modelledOn.course) : '';
+  // a hole's credit line: the famous hole it is modeled on, or the classic green design it is built on (generic design terms only)
+  const modelled = H => H.def.modelledOn ? 'Modeled on No. ' + H.def.modelledOn.hole + ', ' + esc(H.def.modelledOn.course) : H.def.template ? 'Classic green design' : '';
   U.modelled = modelled;
-  // the putting course screen: how to play it, plus the list of the nine holes
+  const isPutt = c => !!G.pcourseKey(c);
+  // PUTTING COURSE: pick one of the two courses (or both); each card says which is the harder
   U.puttMenu = () => {
-    const el = $(`<div class="screen dim"><button class="back">&#8592; Back</button><div class="sheet panel"><h2>PUTTING COURSE</h2><div class="side" style="margin:-4px 0 10px;text-align:center">Nine banked holes shaped like famous ones. Play it off the banks.</div>
-      <button class="btn" data-a="solo" style="width:100%">PLAY SOLO</button><button class="btn alt" data-a="pass" style="width:100%">PASS &amp; PLAY<small>1–4 players, one phone</small></button><button class="btn alt" data-a="online" style="width:100%">ONLINE<small>2–4 players, own phones</small></button><button class="btn alt" data-a="list" style="width:100%">THE NINE HOLES</button></div></div>`);
-    el.querySelector('[data-a=solo]').onclick = () => app.go('puttSolo'); el.querySelector('[data-a=pass]').onclick = () => app.go('puttSetup'); el.querySelector('[data-a=online]').onclick = () => app.go('puttOnline'); el.querySelector('[data-a=list]').onclick = () => U.holeList(() => U.puttMenu());
+    const C = G.PCOURSES, card = k => { const c = C[k], par = c.holes.reduce((a, i) => a + G.hole(i, 'putt').par, 0);
+      return `<button class="ccard ${k}" data-c="${k}"><span class="cl">${c.level === 'Both' ? '18 HOLES' : c.level.toUpperCase()}</span><b>${c.short}</b><small>${esc(c.blurb)}</small><span class="cp">${c.holes.length} holes · par ${par}</span></button>`; };
+    const el = $(`<div class="screen dim"><button class="back">&#8592; Back</button><div class="sheet panel"><h2>PUTTING COURSE</h2><div class="side" style="margin:-4px 0 10px;text-align:center">Two putting courses side by side. Putter only; the slopes are the game.</div>
+      ${card('famous')}${card('classic')}${card('putt18')}</div></div>`);
+    el.querySelectorAll('.ccard').forEach(b => b.onclick = () => app.go('puttCourse', b.dataset.c));
     el.querySelector('.back').onclick = () => app.go('title'); U.show(el); return el;
   };
-  U.holeList = (back) => {
-    const el = $(`<div class="screen dim"><button class="back" style="z-index:2">&#8592; Back</button><div class="sheet panel" style="margin-top:44px;max-height:calc(100% - 70px)"><h2>THE NINE HOLES</h2><div class="rows"></div></div></div>`), Rw = el.querySelector('.rows');
-    G.PUTT.holes.forEach((d, i) => { const H = G.hole(i, 'putt'); const r = $(`<div class="hrow" style="display:flex;gap:10px;align-items:center"><div class="mp"></div><div style="flex:1;min-width:0"><div class="top"><span>${i + 1} · ${esc(H.name)}</span><b style="font-size:14px">Par ${H.par}</b></div><div class="sub">${modelled(H)} · ${H.feet} ft</div></div></div>`);
+  // one course: how to play it, plus its hole list
+  U.puttCourse = (key) => {
+    const c = G.PCOURSES[key] || G.PCOURSES.famous;
+    const el = $(`<div class="screen dim"><button class="back">&#8592; Back</button><div class="sheet panel"><h2>${c.short}</h2><div class="side" style="margin:-4px 0 10px;text-align:center"><b style="color:#ffcf3f">${c.level === 'Both' ? 'BOTH COURSES' : c.level.toUpperCase() + ' COURSE'}</b><br>${esc(c.blurb)}</div>
+      <button class="btn" data-a="solo" style="width:100%">PLAY SOLO</button><button class="btn alt" data-a="pass" style="width:100%">PASS &amp; PLAY<small>1–4 players, one phone</small></button><button class="btn alt" data-a="online" style="width:100%">ONLINE<small>2–4 players, own phones</small></button><button class="btn alt" data-a="list" style="width:100%">THE ${c.holes.length === 18 ? '18' : 'NINE'} HOLES</button></div></div>`);
+    el.querySelector('[data-a=solo]').onclick = () => app.go('puttSolo'); el.querySelector('[data-a=pass]').onclick = () => app.go('puttSetup'); el.querySelector('[data-a=online]').onclick = () => app.go('puttOnline'); el.querySelector('[data-a=list]').onclick = () => U.holeList(() => U.puttCourse(key), key);
+    el.querySelector('.back').onclick = () => app.go('puttMenu'); U.show(el); return el;
+  };
+  U.holeList = (back, key) => {
+    const c = G.PCOURSES[key] || G.PCOURSES.famous;
+    const el = $(`<div class="screen dim"><button class="back" style="z-index:2">&#8592; Back</button><div class="sheet panel" style="margin-top:44px;max-height:calc(100% - 70px)"><h2>${c.short}</h2><div class="side" style="text-align:center;margin:-6px 0 4px">${c.level === 'Both' ? 'Both courses' : c.level + ' course'}</div><div class="rows"></div></div></div>`), Rw = el.querySelector('.rows');
+    c.holes.forEach((hi, n) => { const H = G.hole(hi, 'putt'); const r = $(`<div class="hrow" style="display:flex;gap:10px;align-items:center"><div class="mp"></div><div style="flex:1;min-width:0"><div class="top"><span>${n + 1} · ${esc(H.name)}</span><b style="font-size:14px">Par ${H.par}</b></div><div class="sub">${modelled(H)} · ${H.feet} ft</div><div class="sub" style="color:#e9f3df;font-weight:600">${esc(H.def.blurb || '')}</div></div></div>`);
       r.querySelector('.mp').appendChild(U.holeMap(H, 46, 64)); Rw.appendChild(r); });
     el.querySelector('.back').onclick = back; U.show(el); return el;
   };
-  U.mapOverlay = (s) => { const H = G.holeOf(s); const el = $(`<div class="screen dim" id="mapOv" style="z-index:3"><div class="sheet panel" style="text-align:center;width:auto"><h2 style="margin-bottom:4px">${esc(H.name.toUpperCase())}</h2><div class="side" style="margin:0 0 8px">${modelled(H)}</div><div class="mp" style="display:flex;justify-content:center"></div><button class="btn" style="margin-top:12px">CLOSE</button></div></div>`);
+  U.mapOverlay = (s) => { const H = G.holeOf(s); const el = $(`<div class="screen dim" id="mapOv" style="z-index:3"><div class="sheet panel" style="text-align:center;width:auto;max-width:330px"><h2 style="margin-bottom:4px">${esc(H.name.toUpperCase())}</h2><div class="side" style="margin:0 0 8px">${modelled(H)}</div><div class="mp" style="display:flex;justify-content:center"></div><div class="side" style="margin:8px 0 0;color:#e9f3df">${esc(H.def.blurb || '')}</div><button class="btn" style="margin-top:12px">CLOSE</button></div></div>`);
     el.querySelector('.mp').appendChild(U.holeMap(H, 180, 250, s.pin)); el.querySelector('.btn').onclick = () => el.remove(); root.appendChild(el); return el; };
   U.setup = (cfg) => {
-    const el = $(`<div class="screen dim"><button class="back">&#8592; Back</button><div class="sheet panel"><h2>${cfg.course === 'putt' ? 'PUTTING · PASS &amp; PLAY' : 'PASS &amp; PLAY'}</h2><div class="plist"></div><button class="btn alt add" style="height:44px;font-size:15px;width:100%">+ ADD PLAYER</button>
+    const el = $(`<div class="screen dim"><button class="back">&#8592; Back</button><div class="sheet panel"><h2>${isPutt(cfg.course) ? esc(G.PCOURSES[G.pcourseKey(cfg.course)].short) + ' · PASS &amp; PLAY' : 'PASS &amp; PLAY'}</h2><div class="plist"></div><button class="btn alt add" style="height:44px;font-size:15px;width:100%">+ ADD PLAYER</button>
       <div class="toggle"><div>Skins<small>Lowest score wins the hole; ties carry over</small></div><div class="sw" data-k="skins"></div></div>
-      ${cfg.course === 'putt' ? '' : '<div class="toggle"><div>Closest to the pin<small>On the par 3, tee shots that hold the green</small></div><div class="sw" data-k="ctp"></div></div>'}
+      ${isPutt(cfg.course) ? '' : '<div class="toggle"><div>Closest to the pin<small>On the par 3, tee shots that hold the green</small></div><div class="sw" data-k="ctp"></div></div>'}
       <button class="btn go" style="width:100%;margin-top:14px">TEE IT UP</button></div></div>`);
     const render = () => {
       const L = el.querySelector('.plist'); L.innerHTML = '';
@@ -104,13 +117,13 @@ export function createUI(app) {
     el.querySelector('.add').onclick = () => { const used = cfg.players.map(q => q.color); cfg.players.push({ name: 'Player ' + (cfg.players.length + 1), color: G.COLORS.find(c => !used.includes(c)) }); render(); };
     el.querySelectorAll('.sw').forEach(s => s.onclick = () => { cfg.opts[s.dataset.k] = !cfg.opts[s.dataset.k]; render(); });
     el.querySelector('.go').onclick = () => { cfg.players.forEach((p, i) => { p.name = (p.name || '').trim() || 'Player ' + (i + 1); }); app.go('start', cfg); };
-    el.querySelector('.back').onclick = () => app.go(cfg.course === 'putt' ? 'puttMenu' : 'title');
+    el.querySelector('.back').onclick = () => isPutt(cfg.course) ? app.go('puttCourse', G.pcourseKey(cfg.course)) : app.go('title');
     render(); U.show(el); return el;
   };
   U.plate = (s) => {
     const H = G.holeOf(s);
     if (H.kind === 'putt') {
-      const el = $(`<div class="screen" style="justify-content:flex-end"><div id="plate" style="bottom:12%"><div class="in" style="display:flex;gap:14px;align-items:center;text-align:left;transform:none;border-radius:14px"><div class="mp"></div><div><div class="h">HOLE ${s.h + 1}</div><div class="n">${esc(H.name.toUpperCase())}</div><div class="d">PAR ${H.par} · ${H.feet} FEET</div><div class="d" style="color:#ffcf3f;margin-top:8px;letter-spacing:0.3px">${modelled(H)}</div></div></div></div><button id="skip">PLAY &#9654;</button></div>`);
+      const el = $(`<div class="screen" style="justify-content:flex-end"><div id="plate" style="bottom:12%"><div class="in" style="display:flex;gap:14px;align-items:center;text-align:left;transform:none;border-radius:14px"><div class="mp"></div><div><div class="h">HOLE ${s.h + 1}</div><div class="n">${esc(H.name.toUpperCase())}</div><div class="d">PAR ${H.par} · ${H.feet} FEET</div><div class="d" style="color:#ffcf3f;margin-top:8px;letter-spacing:0.3px">${modelled(H)}</div><div class="d" style="margin-top:6px;font-size:12px;letter-spacing:0;text-transform:none;font-style:normal;max-width:190px;line-height:1.25">${esc(H.def.blurb || '')}</div></div></div></div><button id="skip">PLAY &#9654;</button></div>`);
       el.querySelector('.mp').appendChild(U.holeMap(H, 92, 130, s.pin)); el.onclick = () => app.skipFlyover(); U.show(el); return el;
     }
     const el = $(`<div class="screen" style="justify-content:flex-end"><div id="plate"><div class="in"><div class="h">HOLE ${s.h + 1}</div><div class="n">${esc(H.name.toUpperCase())}</div><div class="d">PAR ${H.par} · ${H.yards} YARDS</div></div></div><button id="skip">SKIP &#9654;</button></div>`);
@@ -118,7 +131,7 @@ export function createUI(app) {
   };
   U.handoff = (s, onGo) => {
     const p = s.players[s.turn], b = s.balls[s.turn], H = G.holeOf(s);
-    const where = b.strokes === 0 ? 'On the tee' : (G.LIES[b.lie] ? G.LIES[b.lie].name : b.lie) + ' · ' + (b.lie === 'green' ? ft(G.distToPin(s, s.turn)) + ' ft' : yd(G.distToPin(s, s.turn)) + ' yds') + ' to go';
+    const where = b.strokes === 0 ? 'On the tee' : (H.kind === 'putt' && (b.lie === 'bank' || b.lie === 'path') ? (b.lie === 'bank' ? 'On the wrinkle' : 'On the road') : G.LIES[b.lie] ? G.LIES[b.lie].name : b.lie) + ' · ' + (b.lie === 'green' || H.kind === 'putt' ? ft(G.distToPin(s, s.turn)) + ' ft' : yd(G.distToPin(s, s.turn)) + ' yds') + ' to go';
     const el = $(`<div id="handoff" class="screen dim"><div class="big">HAND THE PHONE TO</div><div class="who"><span class="dot" style="background:${p.color}"></span>${esc(p.name)}</div><div class="sub">Hole ${s.h + 1} · ${where}</div><button class="btn">I'M ${esc(p.name.toUpperCase().slice(0, 10))} — GO</button></div>`);
     el.querySelector('.btn').onclick = () => { U.show(null); onGo(); }; U.show(el); return el;
   };
@@ -126,7 +139,7 @@ export function createUI(app) {
   U.card = (s, opt) => {
     opt = opt || {};
     const st = G.standings(s), last = opt.hole != null ? opt.hole : s.h;
-    const el = $(`<div class="screen dim"><div class="sheet panel"><h2>${opt.final ? 'FINAL — ' + esc((s.cid === 'putt' ? G.PUTT.name : G.COURSE.name).toUpperCase()) : opt.hole != null ? 'HOLE ' + (opt.hole + 1) + ' COMPLETE' : 'SCORECARD'}</h2><div class="cards"></div><div class="side"></div><div class="btns"></div></div></div>`);
+    const el = $(`<div class="screen dim"><div class="sheet panel"><h2>${opt.final ? 'FINAL — ' + esc(String(s.course || G.COURSE.name).toUpperCase()) : opt.hole != null ? 'HOLE ' + (opt.hole + 1) + ' COMPLETE' : 'SCORECARD'}</h2><div class="cards"></div><div class="side"></div><div class="btns"></div></div></div>`);
     const C = el.querySelector('.cards');
     st.forEach((t, rank) => { const pl = s.players[t.p], v = s.scores[t.p][last], par = G.hole(s.holes[last], s.cid).par;
       const holeTxt = v != null && opt.hole != null ? `${v} <span class="sname">${G.scoreName(v, par)}</span>` : '';
@@ -156,7 +169,7 @@ export function createUI(app) {
   // one hole: the real hole it's modeled on, a map, and everyone's score
   U.holeDetail = (s, h, back) => {
     const H = G.hole(s.holes[h], s.cid);
-    const el = $(`<div class="screen dim"><button class="back">&#8592; Back</button><div class="sheet panel"><h2>HOLE ${h + 1} · ${esc(H.name.toUpperCase())}</h2><div class="side" style="text-align:center;margin:-4px 0 10px">Par ${H.par} · ${H.kind === 'putt' ? H.feet + ' feet' : H.yards + ' yards'}${H.kind === 'putt' ? '<br><b style="color:#ffcf3f">' + modelled(H) + '</b>' : ''}</div><div class="mp" style="display:flex;justify-content:center;margin-bottom:8px"></div><div class="rows"></div></div></div>`);
+    const el = $(`<div class="screen dim"><button class="back">&#8592; Back</button><div class="sheet panel"><h2>HOLE ${h + 1} · ${esc(H.name.toUpperCase())}</h2><div class="side" style="text-align:center;margin:-4px 0 10px">Par ${H.par} · ${H.kind === 'putt' ? H.feet + ' feet' : H.yards + ' yards'}${H.kind === 'putt' ? '<br><b style="color:#ffcf3f">' + modelled(H) + '</b><br>' + esc(H.def.blurb || '') : ''}</div><div class="mp" style="display:flex;justify-content:center;margin-bottom:8px"></div><div class="rows"></div></div></div>`);
     if (H.kind === 'putt') el.querySelector('.mp').appendChild(U.holeMap(H, 110, 150));
     const Rw = el.querySelector('.rows'); s.players.forEach((pl, i) => { const v = s.scores[i][h]; Rw.appendChild($(`<div class="hrow"><div class="top"><span><span class="dot" style="background:${pl.color};margin-right:8px"></span>${esc(pl.name)}</span><b>${v != null ? v : '–'}</b></div><div class="sub">${v != null ? G.scoreName(v, H.par) : 'Not finished'}</div></div>`)); });
     el.querySelector('.back').onclick = back; U.show(el); return el;

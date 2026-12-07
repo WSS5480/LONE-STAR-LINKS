@@ -4,6 +4,7 @@
 // (one atlas, one draw), landmarks, flag, cup, tee markers, ball + shadow + trail, aim marker, green-read grid, particles.
 // Engine frame (x right, y forward, z up) maps to Three as (x, z, -y).
 import * as THREE from './three.module.min.js';
+import { venueLayout, buildVenue } from './venue.js';
 
 const G = window.Golf;
 export const V3 = (x, y, z) => new THREE.Vector3(x, z, -y);
@@ -189,6 +190,8 @@ export function createWorld(renderer, T) {
     if (holeGroup) { scene.remove(holeGroup); holeGroup.traverse(o => { if (o.geometry && !o.userData.keepGeo) o.geometry.dispose(); }); (W.holeTex || []).forEach(t => t.dispose()); W.holeTex = []; } // splat maps + flag texture are per hole: free them (they leaked 4 textures a hole)
     decals.forEach(d => { d.m.visible = false; });
     W.hole = H; holeGroup = new THREE.Group(); scene.add(holeGroup);
+    if (H.kind === 'putt') G.prep(H); // draw from the same 0.1 m grid the ball rolls on
+    const lay = H.kind === 'putt' ? venueLayout(H) : null;
     const b = H.bounds, Wd = b.x1 - b.x0, Ld = b.y1 - b.y0, r = rnd(H.seed), D = H.def;
     // far ground height beyond the course edge (shared by the terrain skirt)
     const farH = H.kind === 'putt' ? (x, y) => -0.04 : (x, y) => H.teeH * 0.3 + 7 + G.fbm(x / 260, y / 260, 9, 3) * 9;
@@ -209,7 +212,7 @@ export function createWorld(renderer, T) {
     const wet = H.kind === 'putt' && D.water ? (x, y) => G.surfaceAt(H, x, y) === 'water' : null;
     for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const k = j * nx + i, x = xs[i], y = ys[j];
       let h = hAt(x, y);
-      if (wet && i > 0 && j > 0 && i < nx - 1 && j < ny - 1 && wet(x, y) && (!wet(xs[i - 1], y) || !wet(xs[i + 1], y) || !wet(x, ys[j - 1]) || !wet(x, ys[j + 1]) || !wet(xs[i - 1], ys[j - 1]) || !wet(xs[i + 1], ys[j + 1]) || !wet(xs[i - 1], ys[j + 1]) || !wet(xs[i + 1], ys[j - 1]))) h = G.heightAt(H, x, y, true); pos[k * 3] = x; pos[k * 3 + 1] = h; pos[k * 3 + 2] = -y; uv[k * 2] = (x - b.x0) / Wd; uv[k * 2 + 1] = (y - b.y0) / Ld; }
+      if (wet) { const F = G.puttWaterField(H, x, y); if (F > -0.25 && F <= 0) h = G.heightAt(H, x, y, true); else if (F > 0) h = Math.min(G.heightAt(H, x, y, true), H.waterLevel + 0.01) - 0.32 * sstep(0, 0.45, F); } /* round 11: the bank slopes into the water along a smooth signed-distance field, so the shoreline is a clean curve, not the mesh grid */ pos[k * 3] = x; pos[k * 3 + 1] = h; pos[k * 3 + 2] = -y; uv[k * 2] = (x - b.x0) / Wd; uv[k * 2 + 1] = (y - b.y0) / Ld; }
     const idx = new Uint32Array((nx - 1) * (ny - 1) * 6); let q = 0;
     for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) { const a = j * nx + i, c = a + nx; idx[q++] = a; idx[q++] = a + 1; idx[q++] = c; idx[q++] = a + 1; idx[q++] = c + 1; idx[q++] = c; }
     const tg = new THREE.BufferGeometry(); tg.setAttribute('position', new THREE.BufferAttribute(pos, 3)); tg.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); tg.setIndex(new THREE.BufferAttribute(idx, 1)); tg.computeVertexNormals();
@@ -254,6 +257,8 @@ export function createWorld(renderer, T) {
       }
     };
     H.trees.forEach(t => stamp(t, t.cz + t.Rz));
+    // putting holes: a soft baked hill-shade (slopes turned away from the sun a little darker), so the contours that are the whole game read from the high camera
+    if (H.kind === 'putt') { const lx = Math.sin(SUN_AZ), ly = Math.cos(SUN_AZ); for (let j = 0; j < sh; j++) for (let i = 0; i < sw; i++) { const x = b.x0 + (i + 0.5) * res, y = b.y0 + (j + 0.5) * res; if (G.playE(H, x, y) > H.bankW) continue; const g = G.gradAt(H, x, y), sl = -(g[0] * lx + g[1] * ly); shade[j * sw + i] *= clamp(0.96 + 1.7 * sl, 0.7, 1.0); } }
     for (let k = 0; k < sw * sh; k++) C[k * 4 + 1] = Math.round(clamp(shade[k], 0, 1) * 255);
     const mkData = d => { const t = new THREE.DataTexture(d, sw, sh, THREE.RGBAFormat); t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true; return t; };
     const sA = mkData(A), sB = mkData(B), sC = mkData(C); W.holeTex = (W.holeTex || []).concat([sA, sB, sC]);
@@ -268,8 +273,8 @@ export function createWorld(renderer, T) {
     // surface palette (sRGB): bright, saturated, one clear tonal step per cut — fairway stripes > first cut > rough > deep
     tu.pMud = { value: H.kind === 'putt' ? new THREE.Color('#3f86a6') : new THREE.Color('#4c9a2e').multiplyScalar(0.86) }; // putting holes: the one-cell bank under the water edge is painted water, so the edge is the smooth painted line, not the mesh grid
     tu.farRough = { value: H.kind === 'putt' ? 1 : 0 }; // venue lawn carries on past the hole's own texture with the same grain, no seam
-    tu.farCol = { value: new THREE.Color(H.kind === 'putt' ? '#7cc44a' : '#3c8628') }; // putting holes: the ground round them is light mown grass, not dark deep rough
-    Object.entries(Object.assign({ pFairL: '#84cc46', pFairD: '#70bc3a', pCut: '#5ca934', pRough: '#4c9a2e', pDeep: '#3c8628', pGreenL: '#98d94e', pGreenD: '#8ed247', pCollar: '#6fbb42', pSand: '#f6ebcc', pPath: '#cdc8bb' }, H.kind === 'putt' ? { pDeep: '#9b7149', pPath: '#e6dfcf', pCollar: '#74c043', pRough: '#7cc44a' } : {})).forEach(([k, v]) => { tu[k] = { value: new THREE.Color(v) }; });
+    tu.farCol = { value: new THREE.Color(H.kind === 'putt' ? '#5fae3a' : '#3c8628') }; // putting holes: the ground round them is light mown grass, not dark deep rough
+    Object.entries(Object.assign({ pFairL: '#84cc46', pFairD: '#70bc3a', pCut: '#5ca934', pRough: '#4c9a2e', pDeep: '#3c8628', pGreenL: '#98d94e', pGreenD: '#8ed247', pCollar: '#6fbb42', pSand: '#f6ebcc', pPath: '#cdc8bb' }, H.kind === 'putt' ? { pDeep: '#cdc5b1', pPath: '#e6dfcf', pCollar: '#74c043', pRough: '#5fae3a', pFairL: '#86cf48', pFairD: '#74bf3c' } : {})).forEach(([k, v]) => { tu[k] = { value: new THREE.Color(v) }; });
     const tm = new THREE.MeshLambertMaterial({ map: sA });
     tm.onBeforeCompile = shd => {
       Object.assign(shd.uniforms, tu);
@@ -324,11 +329,9 @@ export function createWorld(renderer, T) {
     group('reeds', () => {}); group('bush', () => {});
     // dense tree lines just outside the course, layered out to ~260 m
     group('frame', () => { const rb2 = rnd(H.seed + 99);
-      if (H.kind === 'putt') { // venue planting: palms and clipped shrubs in beds round the hole, oaks well back; no forest wall
-        const ring = (d0, n, fn) => { for (let c = 0; c < n; c++) { const a = c / n * 6.283 + rb2() * 0.3, cxh2 = (b.x0 + b.x1) / 2, cyh2 = (b.y0 + b.y1) / 2, rx2 = (b.x1 - b.x0) / 2 + d0, ry2 = (b.y1 - b.y0) / 2 + d0, x = cxh2 + Math.cos(a) * rx2, y = cyh2 + Math.sin(a) * ry2; fn(x, y); } };
-        ring(1.2, 16, (x, y) => y > H.tee.y - 1 && addBB('mesq', x, y, hAt(x, y) - 0.1, 1.1 + rb2() * 0.5, [0.85, 1.12, 0.7], rb2() < 0.5));
-        ring(3.5, 11, (x, y) => y > H.tee.y + 1 && addBB('palm', x, y, hAt(x, y) - 0.1, 6 + rb2() * 3.5, tintOf('palm'), rb2() < 0.5));
-        ring(22, 26, (x, y) => y > b.y0 + 2 && addBB(rb2() < 0.7 ? 'oak' : 'palm', x, y, hAt(x, y) - 0.2, 7 + rb2() * 4, tintOf('oak').map(v => v * 0.97), rb2() < 0.5));
+      if (H.kind === 'putt') { // venue planting (round 11): palms along the paths between the holes and across the back, big trees well beyond the site
+        lay.palms.forEach(p => addBB('palm', p[0], p[1], hAt(p[0], p[1]) - 0.1, p[2], tintOf('palm'), rb2() < 0.5));
+        lay.oaks.forEach(p => addBB(rb2() < 0.75 ? 'oak' : 'palm', p[0], p[1], hAt(p[0], p[1]) - 0.2, p[2], tintOf('oak').map(v => v * 0.97), rb2() < 0.5));
         return; }
       for (let c = 0; c < 150; c++) { const band = (H.kind === 'putt' ? 32 : 14) + Math.pow(rb2(), 1.4) * 240, side = rb2(); let cx, cy; if (side < 0.5) { cx = rb2() < 0.5 ? b.x0 - band : b.x1 + band; cy = b.y0 - 120 + rb2() * (Ld + 240); } else { cy = rb2() < 0.5 ? b.y0 - band : b.y1 + band; cx = b.x0 - 120 + rb2() * (Wd + 240); }
       // tidy clusters: one species per clump (oaks, a stand of palms, or mesquite), 5-11 trees in a 7-15 m blob
@@ -354,8 +357,7 @@ export function createWorld(renderer, T) {
       const st = H.kind === 'putt' ? 0.2 : 1.5, wx = Math.ceil((wb.x1 - wb.x0) / st) + 1, wy = Math.ceil((wb.y1 - wb.y0) / st) + 1, wpos = new Float32Array(wx * wy * 3), wd = new Float32Array(wx * wy), wq = new Float32Array(wx * wy), keep = new Uint8Array(wx * wy);
       for (let j = 0; j < wy; j++) for (let i = 0; i < wx; i++) { const x = wb.x0 + i * st, y = wb.y0 + j * st, k = j * wx + i; wpos[k * 3] = x; wpos[k * 3 + 1] = H.waterLevel; wpos[k * 3 + 2] = -y; wd[k] = H.waterLevel - G.heightAt(H, x, y); wq[k] = G.waterQ(H, x, y);
         if (H.kind === 'putt') { // putting holes: the water ends exactly where the engine's water ends (pads, bunkers and greens cut it), from a 3x3 coverage field so the edge is smooth, not stepped
-          let cov = 0; for (let a2 = -1; a2 <= 1; a2++) for (let b2 = -1; b2 <= 1; b2++) if (G.surfaceAt(H, x + a2 * st / 3, y + b2 * st / 3) === 'water') cov++;
-          cov /= 9; wq[k] = 1.02 - (cov - 0.5) * 0.5; wd[k] = Math.max(0.25, wd[k]); }
+          wq[k] = 1.02 - G.puttWaterField(H, x, y); wd[k] = Math.max(0.25, wd[k]); } // a smooth signed distance to the engine's shoreline, so the cut edge is a clean curve (a coverage count stair-stepped)
         keep[k] = wq[k] < 1.6 ? 1 : 0; /* generous mesh: the shoreline is cut smoothly in the shader from the interpolated waterQ, not by dropped triangles */ }
       const wi = []; for (let j = 0; j < wy - 1; j++) for (let i = 0; i < wx - 1; i++) { const a = j * wx + i, c = a + wx; if (keep[a] || keep[a + 1] || keep[c] || keep[c + 1]) wi.push(a, a + 1, c, a + 1, c + 1, c); }
       const wg = new THREE.BufferGeometry(); wg.setAttribute('position', new THREE.BufferAttribute(wpos, 3)); wg.setAttribute('depth', new THREE.BufferAttribute(wd, 1)); wg.setAttribute('wq', new THREE.BufferAttribute(wq, 1)); wg.setIndex(wi);
@@ -402,7 +404,7 @@ export function createWorld(renderer, T) {
       fan.position.set(0, Ht + 0.3, 0.6); g.add(fan); const tail = box(0.05, 1.0, 2.4, L(0x8a8c8e), 0, Ht + 0.3, -1.6); g.add(tail);
       g.position.copy(V3(LM[0], LM[1], hAt(LM[0], LM[1]) - 0.2)); g.rotation.y = 0.8; g.traverse(o => { o.castShadow = true; }); holeGroup.add(g); W.fan = fan; }
     // water tower silhouette far off down the line
-    { const g = new THREE.Group(), m = L(0x9aa1a6), dir = Math.atan2(H.green.c[0] - H.tee.x, H.green.c[1] - H.tee.y) + 0.35, dist = H.len + 820; for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2, leg = cyl(0.5, 0.35, 28, m); leg.position.set(Math.cos(a) * 4, 14, Math.sin(a) * 4); g.add(leg); }
+    if (H.kind !== 'putt') { const g = new THREE.Group(), m = L(0x9aa1a6), dir = Math.atan2(H.green.c[0] - H.tee.x, H.green.c[1] - H.tee.y) + 0.35, dist = H.len + 820; for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2, leg = cyl(0.5, 0.35, 28, m); leg.position.set(Math.cos(a) * 4, 14, Math.sin(a) * 4); g.add(leg); }
       const tank = cyl(6, 6, 7, m, 16); tank.position.y = 31; g.add(tank); const roof = new THREE.Mesh(new THREE.ConeGeometry(6.2, 2.5, 16), m); roof.position.y = 35.7; g.add(roof);
       const tx = H.tee.x + Math.sin(dir) * dist, ty = H.tee.y + Math.cos(dir) * dist; g.position.copy(V3(tx, ty, farH(tx, ty) - 1)); holeGroup.add(g); }
     // ranch fence along the out-of-bounds line (posts + two wires)
@@ -423,7 +425,7 @@ export function createWorld(renderer, T) {
       [[-0.55, -0.85], [0.55, -0.85], [-0.55, 0.75], [0.55, 0.75]].forEach(([x, z]) => { const pole = cyl(0.025, 0.025, 1.3, L(0xcfcfcf)); pole.position.set(x, 1.35, z + (z > 0 ? 0 : 0.3)); cart.add(pole); const wh = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.16, 12), L(0x1a1a1a)); wh.rotation.z = Math.PI / 2; wh.position.set(x * 1.05, 0.22, z); cart.add(wh); });
       cart.position.copy(V3(cx2, cy2, hAt(cx2, cy2))); cart.rotation.y = -ang + Math.PI; cart.traverse(o => { o.castShadow = true; }); holeGroup.add(cart); }
     // -- the stadium hole: three stands around the green with a crowd
-    if (D.stadium) { const gc = H.green.c, crowdP = [], crowdC = [], stand = new THREE.MeshLambertMaterial({ color: 0x8f9aa6 }), rail = new THREE.MeshLambertMaterial({ color: 0x2b4a2f });
+    if (D.stadium && H.kind !== 'putt') { const gc = H.green.c, crowdP = [], crowdC = [], stand = new THREE.MeshLambertMaterial({ color: 0x8f9aa6 }), rail = new THREE.MeshLambertMaterial({ color: 0x2b4a2f });
       const pal = [[0.95, 0.95, 0.95], [0.9, 0.2, 0.2], [0.2, 0.45, 0.9], [1, 0.8, 0.2], [0.3, 0.75, 0.35], [0.95, 0.55, 0.15], [0.15, 0.15, 0.2]], rr = rnd(77);
       [[-6.6, 1.5, Math.PI / 2], [6.6, 1.5, -Math.PI / 2], [0, 6.4, Math.PI], [-5.6, -3.6, Math.PI / 2.5], [5.6, -3.6, -Math.PI / 2.5]].forEach(([ox, oy, ry]) => {
         const g = new THREE.Group(), W2 = 8, rows = 4, rowM = [new THREE.MeshLambertMaterial({ color: 0x2f6db5 }), new THREE.MeshLambertMaterial({ color: 0xece7dc })]; for (let k = 0; k < rows; k++) { const st = new THREE.Mesh(new THREE.BoxGeometry(W2, 0.45 + k * 0.45, 0.85), rowM[k % 2]); st.position.set(0, (0.45 + k * 0.45) / 2, -k * 0.85); st.castShadow = true; g.add(st);
@@ -432,6 +434,7 @@ export function createWorld(renderer, T) {
         const x = gc[0] + ox, y = gc[1] + oy; g.position.copy(V3(x, y, hAt(x, y) - 0.05)); g.rotation.y = ry; g.updateMatrixWorld(true); crowdP.forEach((v, i) => { if (!v.done) { v.applyMatrix4(g.matrixWorld); v.done = true; } }); holeGroup.add(g); });
       const cg = new THREE.BufferGeometry(); cg.setAttribute('position', new THREE.Float32BufferAttribute(crowdP.flatMap(v => [v.x, v.y, v.z]), 3)); cg.setAttribute('color', new THREE.Float32BufferAttribute(crowdC.flat(), 3));
       holeGroup.add(new THREE.Points(cg, new THREE.PointsMaterial({ size: 0.42, vertexColors: true, map: T.soft, transparent: true, alphaTest: 0.3 }))); }
+    if (H.kind === 'putt') buildVenue({ H, num, group: holeGroup, holeTex: W.holeTex, hAt, layout: lay, soft: T.soft });
     // -- tee markers (painted longhorn-red), flag, cup
     const th = H.teeHead, tmG = new THREE.SphereGeometry(0.13, 12, 8);
     if (H.kind === 'putt') { const mat = new THREE.Mesh(new THREE.PlaneGeometry(0.84, 0.6), new THREE.MeshLambertMaterial({ color: 0x2f7a3a, polygonOffset: true, polygonOffsetFactor: -2 })); mat.rotation.x = -Math.PI / 2; mat.rotation.z = -th; mat.position.copy(V3(H.tee.x, H.tee.y, G.heightAt(H, H.tee.x, H.tee.y) + 0.004)); mat.receiveShadow = true; mat.userData.thin = true; holeGroup.add(mat); }
