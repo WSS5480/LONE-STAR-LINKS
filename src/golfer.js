@@ -170,8 +170,8 @@ export class Golfer {
     const mesh = new THREE.SkinnedMesh(geo, mat); this.bones.forEach((bn, i) => { mesh.add(bn); BIND[i].decompose(bn.position, bn.quaternion, bn.scale); }); mesh.updateMatrixWorld(true); mesh.bind(new THREE.Skeleton(this.bones)); mesh.castShadow = true; mesh.frustumCulled = false; this.mesh = mesh; this.group.add(mesh);
     // club: shaft + grip + one of three heads
     const add = (g, m) => { const o = new THREE.Mesh(g, m); o.castShadow = true; this.group.add(o); return o; };
-    this.shaft = add(new THREE.CylinderGeometry(0.0085, 0.006, 1, 8), new THREE.MeshStandardMaterial({ color: 0xc8ccd2, metalness: 0.85, roughness: 0.28 }));
-    this.grip = add(new THREE.CylinderGeometry(0.0145, 0.012, 0.27, 10), new THREE.MeshStandardMaterial({ color: 0x151515, roughness: 0.7 }));
+    this.shaft = add(new THREE.CylinderGeometry(0.0085, 0.006, 1, 8), new THREE.MeshStandardMaterial({ color: 0xc8ccd2, metalness: 0.85, roughness: 0.28 })); this.shaft.userData.thin = true; // a 1.7 cm shaft can't hide the ball (capture ball check)
+    this.grip = add(new THREE.CylinderGeometry(0.0145, 0.012, 0.27, 10), new THREE.MeshStandardMaterial({ color: 0x151515, roughness: 0.7 })); this.grip.userData.thin = true;
     this.clubHead = new THREE.Group(); this.group.add(this.clubHead);
     const wood = new THREE.Mesh(new THREE.SphereGeometry(0.062, 18, 12), new THREE.MeshStandardMaterial({ color: 0x1b1d22, metalness: 0.5, roughness: 0.3 })); wood.scale.set(1.3, 0.62, 1.05); wood.position.set(0.02, 0, 0);
     const iron = new THREE.Mesh(new THREE.BoxGeometry(0.078, 0.052, 0.018), new THREE.MeshStandardMaterial({ color: 0xd9dde2, metalness: 0.9, roughness: 0.22 })); iron.position.set(0.03, 0, 0);

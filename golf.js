@@ -176,14 +176,14 @@
     PHOLES[i] = H; H.teeH = puttHeight(H, H.tee.x, H.tee.y); H.gElev = puttHeight(H, D.green.c[0], D.green.c[1]);
     return H;
   }
-  function puttHeight(H, x, y) {
+  function puttHeight(H, x, y, dry) { // dry: the bank height without the drop into the water (renderer's shoreline only)
     var D = H.def, h = 0, F = D.hf || [];
     for (var i = 0; i < F.length; i++) { var f = F[i];
       if (f[0] === 'ramp') h += lerp(f[3], f[4], sstep(f[1], f[2], y));
       else if (f[0] === 'bump') { var dx = x - f[1], dy = y - f[2]; h += f[4] * Math.exp(-(dx * dx + dy * dy) / (f[3] * f[3])); }
       else if (f[0] === 'tilt') h += f[1] * x + f[2] * y; }
-    var B = D.bunkers || []; for (var k = 0; k < B.length; k++) { var bq = ell(B[k], x, y); if (bq < 1.3) h += -0.32 * (1 - sstep(0.35, 1.0, bq)) + 0.06 * Math.max(0, 1 - Math.abs(bq - 1.1) / 0.18); }
-    if (D.water) { var q = waterQ(H, x, y); if (q < 1.25 && puttSurf(H, x, y) === 'water') h = Math.min(h, H.waterLevel - 0.06 - 0.35 * sstep(1, 0.6, q)); else if (q < 1.15) h -= 0.08 * (1 - sstep(1, 1.15, q)); }
+    var B = D.bunkers || []; for (var k = 0; k < B.length; k++) { var bq = ell(B[k], x, y); if (bq < 1) h += -0.24 * (1 - sstep(0.15, 1.0, bq)); } // clean bowls with a smooth rim (no knife-edge lip: a grid can't draw it and it trapped balls)
+    if (D.water) { var q = waterQ(H, x, y); if (q < 1.25 && !dry && puttSurf(H, x, y) === 'water') h = Math.min(h, H.waterLevel - 0.06 - 0.35 * sstep(1, 0.6, q)); else if (q < 1.4) h -= 0.08 * (1 - sstep(0.95, 1.4, q)); } // soft dip toward the bank (a narrow one made a 9 cm step on the pads) // soft dip toward the bank (a narrow one made a 9 cm step on the pads)
     return h;
   }
   function puttSurf(H, x, y) {
@@ -276,8 +276,8 @@
   function corr(H, x, y) { var best = null; for (var i = 0; i < H.lines.length; i++) { var q = segInfo(H.lines[i], x, y); if (!best || q.d - q.w < best.d - best.w) best = q; } return best; }
   function greenPlane(H, x, y) { var g = H.green, dx = x - g.c[0], dy = y - g.c[1]; return H.gElev + g.tilt[0] * dx + g.tilt[1] * dy + g.und * (Math.sin(dx * 0.16 + 1.3) * Math.cos(dy * 0.13) + 0.5 * vnoise(dx / 16, dy / 16, H.seed + 77)); }
   function waterQ(H, x, y) { var D = H.def; if (!D.water) return 9; var q = 9; D.water.shapes.forEach(function (s) { q = Math.min(q, ell(s, x, y)); }); return q; }
-  function heightAt(H, x, y) {
-    if (H.kind === 'putt') return puttHeight(H, x, y);
+  function heightAt(H, x, y, dry) {
+    if (H.kind === 'putt') return puttHeight(H, x, y, dry);
     var D = H.def, h = baseH(H, x, y);
     // tee box
     var tdx = x - H.tee.x, tdy = y - H.tee.y, ch = Math.cos(H.teeHead), sh = Math.sin(H.teeHead), tu = Math.abs(tdx * ch - tdy * sh), tv = Math.abs(tdx * sh + tdy * ch) - 2;
@@ -420,7 +420,7 @@
     if (club.putter) {
       var dPin = H.kind === 'putt' ? puttRemain(H, start.x, start.y) : Math.hypot(H.pin.x - start.x, H.pin.y - start.y), sc = H.kind === 'putt' ? puttScaleP(dPin) : puttScale(dPin);
       var target = sc * Math.min(power, 1.08) * (1 + noiseP * 0.15), sp0;
-      if (H.kind === 'putt') { var sl = surfaceAt(H, start.x, start.y); sp0 = target > 0.02 ? Math.sqrt(2 * PSURF.green.roll * G * (5 / 7) * target * (sl === 'sand' ? 0.12 : 1)) + 0.02 : 0; } // the stroke rolls `target` on the putting surface; from sand it barely gets out
+      if (H.kind === 'putt') { var sl = surfaceAt(H, start.x, start.y); sp0 = target > 0.02 ? Math.sqrt(2 * G * (5 / 7) * (PSURF.green.roll * target + (sl === 'sand' ? PSURF.sand.roll * Math.min(target * 0.25, 0.7) : 0))) + 0.02 : 0; } // the stroke rolls `target` on the putting surface; from sand it has to plough out first (a firm stroke escapes, a soft one stays)
       else sp0 = target > 0.02 ? puttSpeed(target, surfaceAt(H, start.x, start.y)) : 0;
       var dir = aim + path * 0.025 + noiseA * 0.03;
       v = [Math.sin(dir) * sp0, Math.cos(dir) * sp0, 0]; mode = 'roll';

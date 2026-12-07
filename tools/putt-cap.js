@@ -3,7 +3,7 @@
 // final card, player detail, hole detail. Reports mismatches, page errors and per-shot planning time.
 const { chromium } = require('/opt/npm-tools/node_modules/playwright');
 const fs = require('fs'), path = require('path'), ROOT = path.join(__dirname, '..', 'dist'), OUT = path.join(__dirname, '..', 'shots');
-const VW = +process.argv[2] || 390, VH = +process.argv[3] || 844;
+const VW = +process.argv[2] || 390, VH = +process.argv[3] || 844, COURSE = process.argv[4] || 'putt';
 (async () => {
   const b = await chromium.launch({ args: ['--enable-webgl', '--ignore-gpu-blocklist', '--use-angle=swiftshader'] });
   const ctx = await b.newContext({ viewport: { width: VW, height: VH }, deviceScaleFactor: 2, hasTouch: true });
@@ -13,6 +13,7 @@ const VW = +process.argv[2] || 390, VH = +process.argv[3] || 844;
   const G = (f, a) => p.evaluate(f, a), adv = n => G(n => __golf.advance(n, 0, true), n), M = () => G(() => __golf.mode());
   const shot = async n => { await G(() => __golf.render()); await p.screenshot({ path: path.join(OUT, 'putt-' + VW + '-' + n + '.png'), timeout: 120000 }); console.log('shot', n); };
   const rect = s => G(s => __golf.rect(s), s), tap = async s => { const r = await rect(s); if (!r) { console.log('no element', s); return; } await G(([x, y]) => __golf.tap(x, y), [r.x, r.y]); };
+  await G(() => __golf.check(true));
   await adv(20); await shot('00-title');
   await tap('[data-a=putt]'); await adv(4); await shot('01-menu');
   await tap('[data-a=list]'); await adv(4); await shot('02-hole-list'); await tap('.back'); await adv(3);
@@ -41,12 +42,17 @@ const VW = +process.argv[2] || 390, VH = +process.argv[3] || 844;
     await G(([x, y]) => __golf.up(x, y), [x0, py]);
     const inp = await G(() => __golf.A.inp); shots++;
     if (!inp || Math.abs(inp.power - plan.power) > 0.002 || Math.abs(inp.aim - plan.aim) > 1e-6) { mism++; console.log('  !! mismatch', JSON.stringify(inp), plan.power, plan.aim); }
-    for (let i = 0; i < 1500; i++) { const mm = await M(); if (mm !== 'downswing' && mm !== 'flight' && mm !== 'settle' && mm !== 'swing') break; await adv(4); }
+    for (let i = 0; i < 6000; i++) { const mm = await M(); if (mm !== 'downswing' && mm !== 'flight' && mm !== 'settle' && mm !== 'swing') break; if (mm === 'settle' && !seenMid['r' + st.h]) { const z = await G(() => ({ t: __golf.A.settleT, cup: __golf.A.res.out === 'cup' || __golf.A.res.holed })); if (!z.cup && z.t > 1.0) { seenMid['r' + st.h] = 1; await shot(String(11 + st.h * 2) + '-h' + (st.h + 1) + '-rest'); } }
+      await adv(1); } // every frame: the ball check runs per frame
   }
   await adv(20); await shot('30-final-card');
   await tap('.pcard'); await adv(4); await shot('31-player-detail');
   await tap('.hrow'); await adv(4); await shot('32-hole-detail');
   const fin = await G(() => { const s = __golf.A.s; return { over: s.over, scores: s.scores, pars: s.holes.map(i => window.Golf.hole(i, 'putt').par) }; });
+  const ck = await G(() => __golf.checkLog());
+  console.log('ballcheck frames', ck.n, 'max turf err m', ck.max.toFixed(4), 'fails', ck.fails.length);
+  const byK = {}; ck.fails.forEach(f => { const k = f.hole + ' ' + f.mode + ' ' + f.k; (byK[k] = byK[k] || []).push(f); }); Object.entries(byK).forEach(([k, v]) => console.log('  BALLCHECK FAIL', k, 'x' + v.length, JSON.stringify(v[0])));
   console.log('end', JSON.stringify(fin), 'shots', shots, 'mismatches', mism, 'plan ms avg', Math.round(plan_ms.reduce((a, b) => a + b, 0) / Math.max(1, plan_ms.length)), 'errors', errs.length ? errs.slice(0, 5) : 'none');
   await b.close();
+  if (ck.fails.length || errs.length) { console.log('PUTT-CAP FAILED'); process.exit(1); }
 })();

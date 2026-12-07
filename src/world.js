@@ -192,19 +192,29 @@ export function createWorld(renderer, T) {
     const b = H.bounds, Wd = b.x1 - b.x0, Ld = b.y1 - b.y0, r = rnd(H.seed), D = H.def;
     // far ground height beyond the course edge (shared by the terrain skirt)
     const farH = H.kind === 'putt' ? (x, y) => 0.15 + G.fbm(x / 90, y / 90, 9, 3) * 0.5 : (x, y) => H.teeH * 0.3 + 7 + G.fbm(x / 260, y / 260, 9, 3) * 9;
-    const hAt = (x, y) => { const e = Math.min(x - b.x0, b.x1 - x, y - b.y0, b.y1 - y); if (e < 0) return farH(x, y); const h = G.heightAt(H, x, y); return e < 30 ? farH(x, y) + (h - farH(x, y)) * sstep(0, 30, e) : h; };
+    // putting holes are only 20-46 m wide, so the old 30 m inward blend to the far ground covered the whole hole and the mesh
+    // sat up to 0.7 m off the engine's height (ball buried at address, floating on the roll): on putt holes the playable area is
+    // the engine's height exactly and the blend to the far ground happens outside the bounds
+    const hAt = H.kind === 'putt'
+      ? (x, y) => { const e = Math.min(x - b.x0, b.x1 - x, y - b.y0, b.y1 - y), h = G.heightAt(H, x, y); return e >= 0 ? h : h + (farH(x, y) - h) * sstep(0, 14, -e); }
+      : (x, y) => { const e = Math.min(x - b.x0, b.x1 - x, y - b.y0, b.y1 - y); if (e < 0) return farH(x, y); const h = G.heightAt(H, x, y); return e < 30 ? farH(x, y) + (h - farH(x, y)) * sstep(0, 30, e) : h; };
     W.hAt = hAt;
     // -- terrain: rectilinear grid, 2 m inside the course, stretching out to the horizon
-    const step = W.q >= 2 ? 3 : 2;
+    const step = H.kind === 'putt' ? 0.2 : (W.q >= 2 ? 3 : 2); // putt holes: bunker lips / mounds are a few dm wide
     const axis = (a0, a1) => { const out = []; const far = [1400, 900, 600, 400, 260, 170, 110, 70, 45, 28, 16, 8]; far.forEach(d => out.push(a0 - d)); for (let v = a0; v < a1; v += step) out.push(v); out.push(a1); far.slice().reverse().forEach(d => out.push(a1 + d)); return out; };
     const xs = axis(b.x0, b.x1), ys = axis(b.y0, b.y1), nx = xs.length, ny = ys.length;
     const pos = new Float32Array(nx * ny * 3), uv = new Float32Array(nx * ny * 2);
-    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const k = j * nx + i, x = xs[i], y = ys[j], h = hAt(x, y); pos[k * 3] = x; pos[k * 3 + 1] = h; pos[k * 3 + 2] = -y; uv[k * 2] = (x - b.x0) / Wd; uv[k * 2 + 1] = (y - b.y0) / Ld; }
+    // putting holes: the engine's ground drops straight into the water at a pad / green edge (a cliff a grid can't hold), so a
+    // water vertex next to land keeps the land's height — the land never sags under the ball and the bank falls within one cell
+    const wet = H.kind === 'putt' && D.water ? (x, y) => G.surfaceAt(H, x, y) === 'water' : null;
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const k = j * nx + i, x = xs[i], y = ys[j];
+      let h = hAt(x, y);
+      if (wet && i > 0 && j > 0 && i < nx - 1 && j < ny - 1 && wet(x, y) && (!wet(xs[i - 1], y) || !wet(xs[i + 1], y) || !wet(x, ys[j - 1]) || !wet(x, ys[j + 1]) || !wet(xs[i - 1], ys[j - 1]) || !wet(xs[i + 1], ys[j + 1]) || !wet(xs[i - 1], ys[j + 1]) || !wet(xs[i + 1], ys[j - 1]))) h = G.heightAt(H, x, y, true); pos[k * 3] = x; pos[k * 3 + 1] = h; pos[k * 3 + 2] = -y; uv[k * 2] = (x - b.x0) / Wd; uv[k * 2 + 1] = (y - b.y0) / Ld; }
     const idx = new Uint32Array((nx - 1) * (ny - 1) * 6); let q = 0;
     for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) { const a = j * nx + i, c = a + nx; idx[q++] = a; idx[q++] = a + 1; idx[q++] = c; idx[q++] = a + 1; idx[q++] = c + 1; idx[q++] = c; }
     const tg = new THREE.BufferGeometry(); tg.setAttribute('position', new THREE.BufferAttribute(pos, 3)); tg.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); tg.setIndex(new THREE.BufferAttribute(idx, 1)); tg.computeVertexNormals();
     // -- splat maps from the engine's own surface function (what you see is the lie you get) + stripes / shade / lips
-    const res = 0.7, sw = Math.ceil(Wd / res), sh = Math.ceil(Ld / res);
+    const res = H.kind === 'putt' ? 0.25 : 0.7, sw = Math.ceil(Wd / res), sh = Math.ceil(Ld / res);
     const A = new Uint8Array(sw * sh * 4), B = new Uint8Array(sw * sh * 4), C = new Uint8Array(sw * sh * 4);
     const CH = { fairway: [A, 0], rough: [A, 1], deep: [A, 2], ob: [A, 2], sand: [A, 3], green: [B, 0], fringe: [B, 1], tee: [B, 1], path: [B, 2], water: [B, 3] };
     const shade = new Float32Array(sw * sh).fill(1);
@@ -225,9 +235,9 @@ export function createWorld(renderer, T) {
       else if (s !== 'sand' && s !== 'green' && bq < 1.1) C[k + 2] = 255;
     }
     // smooth the surface masks (tent blur, ~1 m) so the shader's 0.5 threshold traces round, clean edges instead of texel steps
-    const blur = (arr, chans) => { const tmp = new Float32Array(sw * sh), Kw = [1, 2, 3, 2, 1];
-      chans.forEach(ch => { for (let j = 0; j < sh; j++) for (let i = 0; i < sw; i++) { let a = 0; for (let t = -2; t <= 2; t++) a += arr[(j * sw + clamp(i + t, 0, sw - 1)) * 4 + ch] * Kw[t + 2]; tmp[j * sw + i] = a / 9; }
-        for (let j = 0; j < sh; j++) for (let i = 0; i < sw; i++) { let a = 0; for (let t = -2; t <= 2; t++) a += tmp[clamp(j + t, 0, sh - 1) * sw + i] * Kw[t + 2]; arr[(j * sw + i) * 4 + ch] = Math.round(a / 9); } }); };
+    const blur = (arr, chans) => { const tmp = new Float32Array(sw * sh), Kw = H.kind === 'putt' ? [0, 1, 2, 1, 0] : [1, 2, 3, 2, 1], KS = H.kind === 'putt' ? 4 : 9; // putt holes: finer texels, so a tighter blur keeps the same ~0.5 m softness
+      chans.forEach(ch => { for (let j = 0; j < sh; j++) for (let i = 0; i < sw; i++) { let a = 0; for (let t = -2; t <= 2; t++) a += arr[(j * sw + clamp(i + t, 0, sw - 1)) * 4 + ch] * Kw[t + 2]; tmp[j * sw + i] = a / KS; }
+        for (let j = 0; j < sh; j++) for (let i = 0; i < sw; i++) { let a = 0; for (let t = -2; t <= 2; t++) a += tmp[clamp(j + t, 0, sh - 1) * sw + i] * Kw[t + 2]; arr[(j * sw + i) * 4 + ch] = Math.round(a / KS); } }); };
     blur(A, [0, 1, 2, 3]); blur(B, [0, 1, 2, 3]); blur(C, [2]);
     // long soft tree shadows away from the low sun + ambient occlusion under the crowns
     const off = [-SUN.x / Math.hypot(SUN.x, SUN.y), -SUN.y / Math.hypot(SUN.x, SUN.y)], tanE = Math.tan(SUN_EL);
@@ -245,11 +255,17 @@ export function createWorld(renderer, T) {
     for (let k = 0; k < sw * sh; k++) C[k * 4 + 1] = Math.round(clamp(shade[k], 0, 1) * 255);
     const mkData = d => { const t = new THREE.DataTexture(d, sw, sh, THREE.RGBAFormat); t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true; return t; };
     const sA = mkData(A), sB = mkData(B), sC = mkData(C);
+    // debug/test: which surface the splat maps paint at x,y (dominant channel), for the capture harness's ball-on-surface check
+    W.splatAt = (x, y) => { const i = clamp(Math.floor((x - b.x0) / res), 0, sw - 1), j = clamp(Math.floor((y - b.y0) / res), 0, sh - 1), k = (j * sw + i) * 4;
+      const names = ['fairway', 'rough', 'deep', 'sand', 'green', 'fringe', 'path', 'water']; let best = 0, bi = 0;
+      for (let c = 0; c < 8; c++) { const v = c < 4 ? A[k + c] : B[k + c - 4]; if (v > best) { best = v; bi = c; } } return names[bi]; };
     // -- terrain material: Lambert with the splat blend injected in place of the map lookup
     const gang = H.green.rot || 0;
     const tu = { splatB: { value: sB }, splatC: { value: sC }, tFair: { value: T.fair }, tRough: { value: T.rough }, tDeep: { value: T.deep }, tSand: { value: T.sand }, tGreen: { value: T.green }, tPath: { value: T.path }, tMacro: { value: T.macro },
       tSize: { value: new THREE.Vector2(Wd, Ld) }, tOrig: { value: new THREE.Vector2(b.x0, b.y0) }, gDir: { value: new THREE.Vector2(Math.cos(gang), Math.sin(gang)) } };
     // surface palette (sRGB): bright, saturated, one clear tonal step per cut — fairway stripes > first cut > rough > deep
+    tu.pMud = { value: H.kind === 'putt' ? new THREE.Color('#3f86a6') : new THREE.Color('#4c9a2e').multiplyScalar(0.86) }; // putting holes: the one-cell bank under the water edge is painted water, so the edge is the smooth painted line, not the mesh grid
+    tu.farCol = { value: new THREE.Color(H.kind === 'putt' ? '#5ca934' : '#3c8628').multiplyScalar(0.92) }; // putting holes: the ground round them is light mown grass, not dark deep rough
     Object.entries({ pFairL: '#84cc46', pFairD: '#70bc3a', pCut: '#5ca934', pRough: '#4c9a2e', pDeep: '#3c8628', pGreenL: '#98d94e', pGreenD: '#8ed247', pCollar: '#6fbb42', pSand: '#f6ebcc', pPath: '#cdc8bb' }).forEach(([k, v]) => { tu[k] = { value: new THREE.Color(v) }; });
     const tm = new THREE.MeshLambertMaterial({ map: sA });
     tm.onBeforeCompile = shd => {
@@ -258,7 +274,7 @@ export function createWorld(renderer, T) {
         uniform sampler2D splatB, splatC, tFair, tRough, tDeep, tSand, tGreen, tPath, tMacro; uniform vec2 tSize, tOrig, gDir;
         vec3 t2(sampler2D t, vec2 p, float a, float b) { return mix(texture2D(t, p / a).rgb, texture2D(t, p / b + 0.37).rgb, 0.4); }
         vec4 crisp(vec4 w) { vec4 f = max(fwidth(w) * 1.2, vec4(0.03)); return clamp((w - 0.5) / f * 0.5 + 0.5, 0.0, 1.0); }
-        uniform vec3 pFairL, pFairD, pCut, pRough, pDeep, pGreenL, pGreenD, pCollar, pSand, pPath;
+        uniform vec3 pFairL, pFairD, pCut, pRough, pDeep, pGreenL, pGreenD, pCollar, pSand, pPath, farCol, pMud;
         // luminance grain of a photo tile around its own average (smallest mip), scaled by k: 1 = full photo contrast, 0 = flat
         float dl(sampler2D t, vec2 p, float a, float b, float k) { const vec3 L = vec3(0.3, 0.59, 0.11); k *= 1.0 - smoothstep(0.04, 0.3, length(fwidth(p))); float m = dot(texture2D(t, vec2(0.5), 16.).rgb, L); return 1.0 + (dot(t2(t, p, a, b), L) / max(m, 1e-3) - 1.0) * k; }
         // antialiased square wave (+-1) for the green's checker mowing
@@ -283,17 +299,17 @@ export function createWorld(renderer, T) {
         vec3 cG = mix(pGreenD, pGreenL, chk) * dl(tGreen, wp, 2.6, 9.0, 0.4);
         vec3 cFr = pCollar * dl(tGreen, wp, 2.6, 9.0, 0.25) * soft;
         vec3 cP = pPath * dl(tPath, wp, 3.0, 11.0, 0.5);
-        vec3 cMud = pRough * 0.86;
+        vec3 cMud = pMud;
         vec3 col = (cF * sa.r + cR * sa.g + cD * sa.b + cS * sa.a + cG * sb.r + cFr * sb.g + cP * sb.b + cMud * sb.a) / ws;
         float lip = clamp((sc.b - 0.5) / max(fwidth(sc.b) * 1.2, 0.03) * 0.5 + 0.5, 0.0, 1.0); col = mix(col, col * 1.13 + vec3(0.01, 0.012, 0.0), lip * (1.0 - sa.a));
         float far = smoothstep(0., .04, max(max(-vMapUv.x, vMapUv.x - 1.), max(-vMapUv.y, vMapUv.y - 1.)));
-        col = mix(col, pDeep * 0.92 * mix(0.9, 1.08, mac.r), far);
+        col = mix(col, farCol * mix(0.9, 1.08, mac.r), far);
         col *= mix(0.55, 1.0, sc.g);
         col = max(mix(vec3(dot(col, vec3(0.3, 0.59, 0.11))), col, 1.3), 0.0); // saturated, sunny turf (ACES would otherwise grey it)
         diffuseColor.rgb = col;`);
     };
     W.terrainMat = tm;
-    const terrain = new THREE.Mesh(tg, tm); terrain.receiveShadow = true; holeGroup.add(terrain); W.terrain = terrain;
+    const terrain = new THREE.Mesh(tg, tm); terrain.receiveShadow = true; terrain.name = 'terrain'; holeGroup.add(terrain); W.terrain = terrain;
     // -- billboards (trees, brush, reeds, tufts, far ridges): one instanced draw from the atlas
     const BB = { pos: [], size: [], uv: [], tint: [], ph: [], n: 0, groups: {} };
     const addBB = (slot, x, y, z, h, tint, flip) => { const S = SLOT[slot]; if (!S) return; const w = h * S.aspect; BB.pos.push(x, z, -y); BB.size.push(w, h); if (flip) BB.uv.push(S.u + S.w, S.v, -S.w, S.h); else BB.uv.push(S.u, S.v, S.w, S.h); BB.tint.push(tint[0], tint[1], tint[2]); BB.ph.push(x * 0.37 + y * 0.21); BB.n++; };
@@ -304,7 +320,7 @@ export function createWorld(renderer, T) {
     // tidy pass (Dec 6 2026): no reeds, brush or grass tufts near play (the reference look is clean turf); groups stay as empty ranges
     group('reeds', () => {}); group('bush', () => {});
     // dense tree lines just outside the course, layered out to ~260 m
-    group('frame', () => { const rb2 = rnd(H.seed + 99); for (let c = 0; c < 150; c++) { const band = 14 + Math.pow(rb2(), 1.4) * 240, side = rb2(); let cx, cy; if (side < 0.5) { cx = rb2() < 0.5 ? b.x0 - band : b.x1 + band; cy = b.y0 - 120 + rb2() * (Ld + 240); } else { cy = rb2() < 0.5 ? b.y0 - band : b.y1 + band; cx = b.x0 - 120 + rb2() * (Wd + 240); }
+    group('frame', () => { const rb2 = rnd(H.seed + 99); for (let c = 0; c < 150; c++) { const band = (H.kind === 'putt' ? 32 : 14) + Math.pow(rb2(), 1.4) * 240, side = rb2(); let cx, cy; if (side < 0.5) { cx = rb2() < 0.5 ? b.x0 - band : b.x1 + band; cy = b.y0 - 120 + rb2() * (Ld + 240); } else { cy = rb2() < 0.5 ? b.y0 - band : b.y1 + band; cx = b.x0 - 120 + rb2() * (Wd + 240); }
       // tidy clusters: one species per clump (oaks, a stand of palms, or mesquite), 5-11 trees in a 7-15 m blob
       const tp = rb2() < 0.8 ? 'oak' : rb2() < 0.5 ? 'palm' : 'mesq', n = 5 + Math.floor(rb2() * 7), rad = 7 + rb2() * 8; for (let k = 0; k < n; k++) { const a = rb2() * 6.283, d = Math.sqrt(rb2()) * rad, x = cx + Math.cos(a) * d, y = cy + Math.sin(a) * d; addBB(tp, x, y, hAt(x, y) - 0.2, (tp === 'palm' ? 12 : tp === 'oak' ? 8.5 : 7) * (0.85 + rb2() * 0.4), tintOf(tp).map(v => v * 0.95), rb2() < 0.5); } } });
     // far ridges: rings of hills with trees along the crests, hazier with distance
@@ -325,8 +341,12 @@ export function createWorld(renderer, T) {
     W.water = null;
     if (D.water) {
       const wb = { x0: 1e9, x1: -1e9, y0: 1e9, y1: -1e9 }; D.water.shapes.forEach(s2 => { const m = Math.max(s2[2], s2[3]) * 1.3; wb.x0 = Math.min(wb.x0, s2[0] - m); wb.x1 = Math.max(wb.x1, s2[0] + m); wb.y0 = Math.min(wb.y0, s2[1] - m); wb.y1 = Math.max(wb.y1, s2[1] + m); });
-      const st = 1.5, wx = Math.ceil((wb.x1 - wb.x0) / st) + 1, wy = Math.ceil((wb.y1 - wb.y0) / st) + 1, wpos = new Float32Array(wx * wy * 3), wd = new Float32Array(wx * wy), wq = new Float32Array(wx * wy), keep = new Uint8Array(wx * wy);
-      for (let j = 0; j < wy; j++) for (let i = 0; i < wx; i++) { const x = wb.x0 + i * st, y = wb.y0 + j * st, k = j * wx + i; wpos[k * 3] = x; wpos[k * 3 + 1] = H.waterLevel; wpos[k * 3 + 2] = -y; wd[k] = H.waterLevel - G.heightAt(H, x, y); wq[k] = G.waterQ(H, x, y); keep[k] = wq[k] < 1.6 ? 1 : 0; /* generous mesh: the shoreline is cut smoothly in the shader from the interpolated waterQ, not by dropped triangles */ }
+      const st = H.kind === 'putt' ? 0.2 : 1.5, wx = Math.ceil((wb.x1 - wb.x0) / st) + 1, wy = Math.ceil((wb.y1 - wb.y0) / st) + 1, wpos = new Float32Array(wx * wy * 3), wd = new Float32Array(wx * wy), wq = new Float32Array(wx * wy), keep = new Uint8Array(wx * wy);
+      for (let j = 0; j < wy; j++) for (let i = 0; i < wx; i++) { const x = wb.x0 + i * st, y = wb.y0 + j * st, k = j * wx + i; wpos[k * 3] = x; wpos[k * 3 + 1] = H.waterLevel; wpos[k * 3 + 2] = -y; wd[k] = H.waterLevel - G.heightAt(H, x, y); wq[k] = G.waterQ(H, x, y);
+        if (H.kind === 'putt') { // putting holes: the water ends exactly where the engine's water ends (pads, bunkers and greens cut it), from a 3x3 coverage field so the edge is smooth, not stepped
+          let cov = 0; for (let a2 = -1; a2 <= 1; a2++) for (let b2 = -1; b2 <= 1; b2++) if (G.surfaceAt(H, x + a2 * st / 3, y + b2 * st / 3) === 'water') cov++;
+          cov /= 9; wq[k] = 1.02 - (cov - 0.5) * 0.5; wd[k] = Math.max(0.25, wd[k]); }
+        keep[k] = wq[k] < 1.6 ? 1 : 0; /* generous mesh: the shoreline is cut smoothly in the shader from the interpolated waterQ, not by dropped triangles */ }
       const wi = []; for (let j = 0; j < wy - 1; j++) for (let i = 0; i < wx - 1; i++) { const a = j * wx + i, c = a + wx; if (keep[a] || keep[a + 1] || keep[c] || keep[c + 1]) wi.push(a, a + 1, c, a + 1, c + 1, c); }
       const wg = new THREE.BufferGeometry(); wg.setAttribute('position', new THREE.BufferAttribute(wpos, 3)); wg.setAttribute('depth', new THREE.BufferAttribute(wd, 1)); wg.setAttribute('wq', new THREE.BufferAttribute(wq, 1)); wg.setIndex(wi);
       const wu = THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { time: { value: 0 }, nTex: { value: null }, sunDir: { value: SUN3 }, hq: { value: 1 } }]);
@@ -432,9 +452,9 @@ export function createWorld(renderer, T) {
     for (let y = -R; y <= R; y += 1) for (let x = -R; x < R; x += 0.5) { const ax = g.c[0] + x, ay = g.c[1] + y; if (!ok(ax, ay) || !ok(ax + 0.5, ay)) continue; pts.push(...V3(ax, ay, G.heightAt(H, ax, ay) + 0.02).toArray(), ...V3(ax + 0.5, ay, G.heightAt(H, ax + 0.5, ay) + 0.02).toArray()); cols.push(...colAt(ax, ay), ...colAt(ax + 0.5, ay)); }
     const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3)); gg.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
     const grid = new THREE.LineSegments(gg, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.55, depthWrite: false }));
-    const FN = 240, fp = new Float32Array(FN * 3), fd = []; for (let i = 0; i < FN; i++) fd.push({ x: 0, y: 0, life: 0 });
+    const FN = 70, fp = new Float32Array(FN * 3), fd = []; for (let i = 0; i < FN; i++) fd.push({ x: 0, y: 0, life: 0 });
     const fgeo = new THREE.BufferGeometry(); fgeo.setAttribute('position', new THREE.BufferAttribute(fp, 3));
-    const flow = new THREE.Points(fgeo, new THREE.PointsMaterial({ size: 5, sizeAttenuation: false, color: 0xffffff, map: T.soft, transparent: true, depthWrite: false, opacity: 0.95 }));
+    const flow = new THREE.Points(fgeo, new THREE.PointsMaterial({ size: 3.5, sizeAttenuation: false, color: 0xffffff, map: T.soft, transparent: true, depthWrite: false, opacity: 0.6 }));
     flow.frustumCulled = false; grid.frustumCulled = false;
     const grp = new THREE.Group(); grp.add(grid); grp.add(flow); grp.visible = !!W.gridOn; holeGroup.add(grp); W.gridG = grp; W.flow = { pts: fd, geo: fgeo, R: R };
   };
@@ -460,13 +480,14 @@ export function createWorld(renderer, T) {
   // ---------------------------------------------------------------- ball
   const lastB = new THREE.Vector3(); let haveB = false;
   W.setBall = (x, y, z, cam, color) => {
-    const np = V3(x, y, z + G.BALL_R);
-    if (haveB) { const dv = np.clone().sub(lastB); dv.y = 0; const L = dv.length(); if (L > 1e-5 && L < 3) { const ax = new THREE.Vector3(dv.z, 0, -dv.x).normalize(); W.ball.rotateOnWorldAxis(ax, L / G.BALL_R); } } // roll without slipping
+    // keep the ball readable at distance: at least ballPx radius on screen. The enlarged ball still rests ON the turf (centre
+    // raised by its drawn radius) — centring it at the real radius sank a scaled-up ball half into the green.
+    const d0 = cam ? cam.position.distanceTo(V3(x, y, z)) : 10, px = cam ? (window.innerHeight / 2) / Math.tan(cam.fov * Math.PI / 360) : 800;
+    const s = Math.max(1, (W.ballPx || 3) * d0 / px / G.BALL_R); W.ball.scale.setScalar(s);
+    const np = V3(x, y, z + G.BALL_R * s);
+    if (haveB) { const dv = np.clone().sub(lastB); dv.y = 0; const L = dv.length(); if (L > 1e-5 && L < 3) { const ax = new THREE.Vector3(dv.z, 0, -dv.x).normalize(); W.ball.rotateOnWorldAxis(ax, L / (G.BALL_R * s)); } } // roll without slipping
     lastB.copy(np); haveB = true;
     W.ball.position.copy(np);
-    // keep the ball readable at distance: at least ~2.5 px radius
-    const d = cam ? cam.position.distanceTo(W.ball.position) : 10, px = cam ? (window.innerHeight / 2) / Math.tan(cam.fov * Math.PI / 360) : 800;
-    const s = Math.max(1, (W.ballPx || 2.6) * d / px / G.BALL_R); W.ball.scale.setScalar(s);
     const H = W.hole, g = H ? (G.surfaceAt(H, x, y) === 'water' ? H.waterLevel : G.heightAt(H, x, y)) : 0, hag = Math.max(0, z - g);
     W.blob.position.copy(V3(x, y, g + 0.03)); const bs = Math.max(G.BALL_R * 1.4 * s, 0.06 + hag * 0.03); W.blob.scale.setScalar(bs); W.blob.material.opacity = clamp(0.55 - hag * 0.012, 0.12, 0.55);
     if (color) W.ball.material.color.set(color);

@@ -112,6 +112,7 @@ const SEED = process.env.SEED || 7;
   // ================= 2) pass & play, two players, three holes
   await p.evaluate(() => { try { localStorage.setItem('lsl-practiced', '1'); } catch (e) {} });
   await boot('http://golf.local/golf/?seed=' + SEED);
+  await G(() => window.__golf.check(true)); // per-frame ball-on-turf / visibility check (main course)
   await adv(4);
   await tap('[data-a=pass]'); await adv(6);
   await p.evaluate(() => { const ins = document.querySelectorAll('.prow input'); ins[0].value = 'Tex'; ins[0].dispatchEvent(new Event('input')); ins[1].value = 'Rosa'; ins[1].dispatchEvent(new Event('input')); });
@@ -154,6 +155,9 @@ const SEED = process.env.SEED || 7;
     execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-framerate', '30', '-i', FR + '/%05d.jpg', '-c:v', 'libvpx-vp9', '-crf', '34', '-b:v', '0', '-deadline', 'good', '-cpu-used', '5', '-row-mt', '1', '-pix_fmt', 'yuv420p', out]);
     console.log('video', out, fr, 'frames', (fr / 30).toFixed(1) + ' s');
   }
+  { const ck = await G(() => window.__golf.checkLog()), gr = ck.fails.filter(f => f.surf === 'green' || f.surf === 'fringe'), byK = {};
+    ck.fails.forEach(f => { const k = f.hole + ' ' + f.mode + ' ' + f.k + ' ' + f.surf; (byK[k] = byK[k] || []).push(f); });
+    console.log('ballcheck frames', ck.n, 'max turf err m', ck.max.toFixed(4), 'fails', ck.fails.length, 'on greens', gr.length); Object.entries(byK).forEach(([k, v]) => console.log('  ballcheck', k, 'x' + v.length, JSON.stringify(v[0]))); }
   console.log('errors:', errs.length ? errs.slice(0, 10) : 'none');
   await b.close();
 })();
