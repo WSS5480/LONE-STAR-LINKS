@@ -176,7 +176,7 @@ export class Golfer {
     const wood = new THREE.Mesh(new THREE.SphereGeometry(0.062, 18, 12), new THREE.MeshStandardMaterial({ color: 0x1b1d22, metalness: 0.5, roughness: 0.3 })); wood.scale.set(1.3, 0.62, 1.05); wood.position.set(0.02, 0, 0);
     const iron = new THREE.Mesh(new THREE.BoxGeometry(0.078, 0.052, 0.018), new THREE.MeshStandardMaterial({ color: 0xd9dde2, metalness: 0.9, roughness: 0.22 })); iron.position.set(0.03, 0, 0);
     const putter = new THREE.Mesh(new THREE.BoxGeometry(0.105, 0.026, 0.032), new THREE.MeshStandardMaterial({ color: 0x9aa0a8, metalness: 0.9, roughness: 0.3 })); putter.position.set(0.04, 0, 0);
-    this.heads = { wood, iron, putter }; Object.values(this.heads).forEach(h => { h.castShadow = true; this.clubHead.add(h); });
+    this.heads = { wood, iron, putter }; Object.values(this.heads).forEach(h => { h.castShadow = true; h.userData.thin = true; this.clubHead.add(h); }); // round 12: the head sits at the ball by design; a few cm can't hide it (no ghosting / occlusion for it)
     // soft contact shadow under the feet (the sun's shadow map does the long shadow)
     const cs = document.createElement('canvas'); cs.width = cs.height = 64; const cx = cs.getContext('2d'), gr = cx.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(0,0,0,0.45)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); cx.fillStyle = gr; cx.fillRect(0, 0, 64, 64);
     this.contact = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(cs), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 })); this.contact.rotation.x = -Math.PI / 2; this.contact.renderOrder = 2; this.group.add(this.contact);
@@ -190,6 +190,9 @@ export class Golfer {
   }
   setClub(id) { this.club = id; const C = window.Golf.CLUB[id]; this.len = C ? C.len : 0.95; this.putt = id === 'PT'; this.heads.wood.visible = /DR|3W|5W/.test(id); this.heads.iron.visible = !this.heads.wood.visible && !this.putt; this.heads.putter.visible = this.putt; }
   place(pos, aim) { this.group.position.copy(pos); this.group.rotation.y = Math.PI - aim; }
+  // round 12: stance for the lie. sand = feet worked down into the sand, a wider base, a little more knee flex; dz = how far the ground
+  // under the feet sits above (+) or below (-) the ball, so the feet stand on the bowl floor or the slope rather than floating / buried
+  setStance(o) { o = o || {}; const n = { sand: !!o.sand, dz: Math.max(-0.25, Math.min(0.25, o.dz || 0)) }; if (this.st && this.st.sand === n.sand && Math.abs(this.st.dz - n.dz) < 1e-4) return; this.st = n; this.pose(); }
   react(kind) { this.reactKind = kind; this.reactK = 0; this.reactT = 0; }
   // idle life at address (breathing, an occasional waggle) and the post-shot reaction, advanced by the app each frame
   update(dt, atAddress) {
@@ -209,8 +212,9 @@ export class Golfer {
     const F = V(-1, 0, 0); // facing the ball
     const breath = this.idle * 0.004;
     // lower body: athletic knee flex, weight shift, trail heel up in the finish
-    const pel = p ? V(0.6, 0.95, wz) : V(0.92 + reach, 0.9 + rise * 0.05, wz);
-    const ank = (z) => V(p ? 0.47 : 0.8 + reach, 0.075, z), footL = ank(p ? 0.16 : 0.22), footR = ank(p ? -0.16 : -0.22);
+    const st = this.st || {}, sk = !p && st.sand ? 1 : 0, gz = p ? 0 : (st.dz || 0); // stance for the lie (setStance)
+    const pel = p ? V(0.6, 0.95, wz) : V(0.92 + reach, 0.9 + rise * 0.05 - 0.035 * sk + gz * 0.85, wz);
+    const ank = (z) => V(p ? 0.47 : 0.8 + reach, 0.075 - 0.04 * sk + gz, z), footL = ank(p ? 0.16 : 0.22 + 0.05 * sk), footR = ank(p ? -0.16 : -0.22 - 0.05 * sk);
     const hipF = F.clone().applyAxisAngle(V(0, 1, 0), hp), hipSide = V(0, 0, 1).applyAxisAngle(V(0, 1, 0), hp);
     const hipL = pel.clone().addScaledVector(hipSide, 0.1).add(V(0, -0.06, 0)), hipR = pel.clone().addScaledVector(hipSide, -0.1).add(V(0, -0.06, 0));
     // spine tilted from the hips toward the ball, straightening into the finish; after a bad shot it slumps
@@ -268,7 +272,7 @@ export class Golfer {
     this.shaft.position.copy(hands).addScaledVector(sd, 0.5); this.shaft.quaternion.setFromUnitVectors(V(0, 1, 0), sd.clone().normalize()); this.shaft.scale.set(1, sd.length(), 1);
     this.grip.position.copy(hands).addScaledVector(clubDir, 0.06); this.grip.quaternion.copy(this.shaft.quaternion);
     this.clubHead.position.copy(headPos); this.clubHead.quaternion.copy(this.shaft.quaternion);
-    this.contact.position.set(p ? 0.5 : 0.82 + reach, 0.02, 0); this.contact.scale.set(0.95, 0.75, 1);
+    this.contact.position.set(p ? 0.5 : 0.82 + reach, 0.02 + gz - 0.02 * sk, 0); this.contact.scale.set(0.95, 0.75 + 0.15 * sk, 1);
   }
   set(u) { this.u = u; if (u < 0.99 && this.reactKind) { this.reactKind = null; this.reactK = 0; } this.pose(); }
   useSheet() { /* painted-sheet path retired in round 3 (the generated sheet was unusable); the 3D figure is always used */ }

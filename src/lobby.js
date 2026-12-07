@@ -20,6 +20,7 @@ const css = `
 #lobby .note { font-size:12.5px; color:#b9c9b0; font-weight:700; text-align:center; margin-top:8px; }
 #lobby .modes { display:flex; flex-direction:column; gap:8px; margin:4px 0 6px; }
 #lobby .mode { text-align:left; padding:10px 12px; border-radius:12px; border:2px solid rgba(255,255,255,0.12); background:rgba(255,255,255,0.05); color:#fff; font-weight:900; font-size:15px; }
+#lobby .pgrid { display:grid; grid-template-columns:1fr 1fr; gap:6px; margin:4px 0 6px; } #lobby .pgrid .mode { padding:8px 10px; font-size:13px; }
 #lobby .mode small { display:block; font-weight:700; font-size:11.5px; color:#b9c9b0; margin-top:2px; }
 #lobby .mode.on { border-color:var(--gold); background:rgba(255,207,63,0.12); }
 #lobby .gcard { display:block; width:100%; text-align:left; padding:12px; margin:8px 0; border-radius:12px; background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.1); color:#fff; position:relative; font-family:inherit; }
@@ -114,11 +115,11 @@ export function createLobby(o) {
     }, () => { if (L.stage === 'games') el.querySelector('.msg').textContent = "Can't reach the game server — try again in a minute"; });
   }
   function newGame(msg) {
-    L.stage = 'new'; let mode = 'anytime', course = ({ putt: 'famous', famous: 'famous', classic: 'classic', putt18: 'putt18' })[window.LSL_COURSE] || 'main';
+    L.stage = 'new'; let mode = 'anytime', course = ({ putt: 'famous', famous: 'famous', classic: 'classic', texas: 'texas', park: 'park', putt18: 'putt18', back18: 'back18', resaca: 'resaca', padre: 'padre', ranch18: 'ranch18' })[window.LSL_COURSE] || 'resaca';
     const el = sheet(`<h2>NEW GAME</h2><div class="tip1">Name your game</div>${nameRow()}
       <div class="lbl">GAME NAME</div><input class="tin gname" maxlength="24" placeholder="${esc((me.name || 'My') + "'s game")}" aria-label="Game name">
       <div class="lbl">HOW YOU PLAY</div><div class="modes"><button class="mode on" data-m="anytime">TAKE TURNS ANYTIME<small>Play your shot whenever you open the game. Turn alerts tell you when you're up.</small></button><button class="mode" data-m="live">PLAY LIVE<small>Everyone on at the same time. 90 seconds a shot.</small></button></div>
-      <div class="lbl">COURSE</div><div class="modes"><button class="mode crs ${course === 'main' ? 'on' : ''}" data-c="main">RESACA RANCH<small>3 holes, full swings</small></button><button class="mode crs ${course === 'famous' ? 'on' : ''}" data-c="famous">FAMOUS NINE<small>Putting · 9 famous holes · the gentler course</small></button><button class="mode crs ${course === 'classic' ? 'on' : ''}" data-c="classic">CLASSIC GREENS<small>Putting · 9 classic green designs · the harder course</small></button><button class="mode crs ${course === 'putt18' ? 'on' : ''}" data-c="putt18">PUTTING 18<small>Both putting courses back to back</small></button></div>
+      <div class="lbl">COURSE · FULL SWINGS</div><div class="modes"><div class="pgrid">${[['resaca', 'RESACA RANCH', '9 holes · ranch'], ['padre', 'PADRE DUNES', '9 holes · links']].map(([k, n, t]) => `<button class="mode crs ${course === k ? 'on' : ''}" data-c="${k}">${n}<small>${t}</small></button>`).join('')}</div><button class="mode crs ${course === 'ranch18' ? 'on' : ''}" data-c="ranch18">FULL 18<small>Resaca Ranch out, Padre Dunes home</small></button><div class="lbl" style="margin-top:6px">PUTTING · PUTTER ONLY</div><div class="pgrid">${[['park', 'PUTT PARK', '1 · gentlest'], ['famous', 'FAMOUS NINE', '2 · gentle'], ['texas', 'TEXAS NINE', '3 · tougher'], ['classic', 'CLASSIC GREENS', '4 · hardest'], ['putt18', 'PUTTING 18', 'Famous + Classic'], ['back18', 'BACK NINE 18', 'Texas + Putt Park']].map(([k, n, t]) => `<button class="mode crs ${course === k ? 'on' : ''}" data-c="${k}">${n}<small>${t}</small></button>`).join('')}</div></div>
       <div class="msg">${esc(msg || '')}</div><button class="btn" data-a="go">CREATE GAME</button>`, () => myGames());
     const take = bindName(el), gn = el.querySelector('.gname');
     el.querySelector('input.nm').oninput = e => { gn.placeholder = (e.target.value.trim() || 'My') + "'s game"; };
@@ -168,7 +169,7 @@ export function createLobby(o) {
     r.players.forEach(p => P.appendChild($(`<div class="pcard"><span class="dot" style="background:${p.color};width:18px;height:18px"></span><div class="nm"><b>${esc(p.name)}${p.seat === r.host ? '<span class="tag">HOST</span>' : ''}</b><span>${p.seat === seat ? 'You' : 'Joined'}${p.online && p.seat !== seat ? ' · here now' : ''}</span></div></div>`)));
     el.querySelector('[data-a=share]').onclick = () => share(r, el.querySelector('.share'));
     el.querySelector('[data-a=quit]').onclick = () => { const code = r.code, t = r.title; L.net.leaveGame().then(() => { forgetGame(code); L.room = null; myGames('You left ' + (t || 'the game')); }); };
-    const sb = el.querySelector('[data-a=start]'); if (sb) sb.onclick = () => { if (n >= 2) { sb.disabled = true; let course = 'main'; try { course = JSON.parse(localStorage.getItem('lsl-courses') || '{}')[L.room.code] || 'main'; } catch (e2) {} L.net.start({ skins: true, ctp: true, course }).catch(() => {}); } };
+    const sb = el.querySelector('[data-a=start]'); if (sb) sb.onclick = () => { if (n >= 2) { sb.disabled = true; let course = 'resaca'; try { course = JSON.parse(localStorage.getItem('lsl-courses') || '{}')[L.room.code] || 'resaca'; } catch (e2) {} L.net.start({ skins: true, ctp: true, course }).catch(() => {}); } };
   }
   function inviteUrl(code) { return location.origin + location.pathname.replace(/[^/]*$/, '') + '?join=' + code; } // ".../golf/?join=CODE" (trailing slash kept)
   function share(r, out) {

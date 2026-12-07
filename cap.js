@@ -102,7 +102,7 @@ const SEED = process.env.SEED || 7;
   await boot('http://golf.local/golf/?seed=' + SEED);
   await adv(VIDEO ? 60 : 40); await shot('title'); if (VIDEO) rec = false;
   if (!VIDEO) {
-    await tap('[data-a=solo]'); await adv(20); await shot('practice-tee');
+    await tap('[data-a=solo]'); await adv(4); await tap('.ccard[data-c=resaca]'); await adv(20); await shot('practice-tee'); // round 13: PLAY opens the course menu first
     // step 1 aim drag, step 2-3 pull + flick (performed by the planner as a normal shot)
     await G(([x, y]) => window.__golf.down(x, y), [VW * 0.5, VH * 0.35]); for (let i = 1; i <= 6; i++) { await G(([x, y]) => window.__golf.move(x, y), [VW * 0.5 + i * 9, VH * 0.35]); await adv(1); } await G(([x, y]) => window.__golf.up(x, y), [VW * 0.5 + 54, VH * 0.35]); await adv(4);
     await shot('practice-step2');
@@ -117,6 +117,7 @@ const SEED = process.env.SEED || 7;
   await tap('[data-a=pass]'); await adv(6);
   await p.evaluate(() => { const ins = document.querySelectorAll('.prow input'); ins[0].value = 'Tex'; ins[0].dispatchEvent(new Event('input')); ins[1].value = 'Rosa'; ins[1].dispatchEvent(new Event('input')); });
   await adv(2); if (!VIDEO) await shot('pass-and-play-setup');
+  await p.evaluate(() => { window.__golf.A.cfg.course = 'main'; }); // round 13: these scenarios are written for the original three holes (the legacy 'main' key)
   await tap('.go'); await adv(6);
   const screens = { fly: 'flyover', hand: 'handoff', card: 'scorecard-hole' };
   let shots = 0, holedCaps = 0, recN = 0;

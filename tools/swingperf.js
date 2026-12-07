@@ -7,7 +7,7 @@ const fs = require('fs'), path = require('path'), ROOT = path.join(__dirname, '.
   await ctx.route('http://golf.local/**', r => { let u = new URL(r.request().url()).pathname.replace(/^\/golf/, ''); if (u.endsWith('/')) u += 'index.html'; const f = path.join(ROOT, u); if (!fs.existsSync(f)) return r.fulfill({ status: 404, body: 'nf' }); const e = path.extname(f); r.fulfill({ status: 200, body: fs.readFileSync(f), headers: { 'content-type': { '.js': 'application/javascript', '.html': 'text/html', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.png': 'image/png' }[e] || 'application/octet-stream' } }); });
   const p = await ctx.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.message));
   await p.goto('http://golf.local/golf/?nopractice&nopost&q=3' + (process.argv[2] || '')); await p.waitForFunction(() => window.__golf && __golf.mode() === 'title', null, { timeout: 60000 });
-  await p.evaluate(() => { const r = __golf.rect('[data-a=solo]'); __golf.tap(r.x, r.y); });
+  await p.evaluate(() => { const r = __golf.rect('[data-a=solo]'); __golf.tap(r.x, r.y); __golf.advance(3, 0, true); const cc = __golf.rect('.ccard[data-c=resaca]'); if (cc) __golf.tap(cc.x, cc.y); /* round 13: course menu */ });
   await p.waitForFunction(() => __golf.mode() === 'flyover', null, { timeout: 20000 }); await p.evaluate(() => { const r = __golf.rect('#skip'); __golf.tap(r.x, r.y); });
   await p.waitForFunction(() => __golf.mode() === 'aim', null, { timeout: 20000 }); await p.waitForTimeout(1500);
   // software GL here renders a frame in ~0.5 s, so wall-clock frame intervals are meaningless in this sandbox. Instead the swing

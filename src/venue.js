@@ -24,8 +24,9 @@ const M4 = (x, y, z, ry, sx, sy, sz) => new THREE.Matrix4().compose(V3(x, y, z),
 
 // where the neighbouring holes, the palms and the far trees go (world.js plants the billboards; buildVenue draws the rest)
 export function venueLayout(H) {
-  const n = H.n, b = H.bounds, D = H.def, gapL = D.stadium || G.PUTT.holes[(n + 17) % 18].stadium ? 4 : -1.2, gapR = D.stadium || G.PUTT.holes[(n + 1) % 18].stadium ? 4 : -1.2; // bounds carry ~4 m of path and lawn: a negative gap sets the holes ~5.5 m apart
-  const L = G.hole((n + 17) % 18, 'putt'), R = G.hole((n + 1) % 18, 'putt');
+  const n = H.n, b = H.bounds, D = H.def, base = n - n % 9, pv = base + (n % 9 + 8) % 9, nx = base + (n % 9 + 1) % 9; // neighbours: the holes before and after in the same nine (round 13: four nines)
+  const gapL = D.stadium || G.PUTT.holes[pv].stadium ? 4 : -1.2, gapR = D.stadium || G.PUTT.holes[nx].stadium ? 4 : -1.2; // bounds carry ~4 m of path and lawn: a negative gap sets the holes ~5.5 m apart
+  const L = G.hole(pv, 'putt'), R = G.hole(nx, 'putt');
   const nbs = [{ H: L, ox: b.x0 - gapL - L.bounds.x1, oy: -1.5 }, { H: R, ox: b.x1 + gapR - R.bounds.x0, oy: 1.5 }];
   const r = rnd(H.seed * 7 + 3), palms = [], oaks = [];
   const clear = (x, y) => G.playE(H, x, y) > H.bankW + 2.2 && nbs.every(nb => G.playE(nb.H, x - nb.ox, y - nb.oy) > nb.H.bankW + 2.2);
@@ -87,7 +88,7 @@ export function buildVenue(ctx) {
     for (let y = b.y0 + 0.4; y < b.y1 - 0.4; y += 0.45) for (let x = b.x0 + 0.4; x < b.x1 - 0.4; x += 0.45) { const e = G.playE(H, x, y); if (e < e0 || e > e1 || G.surfaceAt(H, x, y) === 'water' || Math.hypot(x - tx, y - ty) < 2.2) continue; if (pts.some(p => Math.abs(p[0] - x) < R2 && Math.abs(p[1] - y) < R2 && Math.hypot(p[0] - x, p[1] - y) < R2)) continue; pts.push([x, y]); if (pts.length > 90) break; }
     if (pts.length) { const geo = new THREE.IcosahedronGeometry(1, 1), im = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ color: 0xffffff }), pts.length), m = new THREE.Matrix4(), q = new THREE.Quaternion(), c = new THREE.Color();
       const az = ['#e8418f', '#f26fb0', '#ffffff', '#c22d7a', '#f59ac6'];
-      pts.forEach((p, i) => { const s = (D.azalea ? 0.42 : 0.34) + r() * 0.14; m.compose(V3(p[0], p[1], ground(p[0], p[1]) + s * 0.55), q, new THREE.Vector3(s, s * 0.8, s)); im.setMatrixAt(i, m); c.set(D.azalea && r() < 0.8 ? az[(r() * az.length) | 0] : r() < 0.5 ? '#3f7d2a' : '#356f23'); im.setColorAt(i, c); });
+      pts.forEach((p, i) => { const s = (D.azalea ? 0.42 : 0.34) + r() * 0.14; m.compose(V3(p[0], p[1], ground(p[0], p[1]) + s * 0.55), q, new THREE.Vector3(s, s * 0.8, s)); im.setMatrixAt(i, m); const fl = ['#ff5a5f', '#ffd23f', '#ffffff', '#ff8fd0', '#7bd3ff'], dry = ['#5f7a33', '#6b8438', '#55702c']; c.set(D.azalea && r() < 0.8 ? az[(r() * az.length) | 0] : D.site === 'park' && r() < 0.55 ? fl[(r() * fl.length) | 0] : D.site === 'texas' ? dry[(r() * dry.length) | 0] : r() < 0.5 ? '#3f7d2a' : '#356f23'); /* Putt Park: flower beds; Texas Nine: dry olive brush */ im.setColorAt(i, c); });
       im.castShadow = true; im.receiveShadow = true; im.userData.thin = true; group.add(im); } }
   // -- string lights on poles along both sides and across the back
   { const poles = [], wires = [], bulbs = [], sides = [b.x0 + 0.9, b.x1 - 0.9];
@@ -107,7 +108,7 @@ export function buildVenue(ctx) {
     for (let k = -3; k <= 3; k++) bag.add(new THREE.BoxGeometry(1.6, 0.45, 0.5), M4(cx + k * 2.1, py - 3.4, pz + 0.23), '#7a5a3a'); // planters along the front
     for (let k = -3; k <= 3; k++) bag.add(new THREE.IcosahedronGeometry(0.32, 1), M4(cx + k * 2.1, py - 3.4, pz + 0.62, 0, 2.2, 0.9, 0.9), '#3f7d2a');
     const sx = cx, sy = py + 2.6, sz = pz + 1.6; bag.add(new THREE.BoxGeometry(0.16, 4.4, 0.16), M4(sx - 2.9, sy, sz + 0.6), '#25282c'); bag.add(new THREE.BoxGeometry(0.16, 4.4, 0.16), M4(sx + 2.9, sy, sz + 0.6), '#25282c'); bag.add(new THREE.BoxGeometry(6.2, 3.6, 0.22), M4(sx, sy + 0.08, sz + 1.9), '#16181b');
-    const course = (G.PCOURSES.classic.holes.indexOf(H.n) >= 0 ? 'CLASSIC GREENS' : 'FAMOUS NINE');
+    const course = (['famous', 'classic', 'texas', 'park'].map(k => G.PCOURSES[k]).find(c => c.holes.indexOf(H.n) >= 0) || G.PCOURSES.famous).short;
     const t = canvasTex(1024, 576, (x, w, h) => { const g = x.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#0f3d6e'); g.addColorStop(1, '#0a2340'); x.fillStyle = g; x.fillRect(0, 0, w, h);
       x.fillStyle = '#ffcf3f'; x.textAlign = 'center'; x.font = 'italic 900 92px system-ui, sans-serif'; x.fillText('LONE STAR LINKS', w / 2, 140); x.fillStyle = '#fff'; x.font = '900 60px system-ui, sans-serif'; x.fillText(course, w / 2, 250);
       x.fillStyle = '#7fd4ff'; x.font = 'italic 900 78px system-ui, sans-serif'; let nm = 'HOLE ' + num + ' · ' + (H.name || '').toUpperCase(), fs = 78; while (x.measureText(nm).width > w - 80 && fs > 40) { fs -= 4; x.font = 'italic 900 ' + fs + 'px system-ui, sans-serif'; } x.fillText(nm, w / 2, 400); x.fillStyle = '#fff'; x.font = '900 52px system-ui, sans-serif'; x.fillText('PAR ' + H.par, w / 2, 500); });

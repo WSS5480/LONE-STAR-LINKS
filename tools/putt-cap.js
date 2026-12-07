@@ -5,7 +5,7 @@
 // no terrain between camera and ball). Player 1's tee putt is deliberately left awkward (at the foot of a wrinkle / off the green) so
 // every hole gets an awkward second putt. Exits non-zero on any check failure, input mismatch or page error.
 const { chromium } = require('/opt/npm-tools/node_modules/playwright');
-const fs = require('fs'), path = require('path'), ROOT = path.join(__dirname, '..', 'dist'), OUT = path.join(__dirname, '..', 'shots');
+const fs = require('fs'), path = require('path'), ROOT = process.env.DIST || path.join(__dirname, '..', 'dist'), OUT = path.join(__dirname, '..', 'shots');
 const VW = +process.argv[2] || 390, VH = +process.argv[3] || 844, COURSE = process.argv[4] || 'famous';
 (async () => {
   const b = await chromium.launch({ args: ['--enable-webgl', '--ignore-gpu-blocklist', '--use-angle=swiftshader'] });

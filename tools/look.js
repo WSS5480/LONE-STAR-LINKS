@@ -9,7 +9,7 @@ const ROOT = path.join(__dirname, '..', 'dist'), VW = +process.argv[2] || 390, V
   const p = await ctx.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()); });
   await p.goto('http://golf.local/golf/?seed=3&nopractice'); await p.waitForFunction(() => window.__golf && window.__golf.mode() === 'title', null, { timeout: 60000 });
   const shot = async n => { await p.evaluate(() => __golf.render()); await p.screenshot({ path: '/tmp/look-' + n + '.png', timeout: 120000 }); console.log(n); };
-  await p.evaluate(() => { const r = __golf.rect('[data-a=solo]'); __golf.tap(r.x, r.y); __golf.advance(5, 0, true); __golf.tap(__golf.rect('#skip').x, __golf.rect('#skip').y); __golf.advance(20, 0, true); });
+  await p.evaluate(() => { const r = __golf.rect('[data-a=solo]'); __golf.tap(r.x, r.y); __golf.advance(3, 0, true); const cc = __golf.rect('.ccard[data-c=resaca]'); if (cc) __golf.tap(cc.x, cc.y); /* round 13: course menu */ __golf.advance(5, 0, true); __golf.tap(__golf.rect('#skip').x, __golf.rect('#skip').y); __golf.advance(20, 0, true); });
   await shot('aim');
   console.log(await p.evaluate(() => JSON.stringify(__golf.info())));
   // golfer close-ups at several swing phases (side view and behind view)

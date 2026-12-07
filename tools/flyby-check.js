@@ -1,8 +1,8 @@
-// node tools/flyby-check.js [w h] -> runs FLY-BY on every putting hole (both courses) and the three Resaca Ranch holes, every frame:
+// node tools/flyby-check.js [w h] -> runs FLY-BY on every putting hole (all four nines) and the three Resaca Ranch holes, every frame:
 // camera >= 0.8 m above the drawn ground and no terrain between the camera and where it looks; afterwards the camera is back at
 // exactly the pose it left (aim view). Stills: shots/flyby-<w>-button.png (aim view with the button), -putt-mid1..3, -main-mid.
 const { chromium } = require('/opt/npm-tools/node_modules/playwright');
-const fs = require('fs'), path = require('path'), ROOT = path.join(__dirname, '..', 'dist'), OUT = path.join(__dirname, '..', 'shots');
+const fs = require('fs'), path = require('path'), ROOT = process.env.DIST || path.join(__dirname, '..', 'dist'), OUT = path.join(__dirname, '..', 'shots');
 const VW = +process.argv[2] || 390, VH = +process.argv[3] || 844;
 (async () => {
   const b = await chromium.launch({ args: ['--enable-webgl', '--ignore-gpu-blocklist', '--use-angle=swiftshader'] });
@@ -11,7 +11,7 @@ const VW = +process.argv[2] || 390, VH = +process.argv[3] || 844;
   const p = await ctx.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()); });
   await p.goto('http://golf.local/golf/?seed=6&nopractice'); await p.waitForFunction(() => window.__golf && __golf.mode() === 'title', null, { timeout: 60000 });
   const G = (f, a) => p.evaluate(f, a), shot = async n => { await G(() => __golf.render()); await p.screenshot({ path: path.join(OUT, 'flyby-' + VW + '-' + n + '.png') }); console.log('shot', n); };
-  const runs = [...Array(18).keys()].map(i => ['putt18', i]).concat([0, 1, 2].map(i => ['main', i]));
+  const runs = [...Array(36).keys()].map(i => ['putt18', i]).concat([0, 1, 2].map(i => ['main', i]));
   let fails = 0, frames = 0, skipOk = true;
   for (const [course, i] of runs) {
     await G(([c, i]) => { __golf.start({ players: [{ name: 'You', color: '#ffffff' }], opts: { ctp: false }, course: c, holes: [i] }); __golf.advance(3, 0, true); const s = __golf.rect('#skip'); if (s) __golf.tap(s.x, s.y); __golf.advance(40, 0, true); }, [course, i]);

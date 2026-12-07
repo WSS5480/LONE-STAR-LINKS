@@ -67,6 +67,12 @@
     sand: { e: 0.05, fr: 0.93, roll: 2.6, grab: 0.1 }, path: { e: 0.62, fr: 0.12, roll: 0.06, grab: 0.25 },
     ob: { e: 0.25, fr: 0.5, roll: 0.6, grab: 0.3 }, water: { e: 0, fr: 1, roll: 9, grab: 0 }
   };
+  // main-course turf tables (round 12): a landing in sand still dies (e/fr unchanged) but a ball rolling in keeps trickling down the bowl;
+  // links holes (Padre Dunes) play firm and fast: fairways bounce and run, fescue rough is thinner
+  function surfWith(o) { var t = {}; for (var k in SURF) t[k] = o[k] || SURF[k]; return t; }
+  var MSURF = surfWith({ sand: { e: 0.05, fr: 0.93, roll: 0.5, grab: 0.1 } });
+  var LSURF = surfWith({ sand: MSURF.sand, fairway: { e: 0.42, fr: 0.25, roll: 0.19, grab: 0.55 }, fringe: { e: 0.38, fr: 0.28, roll: 0.11, grab: 0.7 }, green: { e: 0.31, fr: 0.34, roll: 0.06, grab: 0.9 },
+    tee: { e: 0.4, fr: 0.27, roll: 0.22, grab: 0.55 }, rough: { e: 0.24, fr: 0.5, roll: 0.55, grab: 0.3 }, deep: { e: 0.14, fr: 0.74, roll: 1.2, grab: 0.15 } });
 
   // ------------------------------------------------------------------ the course (original South Texas design)
   // route = fairway centre line [x, y, half-width]; pads = extra fairway strips; ellipse shapes are [cx, cy, rx, ry, rot]
@@ -74,22 +80,22 @@
     name: 'Resaca Ranch', place: 'Rio Grande Valley, Texas',
     holes: [
       { // 1 — par 4, the resaca (an old river bend) runs down the right and wraps the front-right of the green
-        name: 'The Resaca', par: 4, seed: 101, tee: [0, 0, 0], teeElev: 3,
+        name: 'The Resaca', par: 4, blurb: 'An old river bend runs down the right and wraps the green. Favour the left.', seed: 101, tee: [0, 0, 0], teeElev: 3,
         route: [[0, 18, 9], [1, 90, 15], [4, 175, 16], [14, 245, 15], [28, 300, 14], [40, 336, 12], [48, 352, 10]],
         green: { c: [50, 366], rx: 15, ry: 17, rot: -0.35, tilt: [0.009, 0.012], und: 0.11, elev: 1.2 }, pins: [[52, 369], [44, 360], [56, 376]],
-        bunkers: [[-15, 236, 10, 5, 0.25, 1], [33, 366, 5.5, 10, -0.3, 1], [56, 386, 10, 4, -0.4, 1], [8, 288, 4, 6, 0.4, 1]],
+        bunkers: [[-15, 236, 10, 5, 0.25, 1], [27.2, 366, 5.2, 9.6, -0.3, 1], [56.5, 388, 10, 4, -0.4, 1], [8, 288, 4, 6, 0.4, 1]], // round 12: greenside bunkers nudged off the green (their lips used to cut into it)
         water: { shapes: [[54, 175, 14, 34, -0.12], [62, 228, 18, 32, -0.2], [70, 284, 22, 30, -0.1], [69, 330, 16, 22, 0.2], [67, 349, 9, 8, 0]], depth: 1.4 },
         path: [[-14, 8], [-20, 80], [-28, 170], [-24, 250], [-6, 320], [18, 360]],
         trees: { n: 330, mix: { oak: 0.45, mesq: 0.35, palm: 0.2 }, keep: [[54, 352, 18]], rows: [[[-34, 30], [-38, 140], [-40, 250], [-20, 340]], [[44, 40], [42, 120]]] },
-        palmsAt: [[46, 150], [82, 200], [92, 260], [96, 320], [86, 352], [60, 395], [70, 392]],
+        palmsAt: [[36, 150], [82, 200], [92, 260], [96, 320], [86, 352], [60, 395], [70, 392]],
         ob: 62, elev: { a: 3.5, trend: -1.5 }
       },
       { // 2 — par 3 from a high tee over desert scrub to a green pinched by sand
-        name: 'Mesquite Drop', par: 3, seed: 202, tee: [0, 0, 0], teeElev: 14,
+        name: 'Mesquite Drop', par: 3, blurb: 'Downhill over the scrub to a green pinched by sand. Take one less club.', seed: 202, tee: [0, 0, 0], teeElev: 14,
         route: [[0, 8, 7], [-1, 30, 6], [-3, 88, 9], [-5, 118, 13], [-6, 134, 12]],
         fairStart: 82,
         green: { c: [-6, 150], rx: 13, ry: 11.5, rot: 0.2, tilt: [-0.011, 0.01], und: 0.1, elev: 0.6 }, pins: [[-3, 154], [-11, 146], [0, 148]],
-        bunkers: [[-19, 138, 7.5, 5, 0.5, 1], [9, 151, 4.5, 9.5, 0.15, 1], [-16, 165, 7, 3.5, -0.2, 1], [3, 131, 4, 3, 0, 0.8]],
+        bunkers: [[-22, 135, 7.5, 5, 0.5, 1], [13, 151.5, 4.5, 9.5, 0.15, 1], [-16.8, 166.2, 7, 3.5, -0.2, 1], [3, 131, 4, 3, 0, 0.8]],
         waste: [[-2, 48, 16, 9, 0.3], [6, 66, 10, 6, -0.5]],
         water: null,
         path: [[14, 6], [20, 60], [22, 120], [16, 160]],
@@ -98,20 +104,201 @@
         ob: 52, elev: { a: 2.5, trend: 0 }
       },
       { // 3 — par 5 dogleg left: go around the safe way, or carry the rattlesnake thicket to the cut and reach in two
-        name: 'Rattlesnake Cut', par: 5, seed: 303, tee: [0, 0, 0], teeElev: 2,
+        name: 'Rattlesnake Cut', par: 5, blurb: 'Go round the dogleg, or carry the thicket to the cut and get home in two.', seed: 303, tee: [0, 0, 0], teeElev: 2,
         route: [[0, 18, 9], [2, 100, 16], [3, 175, 17], [-2, 235, 16], [-34, 298, 15], [-86, 348, 14], [-124, 392, 12], [-138, 410, 10]],
         pads: [[[-60, 222, 9], [-74, 246, 11], [-88, 268, 10]]],
         green: { c: [-148, 424], rx: 15, ry: 12.5, rot: 0.6, tilt: [-0.01, 0.012], und: 0.12, elev: 1.0 }, pins: [[-146, 428], [-154, 420], [-142, 432]],
-        bunkers: [[22, 214, 9, 5, -0.4, 1], [-20, 312, 6, 9, 0.6, 1], [-132, 438, 7, 4, 0.3, 1], [-162, 438, 4, 7, -0.4, 1], [-60, 252, 5, 3.5, 0.2, 1]],
+        bunkers: [[22, 214, 9, 5, -0.4, 1], [-20, 312, 6, 9, 0.6, 1], [-130.5, 439.5, 7, 4, 0.3, 1], [-162, 438, 4, 7, -0.4, 1], [-60, 252, 5, 3.5, 0.2, 1]],
         waste: [[-30, 150, 10, 30, 0.35], [-46, 200, 9, 22, 0.6]],
         water: { shapes: [[-166, 398, 17, 12, 0.4], [-146, 396, 12, 7, 0.1], [-178, 412, 8, 9, 0]], depth: 1.2 },
         path: [[14, 8], [20, 100], [22, 200], [6, 270], [-40, 330], [-100, 380], [-128, 404]],
         trees: { n: 400, mix: { mesq: 0.5, oak: 0.35, palm: 0.15 }, keep: [], rows: [], thicket: [[-40, 175, 22, 60, 0.45], [-62, 210, 14, 22, 0.5]] },
         palmsAt: [[-180, 384], [-186, 430], [-120, 448], [30, 170]],
         ob: 60, elev: { a: 4, trend: 3.5 }
+      },
+      // ---------------- RESACA RANCH 4-9 (round 13; original designs: resacas, mesquite, palms, caliche ranch roads)
+      { // 4 — par 4 dogleg right round a windmill and a mesquite thicket; a pale caliche ranch road crosses short of the corner
+        name: 'Windmill Bend', par: 4, blurb: 'Turn it round the windmill thicket. A caliche road crosses short of the corner.', seed: 404, tee: [0, 0, 0], teeElev: 3,
+        route: [[0, 18, 9], [0, 95, 15], [2, 170, 16], [14, 225, 15], [38, 270, 14], [66, 305, 13], [88, 330, 11]],
+        green: { c: [100, 346], rx: 14, ry: 12.5, rot: 0.75, tilt: [0.008, 0.01], und: 0.1, elev: 0.8 }, pins: [[102, 349], [95, 342], [107, 352]],
+        bunkers: [[30, 222, 8, 4.5, 0.6, 1], [-9, 262, 6, 4, -0.3, 1], [88, 322, 6.5, 3.5, 0.75, 1], [120, 350, 3.5, 6.5, 0.75, 1]],
+        road: [[[-90, 178, 1.7], [-20, 190, 1.7], [40, 201, 1.7], [130, 214, 1.7]]],
+        water: null, lm: [58, 150],
+        path: [[-14, 8], [-20, 90], [-22, 170], [-4, 240], [30, 300], [72, 340]],
+        trees: { n: 300, mix: { mesq: 0.45, oak: 0.4, palm: 0.15 }, keep: [[100, 346, 18]], rows: [], thicket: [[44, 158, 16, 34, -0.4]] },
+        palmsAt: [[124, 368], [126, 334], [-34, 236]],
+        ob: 58, elev: { a: 3, trend: 1.5 }
+      },
+      { // 5 — par 3 signature: an island-ish green out in a resaca; bail out short right
+        name: 'Heron Island', par: 3, blurb: 'All carry to a green out in the resaca. Short right is the only bail-out.', seed: 505, tee: [0, 0, 0], teeElev: 5,
+        route: [[0, 8, 7], [0, 40, 6], [2, 110, 7], [4, 140, 8]], pads: [[[26, 122, 6], [24, 138, 6]]],
+        fairStart: 118,
+        green: { c: [5, 157], rx: 13, ry: 11.5, rot: 0.1, tilt: [0.006, -0.009], und: 0.08, elev: 1.6 }, pins: [[6, 160], [0, 153], [10, 162]],
+        bunkers: [[-9, 170, 5, 2.6, 0.5, 1], [21, 160, 2.6, 4.6, 0.2, 1]],
+        water: { shapes: [[2, 98, 30, 26, 0.08], [-24, 150, 11, 22, 0], [33, 168, 9, 16, 0.25], [-4, 181, 24, 6, 0.05], [8, 131, 16, 7, 0]], depth: 1.3 },
+        path: [[16, 6], [34, 60], [48, 120], [44, 160], [28, 178]],
+        trees: { n: 200, mix: { oak: 0.4, palm: 0.35, mesq: 0.25 }, keep: [[5, 157, 30]], rows: [] },
+        palmsAt: [[-36, 178], [-40, 140], [-32, 100], [46, 186], [52, 136], [-14, 196], [22, 196]],
+        ob: 50, elev: { a: 1.5, trend: -1 }
+      },
+      { // 6 — short risk-reward par 4: drive the small green over the corner of the resaca, or lay up left and pitch
+        name: 'Javelina', par: 4, blurb: 'Drivable if you take on the resaca. Lay up left and it is a wedge.', seed: 606, tee: [0, 0, 0], teeElev: 3,
+        route: [[0, 18, 9], [-6, 90, 15], [-14, 170, 16], [-10, 215, 14], [10, 262, 11]],
+        green: { c: [20, 282], rx: 12, ry: 10.5, rot: -0.3, tilt: [-0.008, 0.011], und: 0.1, elev: 0.6 }, pins: [[22, 285], [16, 278], [25, 288]],
+        bunkers: [[3, 270, 4.5, 3, -0.5, 1], [32, 300, 6, 2.8, 0.2, 1], [-30, 205, 6, 4, 0.3, 1]],
+        water: { shapes: [[30, 150, 12, 30, 0.1], [32, 205, 13, 26, 0], [30, 246, 9, 13, -0.3]], depth: 1.3 },
+        path: [[-16, 8], [-30, 90], [-38, 180], [-28, 250], [-2, 296]],
+        trees: { n: 260, mix: { mesq: 0.5, oak: 0.35, palm: 0.15 }, keep: [[20, 282, 18]], rows: [[[-42, 40], [-48, 150], [-46, 240]]] },
+        palmsAt: [[48, 160], [50, 205], [44, 252], [52, 280]],
+        ob: 55, elev: { a: 2.5, trend: 0.5 }
+      },
+      { // 7 — the long par 5: a resaca crosses 80 yards short of the green. Lay up short of it, or carry it in two
+        name: 'Longhorn', par: 5, blurb: 'Long par 5. Lay up short of the resaca, or carry it in two.', seed: 707, tee: [0, 0, 0], teeElev: 2,
+        route: [[0, 18, 9], [4, 120, 16], [0, 215, 17], [-14, 300, 16], [-16, 385, 15], [-8, 465, 13], [2, 505, 11]],
+        green: { c: [6, 522], rx: 15, ry: 13, rot: 0.15, tilt: [0.007, 0.011], und: 0.12, elev: 1.0 }, pins: [[8, 526], [2, 516], [12, 532]],
+        bunkers: [[12, 250, 8, 4.5, 0.2, 1], [-28, 376, 6, 4, -0.2, 1], [-15, 517, 4.5, 7.5, 0.3, 1], [27, 530, 4.5, 6.5, -0.2, 1]],
+        water: { shapes: [[-12, 432, 40, 8, 0.05], [22, 440, 14, 9, 0.3], [-48, 426, 12, 8, -0.2]], depth: 1.2 },
+        path: [[16, 8], [30, 120], [36, 240], [30, 340], [50, 420], [42, 480], [30, 512]],
+        trees: { n: 380, mix: { oak: 0.45, mesq: 0.35, palm: 0.2 }, keep: [], rows: [[[-48, 40], [-52, 200], [-62, 320]], [[42, 60], [48, 200]]] },
+        palmsAt: [[44, 430], [-64, 440], [-42, 452], [34, 470]], lm: [-72, 300],
+        ob: 62, elev: { a: 4, trend: 2 }
+      },
+      { // 8 — par 4 that bends gently left along a planted row of palms
+        name: 'Sabal Row', par: 4, blurb: 'Bends left along a row of palms. The corner bunker guards the short cut.', seed: 808, tee: [0, 0, 0], teeElev: 3,
+        route: [[0, 18, 9], [2, 100, 15], [0, 180, 16], [-10, 250, 14], [-26, 300, 12], [-36, 328, 11]],
+        green: { c: [-42, 346], rx: 13.5, ry: 13, rot: 0.4, tilt: [-0.009, 0.01], und: 0.1, elev: 0.8 }, pins: [[-40, 349], [-46, 340], [-37, 354]],
+        bunkers: [[7, 232, 7, 4, 0.4, 1], [-22.5, 352.2, 3.5, 6, -0.4, 1], [-62, 348, 3.5, 6, 0.2, 1]],
+        water: null,
+        path: [[16, 8], [24, 100], [24, 190], [14, 270], [-10, 330]],
+        trees: { n: 300, mix: { oak: 0.45, mesq: 0.3, palm: 0.25 }, keep: [[-42, 346, 16]], rows: [[[34, 60], [40, 160], [36, 240]]], palmRows: [[[-30, 40], [-32, 160], [-42, 240], [-64, 300]]] },
+        palmsAt: [[-66, 372], [-20, 378]],
+        ob: 56, elev: { a: 3, trend: -1 }
+      },
+      { // 9 — finishing par 4, uphill to the green with a resaca down the left of the landing area
+        name: 'Ranch Gate', par: 4, blurb: 'Uphill home. Water down the left of the landing area.', seed: 909, tee: [0, 0, 0], teeElev: 2,
+        route: [[0, 18, 9], [-4, 105, 15], [-2, 200, 16], [10, 285, 15], [24, 345, 13], [32, 382, 11]],
+        green: { c: [36, 398], rx: 15, ry: 13.5, rot: 0.2, tilt: [0.008, 0.012], und: 0.11, elev: 1.4 }, pins: [[38, 401], [31, 393], [42, 407]],
+        bunkers: [[26, 228, 8, 4.5, -0.3, 1], [16, 394, 4.5, 8, 0.1, 1], [58.2, 404.6, 4.5, 7.5, -0.2, 1]],
+        water: { shapes: [[-40, 190, 12, 36, 0.05], [-44, 250, 10, 26, -0.1]], depth: 1.3 },
+        path: [[16, 8], [26, 100], [30, 200], [44, 290], [56, 350], [56, 388]],
+        trees: { n: 340, mix: { oak: 0.5, mesq: 0.3, palm: 0.2 }, keep: [[36, 398, 18]], rows: [[[46, 40], [50, 150], [58, 260]]] },
+        palmsAt: [[-60, 170], [-64, 220], [-62, 270], [62, 424], [12, 426]], lm: [74, 250],
+        ob: 58, elev: { a: 3.5, trend: 4.5 }
+      },
+      // ---------------- PADRE DUNES 1-9 (round 13; original coastal links: dunes, sea grass, firm turf, pot bunkers, wind off the Gulf)
+      // links: true -> dune-framed terrain, firm fast turf, windier, pot bunkers; sea: +1 = the Gulf lies to the right of the hole, -1 to the left
+      { // 1 — wide opening hole, the Gulf off to the right
+        name: 'Sea Oats', par: 4, blurb: 'A wide links opener. The Gulf is off to the right; the wind is the hazard.', seed: 1101, tee: [0, 0, 0], teeElev: 3, links: true, sea: 1,
+        route: [[0, 18, 10], [2, 100, 18], [6, 190, 19], [10, 270, 17], [12, 320, 14], [12, 340, 12]],
+        green: { c: [12, 356], rx: 15, ry: 13, rot: 0, tilt: [0.009, 0.008], und: 0.13, elev: 0.5 }, pins: [[14, 359], [8, 352], [17, 363]],
+        bunkers: [[-6, 232, 2.6, 2.3, 0, 1], [22, 250, 2.4, 2.4, 0, 1], [-5, 340, 2.5, 2.2, 0.3, 1], [30, 362, 2.3, 2.6, 0, 1]],
+        water: null,
+        path: [[-14, 8], [-26, 120], [-28, 250], [-16, 340]],
+        trees: { n: 14, mix: { palm: 1 }, keep: [[12, 356, 30]], rows: [] },
+        palmsAt: [[-44, 120], [-48, 300], [-38, 384]],
+        ob: 55, elev: { a: 2.5, trend: 0.5 }
+      },
+      { // 2 — par 3 over a sandy blowout to a green ringed by pots
+        name: 'Pelican Point', par: 3, blurb: 'Over the sandy blowout to a green ringed by pot bunkers.', seed: 1102, tee: [0, 0, 0], teeElev: 6, links: true, sea: 1,
+        route: [[0, 8, 8], [0, 40, 7], [2, 110, 9], [4, 138, 11]],
+        fairStart: 108,
+        green: { c: [5, 155], rx: 13, ry: 12, rot: 0.2, tilt: [-0.008, 0.01], und: 0.12, elev: 0.6 }, pins: [[6, 158], [1, 151], [10, 160]],
+        bunkers: [[-11, 146, 2.6, 2.4, 0, 1], [21, 147, 2.4, 2.6, 0, 1], [9, 173, 2.5, 2.2, 0, 1]],
+        waste: [[2, 72, 14, 10, 0.2]], water: null,
+        path: [[14, 6], [24, 60], [28, 120], [22, 162]],
+        trees: { n: 10, mix: { palm: 1 }, keep: [[5, 155, 30]], rows: [] },
+        palmsAt: [[-34, 168], [34, 128]],
+        ob: 50, elev: { a: 2, trend: 0 }
+      },
+      { // 3 — par 5 bending right along the beach; a long sandy waste runs down the right
+        name: 'Driftwood', par: 5, blurb: 'Bends right along the beach. The long waste on the right swallows a slice.', seed: 1103, tee: [0, 0, 0], teeElev: 2, links: true, sea: 1,
+        route: [[0, 18, 10], [-4, 110, 18], [-2, 210, 19], [8, 300, 17], [24, 380, 15], [36, 440, 13], [42, 482, 11]],
+        green: { c: [44, 498], rx: 15, ry: 13, rot: 0.3, tilt: [0.008, 0.01], und: 0.12, elev: 0.6 }, pins: [[46, 501], [40, 494], [49, 506]],
+        bunkers: [[14, 255, 2.6, 2.4, 0, 1], [-14, 272, 2.4, 2.4, 0, 1], [14, 402, 2.5, 2.5, 0, 1], [26.2, 491.6, 2.4, 2.8, 0.3, 1], [61.6, 502.2, 2.4, 2.6, 0, 1]],
+        waste: [[38, 250, 9, 60, 0.12]], water: null,
+        path: [[-14, 8], [-26, 110], [-24, 220], [-12, 310], [6, 400], [22, 470]],
+        trees: { n: 14, mix: { palm: 1 }, keep: [[44, 498, 30]], rows: [] },
+        palmsAt: [[-40, 160], [-36, 330], [-8, 470]],
+        ob: 58, elev: { a: 2.5, trend: 1 }
+      },
+      { // 4 — par 4 straight into the wind; a crushed-shell road crosses the fairway
+        name: 'Sand Dollar', par: 4, blurb: 'A shell road crosses the fairway. Pot bunkers pinch the landing area.', seed: 1104, tee: [0, 0, 0], teeElev: 3, links: true, sea: -1,
+        route: [[0, 18, 10], [0, 110, 17], [4, 200, 18], [2, 270, 15], [-2, 310, 12]],
+        green: { c: [-3, 326], rx: 14, ry: 12.5, rot: -0.2, tilt: [-0.007, 0.01], und: 0.12, elev: 0.4 }, pins: [[-1, 329], [-6, 322], [2, 333]],
+        bunkers: [[-14, 212, 2.6, 2.5, 0, 1], [13, 234, 2.5, 2.5, 0, 1], [-19, 320, 2.4, 2.6, 0, 1], [13, 316, 2.4, 2.4, 0, 1], [-1, 345, 2.6, 2.2, 0, 1]],
+        road: [[[-90, 166, 1.8], [-20, 170, 1.8], [40, 174, 1.8], [110, 180, 1.8]]], water: null,
+        path: [[14, 8], [26, 110], [28, 200], [22, 300]],
+        trees: { n: 12, mix: { palm: 1 }, keep: [[-3, 326, 30]], rows: [] },
+        palmsAt: [[40, 150], [36, 280]],
+        ob: 55, elev: { a: 2.5, trend: 0 }
+      },
+      { // 5 — short par 3 to a raised green ringed by pot bunkers; the wind does the rest
+        name: 'Sandpiper', par: 3, blurb: 'Short, raised green, pots all round. Judge the wind.', seed: 1105, tee: [0, 0, 0], teeElev: 4, links: true, sea: -1,
+        route: [[0, 8, 8], [0, 40, 8], [0, 100, 9], [0, 112, 10]],
+        fairStart: 96,
+        green: { c: [0, 128], rx: 11.5, ry: 10.5, rot: 0, tilt: [0.008, 0.01], und: 0.1, elev: 1.3 }, pins: [[1, 130], [-3, 125], [3, 132]],
+        bunkers: [[-16, 124, 2.4, 2.4, 0, 1], [15, 122, 2.4, 2.4, 0, 1], [-10, 145, 2.3, 2.3, 0, 1], [10, 144, 2.3, 2.3, 0, 1], [0, 110, 2.6, 2.0, 0, 1]],
+        water: null,
+        path: [[14, 6], [22, 60], [22, 120], [14, 146]],
+        trees: { n: 8, mix: { palm: 1 }, keep: [[0, 128, 30]], rows: [] },
+        palmsAt: [[34, 100]],
+        ob: 50, elev: { a: 2, trend: 0 }
+      },
+      { // 6 — par 4 over a big dune ridge from the tee, then left to the green
+        name: 'Dune Ridge', par: 4, blurb: 'Blind over the big dune ridge, then left to the green.', seed: 1106, tee: [0, 0, 0], teeElev: 3, links: true, sea: -1,
+        route: [[0, 18, 10], [0, 110, 17], [-6, 200, 18], [-22, 280, 16], [-42, 340, 13], [-50, 365, 11]],
+        green: { c: [-54, 381], rx: 15, ry: 13, rot: -0.3, tilt: [-0.008, 0.011], und: 0.12, elev: 0.8 }, pins: [[-52, 384], [-58, 377], [-49, 389]],
+        bunkers: [[-14, 232, 2.6, 2.4, 0, 1], [10, 248, 2.4, 2.4, 0, 1], [-32, 292, 2.5, 2.5, 0, 1], [-37, 370, 2.4, 2.6, 0, 1], [-71.6, 380, 2.4, 2.6, 0, 1]],
+        mounds: [[0, 82, 42, 7, 0.05, 3.6]], water: null,
+        path: [[14, 8], [26, 110], [20, 220], [2, 300], [-28, 360]],
+        trees: { n: 12, mix: { palm: 1 }, keep: [[-54, 381, 30]], rows: [] },
+        palmsAt: [[36, 150], [-80, 300]],
+        ob: 56, elev: { a: 2.5, trend: 1 }
+      },
+      { // 7 — short par 4 with a sandy blowout in front of the green: drive it close or lay up
+        name: 'Blowout', par: 4, blurb: 'Short par 4. Carry the sandy blowout to the green, or lay up short of it.', seed: 1107, tee: [0, 0, 0], teeElev: 3, links: true, sea: -1,
+        route: [[0, 18, 10], [4, 110, 17], [6, 200, 16], [4, 250, 13], [2, 284, 11]],
+        green: { c: [2, 302], rx: 13, ry: 12, rot: 0.2, tilt: [0.008, -0.009], und: 0.11, elev: 0.8 }, pins: [[4, 305], [-2, 298], [7, 308]],
+        bunkers: [[-10, 222, 2.5, 2.5, 0, 1], [18, 238, 2.4, 2.4, 0, 1], [-14, 298, 2.4, 2.6, 0, 1], [18, 308, 2.4, 2.4, 0, 1]],
+        waste: [[4, 268, 12, 7, 0.1]], water: null,
+        path: [[14, 8], [26, 110], [28, 200], [22, 290]],
+        trees: { n: 10, mix: { palm: 1 }, keep: [[2, 302, 30]], rows: [] },
+        palmsAt: [[-36, 180]],
+        ob: 54, elev: { a: 2.5, trend: 0.5 }
+      },
+      { // 8 — long par 5; a tidal lagoon crosses at the lay-up. Short of it, or over it
+        name: 'Tarpon', par: 5, blurb: 'Long par 5. A tidal lagoon crosses at the lay-up: short of it, or over it.', seed: 1108, tee: [0, 0, 0], teeElev: 2, links: true, sea: -1,
+        route: [[0, 18, 10], [2, 120, 18], [-4, 220, 18], [-10, 320, 17], [-6, 410, 15], [0, 470, 13], [2, 498, 11]],
+        green: { c: [4, 514], rx: 15, ry: 13, rot: 0.1, tilt: [0.008, 0.01], und: 0.12, elev: 0.6 }, pins: [[6, 517], [0, 510], [9, 521]],
+        bunkers: [[14, 262, 2.6, 2.4, 0, 1], [-22, 292, 2.4, 2.4, 0, 1], [-16, 440, 2.5, 2.5, 0, 1], [-14.4, 511.8, 2.4, 2.6, 0, 1], [21, 520, 2.4, 2.6, 0, 1]],
+        water: { shapes: [[-24, 372, 30, 8, 0.1], [12, 380, 16, 7, -0.2]], depth: 1.1 },
+        path: [[14, 8], [28, 120], [22, 240], [18, 330], [34, 380], [24, 470]],
+        trees: { n: 14, mix: { palm: 1 }, keep: [[4, 514, 30]], rows: [] },
+        palmsAt: [[-52, 380], [40, 400], [-30, 480]],
+        ob: 60, elev: { a: 2.5, trend: 0.5 }
+      },
+      { // 9 — the finish: a dogleg right toward the lighthouse behind the green
+        name: 'Lighthouse', par: 4, blurb: 'The finish. Dogleg right toward the lighthouse behind the green.', seed: 1109, tee: [0, 0, 0], teeElev: 3, links: true, sea: -1,
+        route: [[0, 18, 10], [-2, 110, 18], [2, 210, 18], [14, 290, 16], [30, 345, 13], [40, 392, 11]],
+        green: { c: [42, 408], rx: 15, ry: 13.5, rot: 0.25, tilt: [0.008, 0.011], und: 0.12, elev: 1.0 }, pins: [[44, 411], [38, 404], [47, 416]],
+        bunkers: [[22, 252, 2.6, 2.5, 0, 1], [-8, 264, 2.5, 2.5, 0, 1], [36, 330, 2.4, 2.4, 0, 1], [24.3, 401.8, 2.4, 2.8, 0, 1], [59.8, 412.1, 2.4, 2.8, 0, 1], [44, 428, 2.6, 2.2, 0, 1]],
+        water: null, lighthouse: [84, 470],
+        path: [[-14, 8], [-26, 110], [-22, 220], [-2, 300], [16, 380], [24, 420]],
+        trees: { n: 12, mix: { palm: 1 }, keep: [[42, 408, 30]], rows: [] },
+        palmsAt: [[60, 260], [70, 440]],
+        ob: 58, elev: { a: 2.5, trend: 1 }
       }
+
     ]
   };
+  // full-swing courses (round 13). 'main' = the original 3-hole slice: rooms and saved matches from rounds 1-12 keep playing it exactly.
+  var MCOURSES = {
+    main: { key: 'main', name: 'Resaca Ranch', short: 'RESACA RANCH', holes: [0, 1, 2], legacy: true },
+    resaca: { key: 'resaca', name: 'Resaca Ranch', short: 'RESACA RANCH', holes: [0, 1, 2, 3, 4, 5, 6, 7, 8], level: 'Ranch', blurb: 'Old river bends, mesquite and palms in the Rio Grande Valley. Water in play, trees close by.' },
+    padre: { key: 'padre', name: 'Padre Dunes', short: 'PADRE DUNES', holes: [9, 10, 11, 12, 13, 14, 15, 16, 17], level: 'Links', blurb: 'Coastal links by the Gulf: dunes, sea grass, firm fast turf, pot bunkers and the wind.' },
+    ranch18: { key: 'ranch18', name: 'Ranch & Dunes 18', short: 'FULL 18', holes: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17], level: 'Both', blurb: 'Resaca Ranch out, Padre Dunes home: all eighteen.' }
+  };
+  function mcourseKey(c) { return Object.prototype.hasOwnProperty.call(MCOURSES, c) ? c : null; }
 
   // ------------------------------------------------------------------ the PUTTING COURSES (round 11): two nine-hole venue-style courses side by side, together an 18.
   // FAMOUS NINE (holes 0-8): famous holes' signatures turned into putting puzzles — the GENTLER course (soft wrinkles, most slopes help).
@@ -215,15 +402,89 @@
         green: { c: [0.2, 26.4], rx: 3.1, ry: 2.6, rot: 0 }, pins: [[0.4, 26.6], [0.0, 26.3], [0.7, 27.0]],
         bunkers: [[-2.2, 24.6, 0.45, 0.4, 0.3]],
         hf: [['bump', 1.2, 4.2, 1.1, 0.386], ['bump', -0.8, 7.4, 1.2, 0.456], ['bump', 1.6, 9.8, 1.0, -0.316], ['bump', -1.6, 11.8, 1.3, 0.527], ['bump', 0.6, 13.8, 1.1, -0.351], ['bump', -0.2, 16.4, 1.4, 0.562],
-          ['bump', 1.9, 18.2, 1.0, 0.351], ['bump', -1.4, 19.6, 1.1, -0.316], ['bump', 0.9, 21.6, 1.2, 0.421], ['bump', -1.7, 27.4, 1.0, 0.281], ['bump', 2.0, 25.4, 0.9, -0.12], ['volcano', 0.3, 26.6, 2.4, 0.2, 0.9]] }
+          ['bump', 1.9, 18.2, 1.0, 0.351], ['bump', -1.4, 19.6, 1.1, -0.316], ['bump', 0.9, 21.6, 1.2, 0.421], ['bump', -1.7, 27.4, 1.0, 0.281], ['bump', 2.0, 25.4, 0.9, -0.12], ['volcano', 0.3, 26.6, 2.4, 0.2, 0.9]] },
+      // ---------------- TEXAS NINE (round 13; original designs themed on South Texas and the Rio Grande Valley — no real course, brand or landmark names)
+      { name: 'Resaca', par: 3, seed: 921, site: 'texas', flavour: 'An old river bend, cut off into a lake', blurb: 'Hug the outside of the bend; cut the corner and the resaca takes it.',
+        route: [[0, 0.2, 1.2], [0.3, 6, 1.3], [2.6, 10.8, 1.25], [6.6, 13.2, 1.15]], areas: [[9.6, 13.2, 2.4, 2.0, 0.15]],
+        zones: [[4.3, 7.3, 2.5, 3.9, -0.6, 0.1], [-0.9, 10.6, 1.8, 2.6, 0.5, 1.8]], water: { shapes: [[5.0, 6.6, 3.0, 4.6, -0.6]] },
+        green: { c: [9.6, 13.2], rx: 2.4, ry: 2.0, rot: 0.15 }, pins: [[9.9, 13.4], [9.0, 12.8], [10.6, 13.7]],
+        bunkers: [[11.2, 14.7, 0.45, 0.35, 0.2]], hf: [['bump', 9.8, 13.3, 1.6, 0.06], ['step', 8.0, 14.6, 11.4, 12.0, 0.16]] },
+      { name: 'Mesquite Draw', par: 2, seed: 922, site: 'texas', flavour: 'A dry wash through the brush', blurb: 'Carry enough pace through the dry draw; a soft putt stays down in it.',
+        route: [[0, 0.2, 1.2], [0, 8, 1.3]], areas: [[0.2, 11.6, 2.5, 2.1, 0]],
+        green: { c: [0.2, 11.6], rx: 2.5, ry: 2.1, rot: 0 }, pins: [[0.4, 11.9], [-0.8, 11.2], [1.2, 12.3]], posts: [[-0.6, 3.0, 0.16]],
+        hf: [['ridge', -3, 5.0, 3, 6.6, 0.7, -0.22], ['step', 0, 8.5, 0, 13.5, 0.14]] },
+      { name: 'Caliche Road', par: 3, seed: 923, site: 'texas', flavour: 'A pale caliche ranch road', blurb: 'Stay on the pale crowned road and it runs and runs; the turf either side is slower.',
+        route: [[0, 0.2, 1.3], [0.4, 7, 1.4], [-0.6, 13, 1.4], [-0.2, 15.5, 1.2]], pads: [[[0, 0.9, 0.35], [0.4, 7, 0.38], [-0.6, 13, 0.38], [-0.2, 15.6, 0.35]]], areas: [[0, 18.2, 2.4, 2.0, 0]],
+        road: [[[0, 0.9, 0.35], [0.4, 7, 0.38], [-0.6, 13, 0.38], [-0.2, 15.6, 0.35]]],
+        green: { c: [0, 18.2], rx: 2.4, ry: 2.0, rot: 0 }, pins: [[0.3, 18.4], [-0.9, 17.9], [0.8, 18.9]],
+        bunkers: [[-1.9, 16.7, 0.42, 0.33, 0.3]], hf: [['ridge', 0, 0.6, 0.4, 7, 0.9, 0.06], ['ridge', 0.4, 7, -0.6, 13, 0.9, 0.06], ['ridge', -0.6, 13, -0.2, 15.6, 0.9, 0.06], ['volcano', 0.1, 18.3, 2.2, 0.16, 0.6]] },
+      { name: 'Palm Grove', par: 2, seed: 924, site: 'texas', flavour: 'Royal palms planted in rows', blurb: 'Thread the palm trunks or play off them; the green is a gentle dish.',
+        route: [[0, 0.2, 1.4], [0, 9, 1.6]], areas: [[0, 12.4, 2.6, 2.2, 0]], posts: [[-0.5, 3.6, 0.2], [0.7, 5.6, 0.2], [-0.3, 7.6, 0.2]],
+        water: { shapes: [[5.4, 7, 1.6, 3.0, 0]], deco: true },
+        green: { c: [0, 12.4], rx: 2.6, ry: 2.2, rot: 0 }, pins: [[0.3, 12.6], [-1.0, 12.0], [1.1, 13.1]], hf: [['volcano', 0.1, 12.5, 2.1, 0.15, 0.55]] },
+      { name: 'The Rio', par: 3, seed: 925, site: 'texas', flavour: 'A river bank with a footbridge to the green', blurb: 'Run up the bank and over the footbridge; off the edge is the river.',
+        route: [[0, 0.2, 1.2], [0.3, 6, 1.3], [0.6, 13.4, 1.2]], pads: [[[0.6, 13.2, 0.5], [-0.4, 19.4, 0.5]]], areas: [[-1.0, 21.8, 2.4, 2.0, 0.2]],
+        road: [[[0.5, 14.6, 0.5], [-0.2, 18.4, 0.5]]],
+        zones: [[-2.2, 7.4, 1.1, 7.2, 0.06, 0.1], [0.2, 16.5, 3.0, 1.7, 0.1, 0.1]], water: { shapes: [[-3.4, 7.6, 2.2, 8.2, 0.06], [0.5, 16.5, 5.4, 1.6, 0.1]] },
+        green: { c: [-1.0, 21.8], rx: 2.4, ry: 2.0, rot: 0.2 }, pins: [[-1.2, 22.0], [-0.2, 21.4], [-2.0, 22.4]],
+        bunkers: [[0.9, 22.9, 0.42, 0.34, 0.2]], hf: [['bump', -1.0, 22.0, 1.6, 0.06]] },
+      { name: 'Citrus Row', par: 3, seed: 926, site: 'texas', flavour: 'Rows of citrus beds', blurb: 'Every row kicks the ball a little: start it left of the cup and let the rows bring it back.',
+        route: [[0, 0.2, 1.3], [0, 14, 1.6]], areas: [[0, 17.4, 2.6, 2.1, 0]],
+        green: { c: [0, 17.4], rx: 2.6, ry: 2.1, rot: 0 }, pins: [[0.4, 17.6], [-1.1, 17.0], [1.0, 18.2]],
+        hf: [['ridge', -2.2, 3, 2.2, 4.6, 0.5, 0.18], ['ridge', -2.2, 6, 2.2, 7.6, 0.5, 0.18], ['ridge', -2.2, 9, 2.2, 10.6, 0.5, 0.18], ['ridge', -2.2, 12, 2.2, 13.6, 0.5, 0.18], ['volcano', 0.1, 17.5, 2.1, 0.14, 0.6]] },
+      { name: 'Mission Steps', par: 3, seed: 927, site: 'texas', flavour: 'Stone-walled terraces below an old mission', blurb: 'Three terraces up to the green: too soft and it rolls back down a step.',
+        route: [[0, 0.2, 1.3], [0, 10.5, 1.4]], areas: [[0, 14, 2.6, 2.2, 0]],
+        green: { c: [0, 14], rx: 2.6, ry: 2.2, rot: 0 }, pins: [[0.3, 14.4], [-1.0, 13.8], [1.1, 14.9]],
+        bunkers: [[2.0, 12.6, 0.4, 0.34, 0.4]], hf: [['step', 0, 3.4, 0, 4.4, 0.2], ['step', 0, 7.4, 0, 8.4, 0.2], ['step', 0, 10.8, 0, 11.8, 0.18], ['volcano', 0.1, 14.3, 2.0, 0.12, 0.6]] },
+      { name: 'Gulf Breeze', par: 3, seed: 928, site: 'texas', flavour: 'Wind-blown dunes by the bay', blurb: 'Weave between the dunes or ride over them; the sand slows you down.',
+        route: [[0, 0.2, 1.4], [0, 15, 1.8]], areas: [[0, 18.4, 2.6, 2.2, 0]],
+        green: { c: [0, 18.4], rx: 2.6, ry: 2.2, rot: 0 }, pins: [[0.3, 18.6], [-1.0, 18.0], [1.1, 19.2]],
+        bunkers: [[1.5, 4.6, 0.5, 0.34, 0.6], [-1.5, 8.2, 0.5, 0.34, 0.6], [1.3, 11.6, 0.45, 0.32, 0.6]],
+        hf: [['ridge', -2.6, 3.4, -0.4, 4.8, 0.8, 0.22], ['ridge', 0.6, 6.4, 2.6, 7.8, 0.8, 0.2], ['ridge', -2.4, 9.4, -0.2, 10.8, 0.8, 0.24], ['ridge', 0.4, 12.6, 2.4, 14.0, 0.8, 0.2]] },
+      { name: 'Big Sky', par: 3, seed: 929, site: 'texas', flavour: 'Open ranch land under a big sky', blurb: 'The long finale: big gentle rolls all the way to a broad shelf green.',
+        route: [[0, 0.2, 1.4], [1.2, 7, 1.8], [-1.6, 13.5, 2.0], [1.0, 19.8, 1.9], [0.4, 22.6, 1.6]], areas: [[0.2, 25.6, 3.4, 2.8, 0]],
+        green: { c: [0.2, 25.6], rx: 3.4, ry: 2.8, rot: 0 }, pins: [[0.5, 26.0], [-1.0, 25.2], [1.4, 26.6]],
+        bunkers: [[-2.4, 23.6, 0.5, 0.4, 0.4]], hf: [['ramp', 1, 6, 0.5, 0], ['bump', -1.4, 10, 2.4, 0.22], ['bump', 1.8, 15.5, 2.4, 0.2], ['bump', -1.0, 20.3, 2.0, -0.16], ['plat', 0.2, 25.8, 3.2, 2.6, 0, 0.12, 1.0]] },
+      // ---------------- PUTT PARK NINE (round 13; gentle, family, short: wide bowls, ramps and banked turns — still turf and slope only)
+      { name: 'The Bowl', par: 2, seed: 931, site: 'park', bankW: 1.0, flavour: 'Putt Park: a wide bowl', blurb: 'A wide bowl: just get it rolling and it finds the bottom.',
+        route: [[0, 0.2, 1.3], [0, 3.5, 1.4]], areas: [[0, 7.2, 3.0, 2.8, 0]],
+        green: { c: [0, 7.2], rx: 3.0, ry: 2.8, rot: 0 }, pins: [[0, 7.4], [0.6, 7.9], [-0.5, 7.0]], hf: [['bump', 0, 7.4, 2.6, -0.32]] },
+      { name: 'Ramp Up', par: 2, seed: 932, site: 'park', bankW: 1.0, flavour: 'Putt Park: up onto the top deck', blurb: 'Up the ramp onto the top deck; the back wall stops a firm one.',
+        route: [[0, 0.2, 1.3], [0, 6, 1.3]], areas: [[0, 9.6, 2.6, 2.0, 0]], zones: [[0, 11.9, 3.4, 1.0, 0, 2.0]],
+        green: { c: [0, 9.6], rx: 2.6, ry: 2.0, rot: 0 }, pins: [[0.3, 9.8], [-0.8, 9.4], [0.9, 10.3]], hf: [['step', 0, 4.0, 0, 6.6, 0.3]] },
+      { name: 'Banked Turn', par: 2, seed: 933, site: 'park', bankW: 1.0, flavour: 'Putt Park: a big banked turn', blurb: 'Ride the banked turn: aim at the wall and let it bring the ball round.',
+        route: [[0, 0.2, 1.4], [0, 5, 1.5], [1.4, 8, 1.4], [4.2, 9.0, 1.3]], areas: [[6.2, 9.0, 1.9, 1.7, 0]], zones: [[-0.7, 8.8, 2.0, 2.4, 0.5, 1.9]],
+        green: { c: [6.2, 9.0], rx: 1.9, ry: 1.7, rot: 0 }, pins: [[6.4, 9.2], [5.6, 8.7], [6.9, 9.4]], hf: [['bump', 6.2, 9.1, 1.5, -0.06]] },
+      { name: 'Figure Eight', par: 2, seed: 934, site: 'park', bankW: 1.0, flavour: 'Putt Park: two loops and a crossing', blurb: 'Two round loops with a mound in each: go either side of them and through the waist to the cup.',
+        route: [[0, 0.2, 0.9], [0, 0.6, 0.9]], areas: [[0, 3.0, 2.9, 2.5, 0], [0, 5.6, 0.95, 0.9, 0], [0, 8.2, 2.9, 2.5, 0]], teeAt: [0, 3],
+        green: { c: [0, 9.3], rx: 1.8, ry: 1.2, rot: 0 }, pins: [[0, 9.6], [0.6, 9.4], [-0.6, 9.5]], hf: [['bump', 0, 3.0, 1.05, 0.4], ['bump', 0, 7.9, 1.05, 0.4]] },
+      { name: 'Spiral', par: 2, seed: 935, site: 'park', bankW: 1.0, flavour: 'Putt Park: round and round and down', blurb: 'Send it in along the rim and it spirals down the funnel to the cup.',
+        route: [[0, 0.2, 1.2], [-0.8, 4, 1.2], [-2.4, 7.4, 1.0]], areas: [[0, 9.4, 3.0, 3.0, 0]], zones: [[0, 9.6, 4.3, 4.3, 0, 1.8]],
+        green: { c: [0, 9.4], rx: 3.0, ry: 3.0, rot: 0 }, pins: [[0, 9.4], [0.3, 9.6], [-0.3, 9.3]], hf: [['bump', 0, 9.4, 2.6, -0.4]] },
+      { name: 'Wedding Cake', par: 2, seed: 936, site: 'park', bankW: 1.0, flavour: 'Putt Park: three tiers', blurb: 'Three tiers stacked like a cake; the cup is on the top layer.',
+        route: [[0, 0.2, 1.3], [0, 4.5, 1.4]], areas: [[0, 9.0, 3.2, 3.0, 0]],
+        green: { c: [0, 9.0], rx: 3.2, ry: 3.0, rot: 0 }, pins: [[0, 9.2], [0.2, 9.4], [-0.2, 9.0]],
+        hf: [['plat', 0, 9.2, 2.3, 2.1, 0, 0.08, 0.7], ['plat', 0, 9.2, 1.4, 1.3, 0, 0.08, 0.6], ['plat', 0, 9.2, 0.7, 0.7, 0, 0.07, 0.5]] }, // softened after the difficulty check (it was the hardest Putt Park hole)
+      { name: 'Long Loop', par: 3, seed: 937, site: 'park', bankW: 1.0, flavour: 'Putt Park: all the way round', blurb: 'Up, round the big banked loop and back down to the green beside the tee.',
+        route: [[0, 0.2, 1.15], [0, 3.4, 1.2], [1.1, 5.4, 1.2], [2.8, 6.0, 1.2], [4.5, 5.4, 1.2], [5.6, 3.4, 1.2], [5.6, 2.6, 1.15]], areas: [[5.6, 1.0, 1.7, 1.5, 0]], zones: [[2.8, 6.9, 3.6, 1.4, 0, 1.8]], frameAt: [2.8, 4.2],
+        green: { c: [5.6, 1.0], rx: 1.7, ry: 1.5, rot: 0 }, pins: [[5.7, 0.8], [5.1, 1.2], [6.2, 1.1]] },
+      { name: 'Half Pipe', par: 2, seed: 938, site: 'park', bankW: 1.0, flavour: 'Putt Park: a long half pipe', blurb: 'A long half pipe: let the walls swing the ball back to the middle.',
+        route: [[0, 0.2, 1.6], [0, 10, 1.6]], areas: [[0, 12.6, 2.2, 1.8, 0]], zones: [[-2.5, 5, 1.0, 5.6, 0, 2.0], [2.5, 5, 1.0, 5.6, 0, 2.0]],
+        green: { c: [0, 12.6], rx: 2.2, ry: 1.8, rot: 0 }, pins: [[0.2, 12.8], [-0.7, 12.4], [0.8, 13.1]], hf: [['ridge', 0, 0.5, 0, 10.4, 1.6, -0.2]] },
+      { name: 'The Fork', par: 3, seed: 939, site: 'park', bankW: 1.0, flavour: 'Putt Park: two ways to the green', blurb: 'Two ways round: the long easy left or the humpy shortcut on the right.',
+        route: [[0, 0.2, 1.3], [0, 3.0, 1.3], [-2.1, 6.2, 1.0], [-2.1, 9.2, 1.0], [-0.6, 11.2, 1.0]], pads: [[[0, 3.0, 1.1], [2.0, 5.8, 0.9], [1.6, 9.4, 0.9], [0.6, 11.0, 0.9]]], areas: [[0, 12.6, 2.3, 1.8, 0]],
+        green: { c: [0, 12.6], rx: 2.3, ry: 1.8, rot: 0 }, pins: [[0.2, 12.8], [-0.8, 12.4], [1.0, 13.1]], hf: [['ridge', 0.6, 7.4, 3.4, 7.4, 0.6, 0.25]] }
     ]
   };
   var PCOURSES = {
-    famous: { key: 'famous', name: 'Famous Nine', short: 'FAMOUS NINE', holes: [0, 1, 2, 3, 4, 5, 6, 7, 8], level: 'Gentler', blurb: 'Nine famous holes turned into putting puzzles. Soft wrinkles and helpful slopes: the gentler course.' },
-    classic: { key: 'classic', name: 'Classic Greens', short: 'CLASSIC GREENS', holes: [9, 10, 11, 12, 13, 14, 15, 16, 17], level: 'Harder', blurb: 'Nine classic green designs. Strong slopes and tricky cups: the harder course.' },
-    putt18: { key: 'putt18', name: 'Putting 18', short: 'PUTTING 18', holes: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17], level: 'Both', blurb: 'The Famous Nine, then the Classic Greens: all eighteen.' }
+    famous: { key: 'famous', name: 'Famous Nine', short: 'FAMOUS NINE', holes: [0, 1, 2, 3, 4, 5, 6, 7, 8], level: 'Gentle', rank: 2, blurb: 'Nine famous holes turned into putting puzzles. Soft wrinkles and helpful slopes: the gentler course.' },
+    classic: { key: 'classic', name: 'Classic Greens', short: 'CLASSIC GREENS', holes: [9, 10, 11, 12, 13, 14, 15, 16, 17], level: 'Hardest', rank: 4, blurb: 'Nine classic green designs. Strong slopes and tricky cups: the harder course.' },
+    texas: { key: 'texas', name: 'Texas Nine', short: 'TEXAS NINE', holes: [18, 19, 20, 21, 22, 23, 24, 25, 26], level: 'Tougher', rank: 3, blurb: 'Nine South Texas holes: a resaca, a dry draw, caliche roads, dunes and big sky.' },
+    park: { key: 'park', name: 'Putt Park Nine', short: 'PUTT PARK', holes: [27, 28, 29, 30, 31, 32, 33, 34, 35], level: 'Gentlest', rank: 1, blurb: 'Short, wide and forgiving: bowls, ramps, banked turns and loops for all the family.' },
+    putt18: { key: 'putt18', name: 'Putting 18', short: 'PUTTING 18', holes: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17], level: 'Both', blurb: 'The Famous Nine, then the Classic Greens: all eighteen.' },
+    back18: { key: 'back18', name: 'Back Nine 18', short: 'BACK NINE 18', holes: [18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35], level: 'Both', blurb: 'The Texas Nine, then Putt Park: all eighteen.' }
   };
-  var PKEYS = { putt: 'famous', famous: 'famous', classic: 'classic', putt18: 'putt18' }; // 'putt' = rooms and saves from rounds 9-10
+  var PKEYS = { putt: 'famous', famous: 'famous', classic: 'classic', texas: 'texas', park: 'park', putt18: 'putt18', back18: 'back18' }; // 'putt' = rooms and saves from rounds 9-10
   function pcourseKey(c) { return PKEYS[c] || null; }
   var PSURF = { green: { e: 0.3, fr: 0.3, roll: 0.065, grab: 1 }, tee: { e: 0.3, fr: 0.3, roll: 0.065, grab: 1 }, bank: { e: 0.3, fr: 0.3, roll: 0.075, grab: 1 },
     rail: { e: 0.3, fr: 0.3, roll: 0.075, grab: 1 }, fringe: { e: 0.3, fr: 0.3, roll: 0.09, grab: 1 }, fairway: { e: 0.3, fr: 0.32, roll: 0.08, grab: 0.8 },
@@ -357,14 +618,14 @@
   // ------------------------------------------------------------------ hole geometry (built once, cached)
   function ell(sh, x, y) { var dx = x - sh[0], dy = y - sh[1], c = Math.cos(sh[4] || 0), s = Math.sin(sh[4] || 0), u = (dx * c + dy * s) / sh[2], v = (-dx * s + dy * c) / sh[3]; return Math.sqrt(u * u + v * v); }
   function segInfo(pl, x, y) { // nearest point on a polyline of [x, y, w?]: distance, interpolated width, distance along
-    var best = 1e9, bw = 0, along = 0, acc = 0, ba = 0;
+    var best = 1e9, bw = 0, along = 0, acc = 0, ba = 0, bx = 0, by = 0;
     for (var i = 0; i < pl.length - 1; i++) {
       var a = pl[i], b = pl[i + 1], dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy, L = Math.sqrt(L2);
       var t = clamp(((x - a[0]) * dx + (y - a[1]) * dy) / (L2 || 1), 0, 1), px = a[0] + dx * t - x, py = a[1] + dy * t - y, d = Math.sqrt(px * px + py * py);
-      if (d < best) { best = d; bw = lerp(a[2] || 0, b[2] || 0, t); ba = acc + L * t; }
+      if (d < best) { best = d; bw = lerp(a[2] || 0, b[2] || 0, t); ba = acc + L * t; bx = a[0] + dx * t; by = a[1] + dy * t; }
       acc += L;
     }
-    return { d: best, w: bw, along: ba };
+    return { d: best, w: bw, along: ba, px: bx, py: by };
   }
   var HOLES = [];
   function hole(i, cid) {
@@ -390,6 +651,7 @@
     H.gElev = baseH(H, g.c[0], g.c[1], true) + (g.elev || 0);
     H.teeH = D.teeElev;
     if (D.water) { var lv = 1e9; D.water.shapes.forEach(function (s) { lv = Math.min(lv, baseH(H, s[0], s[1], true)); }); H.waterLevel = lv - 0.9; }
+    H.surfT = D.links ? LSURF : MSURF; // round 12: sand you can roll down into; links holes play firm
     H.trees = plantTrees(H);
     H.grid = treeGrid(H.trees);
     return H;
@@ -404,22 +666,104 @@
     var fw = sstep(c.w + 6, c.w - 2, c.d); // 1 inside fairway: smoother there
     h -= fbm(x / 34, y / 34, s + 5, 3) * 0.3 * fw;
     h += fbm(x / 58, y / 58, s + 11, 2) * 1.1; // rolling fairways
-    h += Math.max(0, Math.sin(clamp((c.d - c.w - 2) / 14, 0, 1) * Math.PI)) * 1.3 * (0.55 + 0.45 * vnoise(c.along / 30, 3.3, s + 13)); // mounds along the rough
-    h += sstep(c.w + 14, c.w + 60, c.d) * 5 + sstep(D.ob - 5, D.ob + 40, c.d) * 9 * (0.6 + 0.4 * vnoise(x / 40, y / 40, s + 9));
+    if (D.links) { // round 13, links (Padre Dunes): hummocky fairways, dune ridges along the edges, a beach falling away to the Gulf on the sea side
+      h += fbm(x / 21, y / 21, s + 23, 2) * 0.55 * (0.4 + 0.6 * fw);
+      var dn = Math.max(0, Math.sin(clamp((c.d - c.w - 3) / 22, 0, 1) * Math.PI)) * (2.2 + 1.8 * (0.5 + 0.5 * fbm(c.along / 26, x / 40, s + 29, 2)));
+      var rq = segInfo(D.route, x, y), seaSide = D.sea && (x - rq.px) * D.sea > 0 ? sstep(c.w + 26, c.w + 70, c.d) : 0;
+      h += dn + sstep(c.w + 20, c.w + 60, c.d) * 2.5 * (1 - seaSide) - seaSide * 4.5;
+    } else {
+      h += Math.max(0, Math.sin(clamp((c.d - c.w - 2) / 14, 0, 1) * Math.PI)) * 1.3 * (0.55 + 0.45 * vnoise(c.along / 30, 3.3, s + 13)); // mounds along the rough
+      h += sstep(c.w + 14, c.w + 60, c.d) * 5 + sstep(D.ob - 5, D.ob + 40, c.d) * 9 * (0.6 + 0.4 * vnoise(x / 40, y / 40, s + 9));
+    }
+    var M = D.mounds || []; for (var mi = 0; mi < M.length; mi++) { var mq = ell(M[mi], x, y); if (mq < 2.2) h += M[mi][5] * Math.exp(-mq * mq * 1.6); } // round 13: big mounds / dune ridges a hole asks for
     return h;
   }
   function corr(H, x, y) { var best = null; for (var i = 0; i < H.lines.length; i++) { var q = segInfo(H.lines[i], x, y); if (!best || q.d - q.w < best.d - best.w) best = q; } return best; }
   function greenPlane(H, x, y) { var g = H.green, dx = x - g.c[0], dy = y - g.c[1]; return H.gElev + g.tilt[0] * dx + g.tilt[1] * dy + g.und * (Math.sin(dx * 0.16 + 1.3) * Math.cos(dy * 0.13) + 0.5 * vnoise(dx / 16, dy / 16, H.seed + 77)); }
   function waterQ(H, x, y) { var D = H.def; if (!D.water) return 9; var q = 9; D.water.shapes.forEach(function (s) { q = Math.min(q, ell(s, x, y)); }); return q; }
+  // ------------------------------------------------------------------ main-course bunkers (round 12): real sunken bowls
+  // A bunker [cx, cy, rx, ry, rot, f] is a bowl carved into the finished turf: a gently curved sand floor D below the turf, the sand
+  // running up to a clean irregular edge, then a rolled grass face/lip back up to the turf. The face side looks at the green: high and
+  // steep there (greenside), low on the entry side. Kinds: 'green' (near a green: deep, steep face), 'fair' (fairway: shallow, low lip),
+  // 'pot' (links holes or f >= 1.4: small, deep, steep all round). f scales the depth. Everything is analytic, so the ball, the
+  // golfer's feet and the camera all sit on the exact bowl.
+  var BKK = { green: { D: 0.95, eIn: 0.12, eFace: 0.6, lipIn: 0.05, lipFace: 0.13, fwIn: 0.9, fwFace: 0.75 },
+    fair: { D: 0.5, eIn: 0.16, eFace: 0.5, lipIn: 0.03, lipFace: 0.08, fwIn: 1.0, fwFace: 0.7 },
+    pot: { D: 1.1, eIn: 0.5, eFace: 0.66, lipIn: 0.06, lipFace: 0.1, fwIn: 0.6, fwFace: 0.5 } };
+  function bunkersOf(H) {
+    if (H.bk) return H.bk;
+    var D = H.def, g = H.green;
+    H.bk = (D.bunkers || []).map(function (b, i) {
+      var gq = ell([g.c[0], g.c[1], g.rx, g.ry, g.rot], b[0], b[1]), f = b[5] || 1;
+      var kind = (D.links || f >= 1.4) ? 'pot' : gq < 1 + (Math.max(b[2], b[3]) + 9) / Math.min(g.rx, g.ry) ? 'green' : 'fair', K = BKK[kind];
+      var fx = g.c[0] - b[0], fy = g.c[1] - b[1], fl = Math.hypot(fx, fy) || 1, r = rng(H.seed * 7 + i * 131 + 5);
+      return { i: i, x: b[0], y: b[1], rx: b[2], ry: b[3], c: Math.cos(b[4] || 0), s: Math.sin(b[4] || 0), kind: kind, K: K, D: K.D * (kind === 'pot' ? Math.min(f, 1.25) : f), fx: fx / fl, fy: fy / fl,
+        ph: [r() * 6.283, r() * 6.283, r() * 6.283], amp: 0.05 + r() * 0.04, R: Math.max(b[2], b[3]) * 1.12 + 3.4 + 4 };
+    });
+    H.bk.forEach(function (B) { B.fwt = bkFaceTable(H, B); });
+    return H.bk;
+  }
+  // where (x, y) sits relative to bunker B: q (1 at the sand edge), w (0 entry side .. 1 face side), sd (metres inside the sand, < 0
+  // outside), t (0 at the sand edge .. 1 at the top of the lip; < 0 in the sand), fw (face width, m). null when out of reach.
+  function bkEval(B, x, y) {
+    var dx = x - B.x, dy = y - B.y; if (dx > B.R || dx < -B.R || dy > B.R || dy < -B.R) return null;
+    var u = (dx * B.c + dy * B.s) / B.rx, v = (-dx * B.s + dy * B.c) / B.ry, q0 = Math.sqrt(u * u + v * v), a = Math.atan2(v, u), ca = Math.cos(a), sa = Math.sin(a);
+    var wob = 1 + B.amp * (0.55 * Math.sin(2 * a + B.ph[0]) + 0.3 * Math.sin(3 * a + B.ph[1]) + 0.15 * Math.sin(5 * a + B.ph[2])); // a clean irregular outline
+    var rr = Math.sqrt(ca * ca * B.rx * B.rx + sa * sa * B.ry * B.ry), Re = wob * rr, d = q0 * rr, q = q0 / wob;
+    var cf = d > 1e-6 ? (dx * B.fx + dy * B.fy) / d : 0, w = B.kind === 'pot' ? 0.35 + 0.65 * sstep(-0.4, 0.75, cf) : sstep(-0.35, 0.7, cf);
+    var T = B.fwt, ft = ((a / 6.283185307) * 32 + 32) % 32, fi = Math.floor(ft), fw = T ? lerp(T[fi], T[(fi + 1) % 32], ft - fi) : lerp(B.K.fwIn, B.K.fwFace, w);
+    return { b: B, q: q, w: w, sd: Re - d, t: (d - Re) / fw, fw: fw, Re: Re };
+  }
+  // face width round a bunker (32 directions): the base width, widened where the wall is tall (the turf beyond stands well above the bowl's
+  // plane, e.g. under an elevated green) so the face stays steep but never a cliff (at most ~52 degrees at its steepest)
+  function bkFaceTable(H, B) {
+    var P = B.pl || (B.pl = bkPlane(H, B)), out = [];
+    for (var k = 0; k < 32; k++) { var a = k / 32 * 6.283185307, ca = Math.cos(a), sa = Math.sin(a), ux = ca * B.rx * B.c - sa * B.ry * B.s, uy = ca * B.rx * B.s + sa * B.ry * B.c, rr = Math.hypot(ux, uy); ux /= rr; uy /= rr;
+      var wob = 1 + B.amp * (0.55 * Math.sin(2 * a + B.ph[0]) + 0.3 * Math.sin(3 * a + B.ph[1]) + 0.15 * Math.sin(5 * a + B.ph[2])), Re = wob * rr, cf = ux * B.fx + uy * B.fy;
+      var w = B.kind === 'pot' ? 0.35 + 0.65 * sstep(-0.4, 0.75, cf) : sstep(-0.35, 0.7, cf), fw0 = lerp(B.K.fwIn, B.K.fwFace, w), lx = B.x + ux * (Re + fw0), ly = B.y + uy * (Re + fw0);
+      var wall = turfAt(H, lx, ly, 1) - (P[0] + P[1] * (lx - B.x) + P[2] * (ly - B.y)) + B.D * lerp(B.K.eIn, B.K.eFace, w);
+      var fw = Math.min(3.4, Math.max(fw0, 1.65 * wall)), g = H.green, room = 0; // never let the lip run onto the green: stop 3% outside it
+      while (room < fw && ell([g.c[0], g.c[1], g.rx * 1.03, g.ry * 1.03, g.rot], B.x + ux * (Re + room + 0.1), B.y + uy * (Re + room + 0.1)) > 1) room += 0.1;
+      out.push(Math.max(0.35, Math.min(fw, room))); }
+    return out;
+  }
+  // height offset (m) the bunker adds to the turf at e (< 0 in the bowl and on the face, a small rolled lip just above 0)
+  function bkCarve(e) {
+    var B = e.b, K = B.K, D = B.D, eE = D * lerp(K.eIn, K.eFace, e.w), lip = lerp(K.lipIn, K.lipFace, e.w);
+    if (e.q <= 1) return -D + (D - eE) * Math.pow(e.q, 2.2);
+    if (e.t >= 1) return 0;
+    return -eE * (1 - sstep(0, 0.85, e.t)) + lip * Math.sin(Math.PI * clamp((e.t - 0.5) / 0.5, 0, 1));
+  }
+  // the bunker a point belongs to (deepest-inside first): null if none within reach of its lip
+  function bunkerAt(H, x, y) {
+    if (H.kind === 'putt') return null;
+    var B = bunkersOf(H), best = null;
+    for (var i = 0; i < B.length; i++) { var e = bkEval(B[i], x, y); if (e && (e.t - 1) * e.fw < 3 && (!best || e.t < best.t)) best = e; }
+    return best;
+  }
   function heightAt(H, x, y, dry) {
     if (H.kind === 'putt') return puttHeight(H, x, y, dry);
+    // bunkers near this point (round 12): carved into the finished turf; inside the lip the bowl is referenced to a plane fitted to the
+    // turf round the bunker (a clean, level-ish floor even where the ground falls toward the green), blending back to the turf over the lip
+    var BB = bunkersOf(H), ev = null, inf = 0, best = null;
+    for (var i = 0; i < BB.length; i++) { var e = bkEval(BB[i], x, y); if (!e) continue; var mb = (e.t - 1) * e.fw; if (mb >= 3) continue; (ev = ev || []).push(e); inf = Math.max(inf, 1 - sstep(0, 3, mb)); if (!best || e.t < best.t) best = e; } // the collar mound comes back over 3 m beyond the lip
+    var h = turfAt(H, x, y, inf);
+    if (ev) {
+      var B = best.b, P = B.pl || (B.pl = bkPlane(H, B)), hp = P[0] + P[1] * (x - B.x) + P[2] * (y - B.y);
+      h = lerp(hp, h, sstep(0, 1, best.t));
+      var neg = 0, pos = 0; for (var j = 0; j < ev.length; j++) { var o = bkCarve(ev[j]); if (o < 0) neg += o; else pos = Math.max(pos, o); if (ev[j].q < 1) neg += 0.022 * vnoise(x / 2.3, y / 2.3, H.seed + 40 + ev[j].b.i) * (1 - sstep(0.6, 0.95, ev[j].q)); } // gentle undulation in the sand
+      h += neg + pos;
+      if (H.def.water && waterQ(H, x, y) < 1) h = Math.min(h, H.waterLevel - 0.12);
+    }
+    return h;
+  }
+  // the turf a bunker plane is fitted to: level at the bunker centre, tilted with the ground across it (a little gentler, at most ~11%)
+  function bkPlane(H, B) { var R = Math.max(B.rx, B.ry) + 1.5, t0 = turfAt(H, B.x, B.y, 1), gx = (turfAt(H, B.x + R, B.y, 1) - turfAt(H, B.x - R, B.y, 1)) / (2 * R), gy = (turfAt(H, B.x, B.y + R, 1) - turfAt(H, B.x, B.y - R, 1)) / (2 * R), gl = Math.hypot(gx, gy), k = gl > 0.12 ? 0.12 / gl : 1; return [t0, gx * k * 0.9, gy * k * 0.9]; }
+  function turfAt(H, x, y, inf) { // the finished ground before any bunker is cut; inf (0-1) fades the green's collar mound out round a bunker
     var D = H.def, h = baseH(H, x, y);
     // tee box
     var tdx = x - H.tee.x, tdy = y - H.tee.y, ch = Math.cos(H.teeHead), sh = Math.sin(H.teeHead), tu = Math.abs(tdx * ch - tdy * sh), tv = Math.abs(tdx * sh + tdy * ch) - 2;
     var td = Math.max(tu - 6, tv - 6, 0), k1 = 1 - sstep(0, 2.2, td); h = lerp(h, H.teeH - 0.9, (1 - sstep(2.2, 8, td)) * (1 - k1)); h = lerp(h, H.teeH, k1);
-    // bunkers: scooped bowls with a raised lip on the green side
-    var B = D.bunkers || [];
-    for (var i = 0; i < B.length; i++) { var bq = ell(B[i], x, y) * (1 + 0.06 * vnoise(x / 3, y / 3, i + H.seed)); if (bq < 1.5) h += -1.15 * (B[i][5] || 1) * (1 - sstep(0.45, 1.0, bq)) + 0.55 * Math.max(0, 1 - Math.abs(bq - 1.1) / 0.2); }
     // waste / dry arroyo: shallow sandy wash
     var W = D.waste || [];
     for (var k = 0; k < W.length; k++) { var wq = ell(W[k], x, y); if (wq < 1.4) h -= 0.6 * (1 - sstep(0.4, 1.3, wq)); }
@@ -428,13 +772,13 @@
     // green + its collar
     var gq = ell([H.green.c[0], H.green.c[1], H.green.rx, H.green.ry, H.green.rot], x, y);
     if (gq < 2.2) h = lerp(h, greenPlane(H, x, y), 1 - sstep(1.0, 1.0 + 9 / H.gMin, gq));
-    if (gq > 1.12 && gq < 2.3) h += 1.0 * Math.max(0, 1 - Math.abs(gq - 1.55) / 0.4) * (0.5 + 0.5 * vnoise(Math.atan2(y - H.green.c[1], x - H.green.c[0]) * 2, 1.7, H.seed + 21));
+    if (gq > 1.12 && gq < 2.3) h += 1.0 * Math.max(0, 1 - Math.abs(gq - 1.55) / 0.4) * (0.5 + 0.5 * vnoise(Math.atan2(y - H.green.c[1], x - H.green.c[0]) * 2, 1.7, H.seed + 21)) * (1 - (inf || 0));
     if (D.water && waterQ(H, x, y) < 1) h = Math.min(h, H.waterLevel - 0.12);
     return h;
   }
   function normalAt(H, x, y) { var e = 0.3, hx = (heightAt(H, x + e, y) - heightAt(H, x - e, y)) / (2 * e), hy = (heightAt(H, x, y + e) - heightAt(H, x, y - e)) / (2 * e), l = Math.sqrt(hx * hx + hy * hy + 1); return [-hx / l, -hy / l, 1 / l]; }
   function gradAt(H, x, y) { var e = 0.2; return [(heightAt(H, x + e, y) - heightAt(H, x - e, y)) / (2 * e), (heightAt(H, x, y + e) - heightAt(H, x, y - e)) / (2 * e)]; }
-  function surfaceAt(H, x, y) {
+  function surfaceAt(H, x, y, o) { // o === 'nobunker': the turf a bunker is cut into (renderer)
     if (H.kind === 'putt') return puttSurf(H, x, y);
     var D = H.def, b = H.bounds;
     if (x < b.x0 + 2 || x > b.x1 - 2 || y < b.y0 + 2 || y > b.y1 - 2) return 'ob';
@@ -443,14 +787,16 @@
     if (waterQ(H, x, y) < 1) return 'water';
     var g = H.green, gq = ell([g.c[0], g.c[1], g.rx, g.ry, g.rot], x, y);
     if (gq < 1) return 'green';
-    var B = D.bunkers || [];
-    for (var i = 0; i < B.length; i++) if (ell(B[i], x, y) * (1 + 0.06 * vnoise(x / 3, y / 3, i + H.seed)) < 1) return 'sand';
+    var bk = o === 'nobunker' ? null : bunkerAt(H, x, y);
+    if (bk && bk.q < 1) return 'sand';
     if (gq < 1 + 1.6 / H.gMin) return 'fringe';
     var tdx = x - H.tee.x, tdy = y - H.tee.y, ch = Math.cos(H.teeHead), sh = Math.sin(H.teeHead);
     if (Math.abs(tdx * ch - tdy * sh) < 5 && Math.abs(tdx * sh + tdy * ch - 2) < 6) return 'tee';
     if (D.path && segInfo(D.path, x, y).d < 1.15) return 'path';
+    var RD = D.road || []; for (var ri = 0; ri < RD.length; ri++) { var rq = segInfo(RD[ri], x, y); if (rq.d < rq.w) return 'path'; } // ranch road (caliche / shell)
     var W = D.waste || [];
     for (var k = 0; k < W.length; k++) if (ell(W[k], x, y) * (1 + 0.12 * vnoise(x / 6, y / 6, k + 50)) < 1) return 'sand';
+    if (bk && bk.t < 0.95) return 'rough'; // the bunker's grass face and lip are rough-cut
     var wob = 1 + 0.07 * vnoise(c.along / 26, 0.5, H.seed + 3);
     if (D.fairStart && y < D.fairStart && c.d > 3.5) return c.d < c.w + 3 ? 'rough' : 'deep';
     if (c.d < c.w * wob) return 'fairway';
@@ -477,9 +823,10 @@
     }
     function pick() { var u = r(), a = 0; for (var k in T.mix) { a += T.mix[k]; if (u < a) return k; } return 'mesq'; }
     (D.palmsAt || []).forEach(function (p) { out.push(mkTree('palm', p[0], p[1], 0.9 + r() * 0.3)); });
+    (T.palmRows || []).forEach(function (row) { for (var i = 0; i < row.length - 1; i++) { var a = row[i], c = row[i + 1], L = Math.hypot(c[0] - a[0], c[1] - a[1]); for (var d = 0; d < L; d += 13) { var t = d / L, x = lerp(a[0], c[0], t) + gauss(r) * 0.8, y = lerp(a[1], c[1], t) + gauss(r) * 0.8; if (ok(x, y, 6)) out.push(mkTree('palm', x, y, 0.95 + r() * 0.25)); } } }); // round 13: a planted row of palms
     (T.rows || []).forEach(function (row) { for (var i = 0; i < row.length - 1; i++) { var a = row[i], c = row[i + 1], L = Math.hypot(c[0] - a[0], c[1] - a[1]); for (var d = 0; d < L; d += 8) { var t = d / L, x = lerp(a[0], c[0], t) + gauss(r) * 2.5, y = lerp(a[1], c[1], t) + gauss(r) * 3; if (ok(x, y)) out.push(mkTree(r() < 0.6 ? 'oak' : 'mesq', x, y, 0.85 + r() * 0.35)); } } });
-    // tree lines framing the hole: both sides of the route, beyond the rough
-    for (var fi = 0; fi < D.route.length - 1; fi++) { var A0 = D.route[fi], A1 = D.route[fi + 1], FL = Math.hypot(A1[0] - A0[0], A1[1] - A0[1]), nx = (A1[1] - A0[1]) / FL, ny = -(A1[0] - A0[0]) / FL;
+    // tree lines framing the hole: both sides of the route, beyond the rough (links holes have none: dunes frame them)
+    for (var fi = 0; fi < (D.links ? 0 : D.route.length - 1); fi++) { var A0 = D.route[fi], A1 = D.route[fi + 1], FL = Math.hypot(A1[0] - A0[0], A1[1] - A0[1]), nx = (A1[1] - A0[1]) / FL, ny = -(A1[0] - A0[0]) / FL;
       for (var fd = 0; fd < FL; fd += 7) { var ft = fd / FL, cx0 = lerp(A0[0], A1[0], ft), cy0 = lerp(A0[1], A1[1], ft), fw = lerp(A0[2], A1[2], ft);
         [-1, 1].forEach(function (sd) { for (var layer = 0; layer < 2; layer++) { var off = fw + 24 + layer * 11 + r() * 8, x = cx0 + nx * off * sd + gauss(r) * 2, y = cy0 + ny * off * sd + gauss(r) * 2; if (ok(x, y, 5.5)) out.push(mkTree(r() < 0.5 ? 'oak' : 'mesq', x, y, 0.85 + r() * 0.4)); } }); } }
     (T.thicket || []).forEach(function (e) { for (var n = 0; n < 160; n++) { var a = r() * 6.283, q = Math.sqrt(r()), u = Math.cos(a) * q * e[2], v = Math.sin(a) * q * e[3], c = Math.cos(e[4]), s = Math.sin(e[4]); var x = e[0] + u * c - v * s, y = e[1] + u * s + v * c; if (ok(x, y, 4.2)) out.push(mkTree('mesq', x, y, 0.75 + r() * 0.45)); } });
@@ -557,7 +904,7 @@
       var dPin = H.kind === 'putt' ? puttRemain(H, start.x, start.y) : Math.hypot(H.pin.x - start.x, H.pin.y - start.y), sc = H.kind === 'putt' ? puttScaleP(dPin) : puttScale(dPin);
       var target = sc * Math.min(power, 1.08) * (1 + noiseP * 0.15), sp0;
       if (H.kind === 'putt') { var sl = surfaceAt(H, start.x, start.y); sp0 = target > 0.02 ? Math.sqrt(2 * G * (5 / 7) * (PSURF.green.roll * target + (sl === 'sand' ? PSURF.sand.roll * Math.min(target * 0.1, 0.22) : 0))) + 0.02 : 0; } // the stroke rolls `target` on the putting surface; from sand it has to plough out first (a firm stroke escapes, a soft one stays)
-      else sp0 = target > 0.02 ? puttSpeed(target, surfaceAt(H, start.x, start.y)) : 0;
+      else { var ps0 = surfaceAt(H, start.x, start.y), mu0 = ((H.surfT && H.surfT[ps0]) || SURF[ps0] || SURF.green).roll; sp0 = target > 0.02 ? Math.sqrt(2 * mu0 * G * (5 / 7) * target) + 0.02 : 0; } // = puttSpeed on this hole's turf
       var dir = aim + path * 0.025 + noiseA * 0.03;
       v = [Math.sin(dir) * sp0, Math.cos(dir) * sp0, 0]; mode = 'roll';
       ev.push({ t: 0, type: 'launch', x: p[0], y: p[1], z: p[2], putt: true, speed: sp0 });
@@ -569,6 +916,7 @@
       var SP = SPINS[input.spin] || SPINS.none; spd *= SP.spd;
       var la = (club.launch * type.launch + (club.i >= CLUB.PW.i ? type.add : type.add * 0.35)) * (0.86 + 0.14 * Math.min(1, power)) + (start.lie === 'rough' || start.lie === 'deep' ? 2 : 0) + SP.launch;
       if (start.lie === 'plugged') la += 6;
+      if ((start.lie === 'sand' || start.lie === 'plugged') && club.i >= CLUB.PW.i) la += 4 + 6 * (1 - Math.min(1, power)); // round 12: a splash with a wedge pops up softly (the shorter the swing, the higher)
       var rpm = club.spin * type.spin * lie.spin * (0.55 + 0.45 * Math.min(1, power)) * SP.spin;
       var p2 = path + noiseA;
       var tilt = p2 * 0.42; // spin axis tilt: up to ~24 degrees at a full hook/slice
@@ -580,6 +928,7 @@
     }
     var sampleK = 0, lastTree = -1, apexDone = false, bounces = 0, landed = null, out = null, pinHit = false;
     var maxT = opt.maxT || 45, ground, surf, last = [p[0], p[1]], inWater = null;
+    var sb0 = !club.putter && (start.lie === 'sand' || start.lie === 'plugged') ? bunkerAt(H, start.x, start.y) : null, startBk = sb0 && sb0.q < 1 ? sb0.b : null; // playing out of this bunker (its face can catch a low shot)
     samples.push(p[0], p[1], p[2]);
     while (t < maxT) {
       t += dt;
@@ -616,7 +965,12 @@
         ground = heightAt(H, p[0], p[1]);
         surf = surfaceAt(H, p[0], p[1]);
         if (surf === 'water' && p[2] <= H.waterLevel) { out = 'water'; inWater = [p[0], p[1]]; p[2] = H.waterLevel; ev.push({ t: t, type: 'splash', x: p[0], y: p[1], z: H.waterLevel, speed: Math.hypot(v[0], v[1], v[2]) }); if (!landed) landed = [p[0], p[1]]; break; }
-        if (p[2] <= ground && t < 0.07 && !landed && v[2] > 0) { p[2] = ground + 0.002; } // clear a bunker lip / tee box edge right after impact
+        var lipE = p[2] <= ground && startBk && !landed && !res.lip ? bkEval(startBk, p[0], p[1]) : null;
+        if (lipE && lipE.q > 0.9 && lipE.t < 0.8 && lipE.w > 0.2 && v[0] * (p[0] - startBk.x) + v[1] * (p[1] - startBk.y) > 0) { // round 12: a low shot out of the bunker hits its own face and drops back in
+          res.lip = true; ev.push({ t: t, type: 'lip', x: p[0], y: p[1], z: ground, speed: Math.hypot(v[0], v[1], v[2]) });
+          v[0] *= -0.1; v[1] *= -0.1; v[2] = Math.max(0.4, Math.abs(v[2]) * 0.12); w[0] *= 0.1; w[1] *= 0.1; w[2] *= 0.1; p[2] = ground + 0.01;
+        }
+        else if (p[2] <= ground && t < 0.07 && !landed && v[2] > 0) { p[2] = ground + 0.002; } // clear a bunker lip / tee box edge right after impact
         else if (p[2] <= ground) {
           p[2] = ground;
           var first = !landed; if (first) { landed = [p[0], p[1]]; res.carryPt = [p[0], p[1]]; }
@@ -625,9 +979,13 @@
           // dunk: straight into the cup
           var cdx = p[0] - H.pin.x, cdy = p[1] - H.pin.y;
           if (cdx * cdx + cdy * cdy < (CUP_R + 0.006) * (CUP_R + 0.006) && hs < 7) { ev.push({ t: t, type: 'land', surf: surf, x: p[0], y: p[1], z: p[2] }); ev.push({ t: t, type: 'cup', dunk: true, x: H.pin.x, y: H.pin.y, z: p[2] }); out = 'cup'; p[0] = H.pin.x; p[1] = H.pin.y; p[2] -= 0.08; break; }
-          var n = normalAt(H, p[0], p[1]), sp = SURF[surf], vn2 = v[0] * n[0] + v[1] * n[1] + v[2] * n[2];
+          var n = normalAt(H, p[0], p[1]), sp = (H.surfT && H.surfT[surf]) || SURF[surf], vn2 = v[0] * n[0] + v[1] * n[1] + v[2] * n[2];
           var spd2 = Math.hypot(v[0], v[1], v[2]), inAng = Math.asin(clamp(-vn2 / (spd2 || 1), -1, 1));
-          if (surf === 'sand' && first && inAng > 0.85 && spd2 > 16) { // fried egg
+          // fried egg (round 12): a steep, fast landing in a bunker can plug; the chance grows with steepness and speed, and is decided by a
+          // hash of the landing spot (deterministic, and it leaves the swing's random stream alone)
+          var plugP = surf === 'sand' && first ? (inAng > 1.0 && spd2 > 24 ? 1 : clamp((inAng - 0.68) / 0.45, 0, 1) * clamp((spd2 - 12) / 16, 0, 1) * 0.32) : 0;
+          if (plugP > 0) { var pb = bunkerAt(H, p[0], p[1]); if (!pb || pb.q >= 1) plugP = 0; }
+          if (plugP > 0 && h2(Math.round(p[0] * 997), Math.round(p[1] * 991), H.seed + 17) < plugP) { // fried egg
             ev.push({ t: t, type: 'land', surf: surf, x: p[0], y: p[1], z: p[2] }); ev.push({ t: t, type: 'sand', plugged: true, x: p[0], y: p[1], z: p[2] }); res.plugged = true; mode = 'rest'; break;
           }
           ev.push({ t: t, type: first ? 'land' : 'bounce', surf: surf, x: p[0], y: p[1], z: p[2], speed: spd2 });
@@ -716,7 +1074,8 @@
 
   // ------------------------------------------------------------------ wind
   function windFor(state, shotNo) { // base wind per hole, small gusts per shot (deterministic)
-    var r = rng(hashStr(state.seed + ':w:' + state.h)), sp = 1 + r() * 6.5, dir = r() * 6.283;
+    var D0 = state.cid !== 'putt' && state.holes ? COURSE.holes[state.holes[state.h]] : null; // links holes (Padre Dunes) blow harder: 7-23 mph
+    var r = rng(hashStr(state.seed + ':w:' + state.h)), sp = D0 && D0.links ? 3.2 + r() * 7 : 1 + r() * 6.5, dir = r() * 6.283;
     var g = rng(hashStr(state.seed + ':g:' + state.h + ':' + shotNo)), gs = 1 + (g() - 0.5) * 0.35, gd = (g() - 0.5) * 0.3;
     var s = sp * gs, d = dir + gd;
     return { x: Math.sin(d) * s, y: Math.cos(d) * s, speed: s, mph: s * 2.23694, dir: d };
@@ -734,8 +1093,9 @@
     o = o || {};
     var players = (o.players && o.players.length ? o.players : [{ name: 'Player 1' }]).slice(0, 4).map(function (p, i) { return { name: String(p.name || 'Player ' + (i + 1)).slice(0, 14), color: p.color || COLORS[i] }; });
     var pk = pcourseKey(o.course || (o.opts && o.opts.course)), cid = pk ? 'putt' : 'main'; // putting: 'famous' | 'classic' | 'putt18' ('putt' = Famous Nine)
-    var holes = o.holes || (pk ? PCOURSES[pk].holes.slice() : [0, 1, 2]);
-    var s = { v: 1, seed: String(o.seed == null ? 'lsl' : o.seed), course: pk ? PCOURSES[pk].name : COURSE.name, cid: cid, pk: pk, holes: holes, players: players, opts: { skins: !!(o.opts && o.opts.skins), ctp: !(o.opts && o.opts.ctp === false), practice: !!(o.opts && o.opts.practice), course: pk || 'main' },
+    var mk = pk ? null : mcourseKey(o.course || (o.opts && o.opts.course)) || 'main'; // full swings (round 13): 'resaca' | 'padre' | 'ranch18'; 'main' = the old 3-hole slice
+    var holes = o.holes || (pk ? PCOURSES[pk].holes.slice() : MCOURSES[mk].holes.slice());
+    var s = { v: 1, seed: String(o.seed == null ? 'lsl' : o.seed), course: pk ? PCOURSES[pk].name : MCOURSES[mk].name, cid: cid, pk: pk, holes: holes, players: players, opts: { skins: !!(o.opts && o.opts.skins), ctp: !(o.opts && o.opts.ctp === false), practice: !!(o.opts && o.opts.practice), course: pk || mk },
       h: 0, order: players.map(function (_, i) { return i; }), balls: [], scores: players.map(function () { return []; }), style: players.map(function () { return []; }), styleLog: [], ctp: {}, skins: { won: players.map(function () { return 0; }), carry: 0, log: [] },
       turn: 0, shotNo: 0, log: [], over: false };
     startHole(s);
@@ -835,7 +1195,8 @@
     if (r.out === 'water') return 'In the drink!';
     if (r.out === 'ob') return 'Out of bounds';
     if (has('lipout')) return 'Lipped out!';
-    if (sim.plugged) return 'Fried egg in the sand';
+    if (sim.plugged) return 'Plugged! Fried egg in the sand';
+    if (sim.lip) return 'Caught the lip!';
     var tr = ev.filter(function (e) { return e.type === 'tree'; })[0];
     if (tr) return tr.trunk ? 'Off the timber!' : 'Into the branches';
     if (has('pin')) return 'Off the flagstick!';
@@ -898,6 +1259,7 @@
   return {
     YD: YD, FT: FT, SPINS: SPINS, PUTT: PUTT, PCOURSES: PCOURSES, pcourseKey: pcourseKey, prep: pgrid, puttWaterField: puttWaterField, puttRemain: puttRemain, puttScaleP: puttScaleP, puttTarget: puttTarget, planPutt: planPutt, puttLine: puttLine, CUP_R: CUP_R, BALL_R: BALL_R, DT: DT, SAMPLE: SAMPLE, CLUBS: CLUBS, CLUB: CLUB, TYPES: TYPES, LIES: LIES, SURF: SURF, COURSE: COURSE, TREE: TREE, COLORS: COLORS,
     hole: hole, holeOf: holeOf, playE: playE, heightAt: heightAt, normalAt: normalAt, gradAt: gradAt, surfaceAt: surfaceAt, waterQ: waterQ, corr: corr,
+    MCOURSES: MCOURSES, mcourseKey: mcourseKey, bunkersOf: bunkersOf, bunkerAt: bunkerAt, MSURF: MSURF, LSURF: LSURF,
     simulate: simulate, flatCarry: flatCarry, zoneShot: zoneShot, clubSpeeds: clubSpeeds, puttScale: puttScale, puttSpeed: puttSpeed, pathShape: pathShape, windFor: windFor,
     newMatch: newMatch, applyShot: applyShot, nextTurn: nextTurn, suggestClub: suggestClub, aimAtPin: aimAtPin, distToPin: distToPin, predict: predict, replay: replay,
     scoreName: scoreName, strokeLimit: strokeLimit, totals: totals, standings: standings, dropPoint: dropPoint, rng: rng, hashStr: hashStr, fbm: fbm, vnoise: vnoise, clone: clone

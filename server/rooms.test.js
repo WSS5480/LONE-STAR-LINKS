@@ -90,10 +90,15 @@ const inp = (s, x) => Object.assign({ club: G.suggestClub(s), aim: G.aimAtPin(s)
     await R2.leave(back); ok(back.last('left') && R2.live.get(code2).seats.length === 1, 'LEAVE GAME in the lobby frees the seat');
   }
   // ---- course choice is passed through to golf.js (main, Famous Nine, Classic Greens, Putting 18; the old 'putt' = Famous Nine)
-  for (const [ask, want, n] of [['classic', 'Classic Greens', 9], ['putt18', 'Putting 18', 18], ['famous', 'Famous Nine', 9], ['putt', 'Famous Nine', 9], ['bogus', 'Resaca Ranch', 3]]) {
+  for (const [ask, want, n] of [['texas', 'Texas Nine', 9], ['park', 'Putt Park Nine', 9], ['back18', 'Back Nine 18', 18], ['classic', 'Classic Greens', 9], ['putt18', 'Putting 18', 18], ['famous', 'Famous Nine', 9], ['putt', 'Famous Nine', 9], ['bogus', 'Resaca Ranch', 3]]) {
     const { R } = mk(); const a = conn(), b = conn(); await R.create(a, { name: 'A' }); const code = a.last('joined').code; await R.join(b, { code, name: 'B' });
     await R.start(a, { opts: { course: ask } }); const st = b.last('start'); ok(st && st.state.course === want && st.state.holes.length === n, 'room course ' + ask + ' -> ' + want);
     if (n !== 3) { await R.shot(a, { n: 0, input: { p: 0, club: 'PT', aim: 0.02, power: 0.4, path: 0, type: 'normal', seed: 'cs1' } }); ok(b.last('shot') && b.last('shot').state.balls[0].strokes >= 1, 'putting room plays a putt (' + ask + ')'); } }
+  // ---- round 13: the full-swing courses (Resaca Ranch nine, Padre Dunes nine, both = 18); 'main' stays the old 3-hole slice
+  for (const [ask, want, n] of [['resaca', 'Resaca Ranch', 9], ['padre', 'Padre Dunes', 9], ['ranch18', 'Ranch & Dunes 18', 18], ['main', 'Resaca Ranch', 3]]) {
+    const { R } = mk(); const a = conn(), b = conn(); await R.create(a, { name: 'A' }); const code = a.last('joined').code; await R.join(b, { code, name: 'B' });
+    await R.start(a, { opts: { course: ask } }); const st = b.last('start'); ok(st && st.state.course === want && st.state.holes.length === n && st.state.cid === 'main', 'room course ' + ask + ' -> ' + want + ' (' + n + ' holes)');
+    if (ask === 'padre') { await R.shot(a, { n: 0, input: { p: 0, club: 'DR', aim: 0.02, power: 0.9, path: 0, type: 'normal', seed: 'pd1' } }); ok(b.last('shot') && b.last('shot').state.balls[0].strokes === 1 && b.last('shot').state.holes[0] === 9, 'Padre Dunes room plays its first tee shot'); } }
   // ---- results table + cleanup
   { const { R, store, adv } = mk(); const a = conn(), b = conn(); await R.create(a, { name: 'A', mode: 'live' }); const code = a.last('joined').code; await R.join(b, { code, name: 'B' }); await R.start(a, {});
     R.disconnect(a); R.disconnect(b); for (let i = 0; i < 400 && R.live.get(code).phase === 'play'; i++) { adv(11e3); await R.tick(); }
