@@ -157,8 +157,8 @@ function setAimCam(cut) {
   if (putt && A.read) { // green read: high over the line
     const h = H(), pin = V3(h.pin.x, h.pin.y, G.heightAt(h, h.pin.x, h.pin.y)), mid = bp.clone().lerp(pin, 0.5), dist = bp.distanceTo(pin);
     cam.tPos.copy(mid).addScaledVector(d, -(dist * 0.35 + 3)).add(new THREE.Vector3(0, dist * 0.9 + 6, 0)); cam.tLook.copy(mid); cam.k = 3;
-  } else if (putt) { const h = H(), dist = Math.hypot(h.pin.x - b.x, h.pin.y - b.y); cam.tPos.copy(bp).addScaledVector(d, -3.9 - dist * 0.12).addScaledVector(r, -0.1).add(new THREE.Vector3(0, 1.75 + dist * 0.06, 0)); cam.tLook.copy(bp).addScaledVector(d, Math.min(dist, 14) * 0.75 + 1.2).add(new THREE.Vector3(0, -0.6, 0)); cam.k = 5; }
-  else { const carry = A.pred ? A.pred.carry : 150; cam.tPos.copy(bp).addScaledVector(d, -5.4).addScaledVector(r, 0.15).add(new THREE.Vector3(0, 1.75, 0)); cam.tLook.copy(bp).addScaledVector(d, 5).addScaledVector(r, 0.15); cam.k = 6; }
+  } else if (putt) { const h = H(), dist = Math.hypot(h.pin.x - b.x, h.pin.y - b.y); cam.tPos.copy(bp).addScaledVector(d, -4.7 - dist * 0.12).addScaledVector(r, -0.1).add(new THREE.Vector3(0, 1.75 + dist * 0.06, 0)); cam.tLook.copy(bp).addScaledVector(d, Math.min(dist, 14) * 0.75 + 1.2).add(new THREE.Vector3(0, -0.6, 0)); cam.k = 5; }
+  else { const carry = A.pred ? A.pred.carry : 150; cam.tPos.copy(bp).addScaledVector(d, -6.1).addScaledVector(r, 0.2).add(new THREE.Vector3(0, 1.85, 0)); cam.tLook.copy(bp).addScaledVector(d, 5).addScaledVector(r, 0.2).add(new THREE.Vector3(0, 0.15, 0)); cam.k = 6; }
   cam.kl = cam.k; if (cut) snap();
   world.focus = bp;
 }
@@ -281,7 +281,7 @@ function onEvent(e) {
       else if (e.type === 'land' && (e.surf === 'fairway' || e.surf === 'rough' || e.surf === 'deep')) world.emit('dirt', e.x, e.y, e.z, { n: 6, sp: 1.5, up: 2 });
       if (e.type === 'land' && e.surf === 'green') world.decal('mark', e.x, e.y);
       SFX.land(e.surf, e.speed || 8); break; }
-    case 'splash': world.emit('splash', e.x, e.y, h.waterLevel, { n: 70, sp: 2.5, up: 6 }); world.decal('ripple', e.x, e.y); setTimeout(() => world.decal('ripple', e.x + 0.3, e.y), 220); SFX.splash(); setTimeout(() => SFX.groan(), 250); A.shake = 0.12; break;
+    case 'splash': world.emit('splash', e.x, e.y, h.waterLevel, { n: 110 }); A.ripples = [[e.x, e.y, 0], [e.x, e.y, 0.28], [e.x, e.y, 0.6]]; SFX.splash(); setTimeout(() => SFX.groan(), 250); A.shake = 0.12; break;
     case 'tree': if (e.leaf) { world.emit('leaf', e.x, e.y, e.z, { n: 40, sp: 3, up: 1.5 }); SFX.leaves(); } else { SFX.trunk(); world.emit('dirt', e.x, e.y, e.z, { n: 8, sp: 2 }); } setTimeout(() => SFX.ooh(), 150); break;
     case 'pin': SFX.pin(); break;
     case 'cup': SFX.cup(); world.emit('confetti', e.x, e.y, e.z + 0.2, { n: 50, sp: 2, up: 5 }); setTimeout(() => SFX.applause(res().strokes <= G.holeOf(A.s).par - 1 ? 2 : 1.2), 250); break;
@@ -337,6 +337,7 @@ function settle() {
   if (!r.holed && r.out === 'ok' && r.lie === 'green' && r.club !== 'PT' && ft(r.endD) < 10) SFX.applause(1.1);
   else if (!r.holed && r.out === 'ok' && r.lie === 'fairway' && r.startLie === 'tee') SFX.applause(0.5);
   A.great = !A.practice && (r.style >= 25 || (r.holed && r.club !== 'PT') || (r.holed && r.startD * G.FT > 15));
+  A.reactKind = A.great || (r.holed && r.toPar < 0) ? 'pump' : (r.out === 'water' || r.out === 'ob' || r.picked) ? 'slump' : 'watch';
   if (A.great) U.replayBtn(() => startReplay());
   if (r.holed && r.toPar <= -1) { const h = H(); world.emit('confetti', h.pin.x, h.pin.y, G.heightAt(h, h.pin.x, h.pin.y) + 1, { n: 120, sp: 4, up: 7 }); }
 }
@@ -415,7 +416,7 @@ function step(dt, noRender) {
     case 'swing': break;
     case 'downswing': { A.dsT += wdt; const dur = A.inp.club === 'PT' ? 0.22 : 0.16, u = lerp(A.dsFrom, 0.62, Math.min(1, Math.pow(A.dsT / dur, 1.6))); golfer.set(u); if (A.dsT >= dur) { golfer.set(0.62); impact(); } break; }
     case 'flight': playback(wdt); if (golfer.u < 1) golfer.set(Math.min(1, golfer.u + wdt * (A.inp.club === 'PT' ? 0.9 : 0.75))); break;
-    case 'settle': A.settleT += dt; if (golfer.u < 1) golfer.set(Math.min(1, golfer.u + dt * 0.8)); { const b = A.res.sim.rest; const bp = V3(b.x, b.y, b.z);
+    case 'settle': A.settleT += dt; if (golfer.u < 1) golfer.set(Math.min(1, golfer.u + dt * 0.8)); else if (!golfer.reactKind && A.reactKind) golfer.react(A.reactKind); { const b = A.res.sim.rest; const bp = V3(b.x, b.y, b.z);
       if (A.settleT > 0.7 && A.res.out === 'ok' && !A.res.holed && A.res.club !== 'PT') { const h = H(), dp = new THREE.Vector3(h.pin.x - b.x, 0, -(h.pin.y - b.y)).normalize(); cam.tPos.copy(bp).addScaledVector(dp, -11).add(new THREE.Vector3(0, 4.6, 0)); cam.tLook.copy(bp).addScaledVector(dp, 12); cam.k = 1.3; cam.kl = 1.5; }
       else cam.tLook.lerp(bp, 0.05); } if (A.settleT > (A.great ? 3.4 : A.res.holed ? 2.6 : 2.0)) afterShot(); break;
     case 'replay': replayTick(dt); break;
@@ -431,6 +432,8 @@ function step(dt, noRender) {
   if (A.shake > 0) { A.shake -= dt; const s = A.shake * 0.35; camera.position.add(new THREE.Vector3((Math.random() - 0.5) * s, (Math.random() - 0.5) * s, (Math.random() - 0.5) * s)); }
   camera.lookAt(cam.look);
   golfer.group.visible = !['flyover'].includes(A.mode);
+  if (A.ripples) { A.ripples = A.ripples.filter(rp => { rp[2] -= wdt; if (rp[2] <= 0) { world.decal('ripple', rp[0], rp[1]); return false; } return true; }); if (!A.ripples.length) A.ripples = null; }
+  golfer.update(wdt, A.mode === 'aim' || A.mode === 'handoff' || A.mode === 'title');
   const wind = A.s ? G.windFor(A.s, A.s.shotNo) : null;
   world.update(wdt, camera, wind);
   if (A.mode === 'flight' || A.mode === 'settle' || A.mode === 'replay') world.updTrail(camera, A.mode === 'settle' ? Math.max(0, 1 - A.settleT) : 1); else world.updTrail(camera, 0);

@@ -60,7 +60,7 @@ export function createWorld(renderer, T) {
   // ---------------------------------------------------------------- light: warm low sun, cool sky fill
   const hemi = new THREE.HemisphereLight(0xbcd3f0, 0x7a7048, 1.25); scene.add(hemi);
   const sun = new THREE.DirectionalLight(0xffdcb0, 3.2); sun.position.copy(SUN3).multiplyScalar(150); scene.add(sun); scene.add(sun.target);
-  sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); const sc = sun.shadow.camera; sc.left = -18; sc.right = 18; sc.top = 18; sc.bottom = -18; sc.near = 1; sc.far = 400; sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.04; sun.shadow.radius = 4;
+  sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); const sc = sun.shadow.camera; sc.left = -18; sc.right = 18; sc.top = 18; sc.bottom = -18; sc.near = 1; sc.far = 400; sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.04; sun.shadow.radius = 4; if ('intensity' in sun.shadow) sun.shadow.intensity = 0.72;
   W.sun = sun; W.hemi = hemi; W.SUN = SUN; W.SUN3 = SUN3;
   // ---------------------------------------------------------------- billboard atlas: photo cut-outs (trees, brush) + drawn reeds/tufts
   const atlasC = document.createElement('canvas'); atlasC.width = 2048; atlasC.height = 1024;
@@ -154,7 +154,11 @@ export function createWorld(renderer, T) {
       if (dir) { p.vx += dir.x * sp; p.vz += -dir.y * sp; }
       if (kind === 'sand') { p.col = [0.86 + R() * 0.08, 0.76 + R() * 0.08, 0.58]; p.size = 0.16 + R() * 0.25; p.life = p.max = 0.9 + R() * 0.7; p.frame = R() < 0.5 ? 0 : 3; if (R() < 0.2) { p.frame = 0; p.size = 0.25 + R() * 0.3; p.g = 0.6; p.drag = 3; p.col = [0.92, 0.85, 0.7]; } }
       else if (kind === 'dirt') { p.col = R() < 0.5 ? [0.32, 0.22, 0.13] : [0.3 + R() * 0.1, 0.48, 0.18]; p.size = 0.08 + R() * 0.12; p.life = p.max = 0.8 + R() * 0.5; p.frame = 3; }
-      else if (kind === 'splash') { p.col = [0.92, 0.96, 1]; p.size = 0.14 + R() * 0.3; p.life = p.max = 0.8 + R() * 0.6; p.frame = 2; if (R() < 0.18) { p.frame = 0; p.size = 0.3 + R() * 0.4; p.g = 2; p.drag = 3; p.col = [0.95, 0.97, 1]; } }
+      else if (kind === 'splash') { // a column up the middle, a crown of drops thrown outward, a little mist
+        const q = R(), ang = R() * 6.283; p.frame = 2; p.col = [0.86 + R() * 0.1, 0.92 + R() * 0.06, 1]; p.g = 9.8; p.drag = 0.6;
+        if (q < 0.45) { const sp2 = R() * 0.7; p.vx = Math.cos(ang) * sp2; p.vz = Math.sin(ang) * sp2; p.vy = 4.5 + R() * 4.5; p.size = 0.045 + R() * 0.06; p.life = p.max = 1.0 + R() * 0.5; }
+        else if (q < 0.85) { const sp2 = 1.6 + R() * 1.6; p.vx = Math.cos(ang) * sp2; p.vz = Math.sin(ang) * sp2; p.vy = 1.8 + R() * 2; p.size = 0.035 + R() * 0.04; p.life = p.max = 0.7 + R() * 0.4; }
+        else { p.frame = 0; p.vx = Math.cos(ang) * 0.6; p.vz = Math.sin(ang) * 0.6; p.vy = 1 + R(); p.g = 0.5; p.drag = 2.5; p.size = 0.12 + R() * 0.12; p.life = p.max = 1.1; p.col = [0.95, 0.97, 1]; } }
       else if (kind === 'leaf') { p.col = R() < 0.6 ? [0.3, 0.45, 0.16] : [0.55, 0.6, 0.25]; p.size = 0.12 + R() * 0.12; p.life = p.max = 2 + R() * 1.5; p.frame = 1; p.g = 1.6; p.drag = 2.5; }
       else if (kind === 'puff') { p.col = o.col || [0.9, 0.86, 0.75]; p.size = 0.12 + R() * 0.15; p.life = p.max = 0.8 + R() * 0.4; p.frame = 0; p.g = -0.3; p.drag = 3; }
       else if (kind === 'spark') { p.col = [1, 0.95, 0.7]; p.size = 0.07; p.life = p.max = 0.35; p.frame = 2; p.g = 3; }

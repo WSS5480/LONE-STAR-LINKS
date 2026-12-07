@@ -13,9 +13,12 @@ const ROOT = path.join(__dirname, '..', 'dist'), VW = +process.argv[2] || 390, V
   await shot('aim');
   console.log(await p.evaluate(() => JSON.stringify(__golf.info())));
   // golfer close-ups at several swing phases (side view and behind view)
-  for (const [u, n] of [[0, 'addr'], [0.5, 'top'], [0.62, 'impact'], [1, 'finish']]) {
-    await p.evaluate(u => { const A = __golf.A, g = __golf.golfer; A.mode = 'pose'; g.set(u); const p0 = g.group.position.clone(); const cam = __golf.camera; const d = { x: Math.sin(A.aim), z: -Math.cos(A.aim) }; cam.position.set(p0.x - d.x * 1.5 + d.z * 3.2, p0.y + 1.3, p0.z - d.z * 1.5 - d.x * 3.2); cam.lookAt(p0.x - d.z * 0.6 + d.x * 0.3, p0.y + 0.9, p0.z + d.x * 0.6 + d.z * 0.3); }, u);
-    await shot('golfer-' + n);
+  for (const [u, n] of [[0, 'addr'], [0.3, 'takeaway'], [0.5, 'top'], [0.62, 'impact'], [0.75, 'through'], [1, 'finish']]) {
+    for (const [vw, cp, lk] of [['face', [-2.3, 1.15, 0.25], [0.8, 0.95, 0]], ['dtl', [0.75, 1.25, -3.3], [0.6, 0.95, 0.2]]]) {
+      await p.evaluate(([u, cp, lk]) => { const A = __golf.A, g = __golf.golfer; A.mode = 'pose'; g.set(u); g.group.updateMatrixWorld(true); const cam = __golf.camera; const T = window.__T || null;
+        const c = g.group.localToWorld(new (cam.position.constructor)(...cp)), l = g.group.localToWorld(new (cam.position.constructor)(...lk)); cam.position.copy(c); cam.lookAt(l); }, [u, cp, lk]);
+      await shot('golfer-' + n + '-' + vw);
+    }
   }
   console.log('errors', errs.slice(0, 5)); await b.close();
 })();

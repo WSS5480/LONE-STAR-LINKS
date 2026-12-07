@@ -27,7 +27,7 @@ Three original holes at "Resaca Ranch" (Rio Grande Valley, Texas), fully playabl
 - `net.js` — online seam, no network calls: transport interface (`join/leave/sendShot/onShot/onPresence`), in-memory loopback hub, `ghost` replayer, `matchSync` glue, `roomCode`.
 - `src/index.html` — shell + all CSS. `src/main.js` — app: loop, screens/flow, trackball input, shot playback, cameras, cues, auto quality, practice tee, debug hook `window.__golf`.
 - `src/world.js` — Three.js world per hole: terrain mesh + splat shader (crisp antialiased surface edges, first-cut band, mow stripes that follow the route, two-scale photo grass + macro colour, baked long tree shadows/AO/bunker lips), photo sky dome (fog/ambient colours sampled from it), water reflecting the same sky with reeds and a wet edge, far ridges with tree lines, photo cut-out trees/brush/reeds/tufts as camera-facing instanced billboards from one atlas (one draw call, wind sway), landmarks (windmill, water tower, ranch fence on the OB line, yardage posts, gallery rope, cart), flag/cup/tee markers, ball/shadow/trail, aim marker/arc, green-read grid + slope flow dots, particles, decals.
-- `src/golfer.js` — the golfer rig (IK arms/legs, swing-plane model, keyframed swing u: 0 address, 0.5 top, 0.62 impact, 1 finish; putting stroke).
+- `src/golfer.js` — the golfer: ONE skinned mesh (body = smooth lofted parts on 16 bones, vertex colours, cloth normal map, warm rim; joints at knees/elbows/wrists/waist blended from a straight bind pose) + shaft, grip, head and a soft contact shadow (5 draw calls). Rig: swing-plane arms/club, spine/hip turn, IK elbows/knees; keys (address, takeaway, set, top, hips-first transition, impact, extension, finish) are Catmull-Rom interpolated; putting stance and stroke are separate. `update()` adds breathing and a waggle at address; `react('pump'|'slump'|'watch')` after the shot (great shot / water-OB-pickup / otherwise).
 - `src/tex.js` — procedural textures + painted-art data swap. `src/sfx.js` — WebAudio synth (no audio files). `src/ui.js` — HUD and screens. `src/auto.js` — shot planner for the capture scripts.
 - `src/vendor/three.module.min.js` — Three.js r170, vendored (MIT). No npm at build time.
 - `build.js` — `node build.js` → `dist/` (relative URLs only; serves from `/golf/`). `pwa/` — manifest, icons, service worker (precache list + version stamped by build).
@@ -56,6 +56,7 @@ Three original holes at "Resaca Ranch" (Rio Grande Valley, Texas), fully playabl
 ## 6. Change log
 
 - Dec 6 2026 — Build 1 (vertical slice): engine + tests, net seam, renderer, golfer rig, HUD/screens, practice tee, pass & play, scorecard drill-down, great-shot replay, captures.
+- Dec 6 2026 — Round 3 (manager: golfer read as a mannequin): golfer rebuilt as one skinned mesh with anatomy silhouettes, real cap/collar/placket/belt/creased trousers/shoes, blended joints, eased swing, idle waggle and post-shot reactions; water splash = column + crown drops + mist + three expanding rings; tee and putt cameras pulled back, softer shadow (shadow intensity 0.72).
 - Dec 6 2026 — Round 2 realism pass (manager: "reads as a tech demo"): photo textures/sky/tree cut-outs wired, denser framing tree lines in the engine (~470/320/630 trees per hole, colliders match the billboards), rolling fairways, mounds along the rough and round the greens, raised tees, deeper bunkers with lips, landmarks, warm sun from the right at 30°, post bloom/vignette, rebuilt golfer details (polo with collar and sleeve bands, ears/nose/hair, soled shoes, glove, thicker shaft), lower tee camera, ground-level landing cam, handheld drift in flight, putt follow cam moved off the golfer, green roll tuned (hybrid ~13 yd, 5i ~9, 7i ~4, PW ~1, SW checks ~2).
 - Dec 6 2026 — Tuning from the captures: backspin sign fixed (it was adding roll), fairway/rough friction raised (drives roll ~10–45 yd, PW ~2 yd, SW checks), greens flattened to ~1–1.5% tilt, slow balls always drop, putt scale min 2.2 m so tap-ins are possible, tiny putt pulls allowed (2% of the pad), bunker-lip grace right after impact.
 
@@ -63,6 +64,6 @@ Three original holes at "Resaca Ranch" (Rio Grande Valley, Texas), fully playabl
 
 1. Online mode: pick the transport (Supabase Realtime likely), lobby UI, host-authoritative resting spot.
 2. Golfer is still procedural geometry (no painted sheet); the generated sheet was unusable.
-3. Golfer is a procedural low-poly rig (no face detail); a painted sprite sheet or a rigged model would raise realism.
-4. Real-device FPS not measured yet (captures run on a software GPU). Aim view (round 2) is ~137k triangles / ~132 draw calls including the shadow pass (the golfer is ~45 small meshes; merging them would cut calls).
+3. Golfer is stylised procedural geometry (simple face); a sculpted rigged model would raise realism further.
+4. Real-device FPS not measured yet (captures run on a software GPU). Aim view (round 2) is ~137k triangles / ~132 draw calls including the shadow pass (round 3: the golfer is now 5 draw calls).
 5. Name not locked; check trademarks/App Store before locking.
