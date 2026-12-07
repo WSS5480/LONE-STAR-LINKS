@@ -211,11 +211,11 @@
         green: { c: [0, 16.4], rx: 2.9, ry: 2.2, rot: 0 }, pins: [[0.6, 16.8], [-1.2, 16.2], [0.9, 17.8]],
         bunkers: [[2.3, 17.4, 0.4, 0.4, 0]], hf: [['bump', 0, 10.6, 2.0, -0.34], ['plat', 0, 16.6, 3.2, 2.4, 0, 0.22, 1.2]] },
       { name: 'The Himalayas', par: 3, seed: 919, template: 'Himalayas', blurb: 'The finale: ninety feet over a rolling field of humps and hollows.',
-        route: [[0, 0.2, 1.4], [0.6, 6, 1.8], [-1.0, 13, 2.0], [0.8, 20, 1.8], [0.4, 23.5, 1.6]], areas: [[0.2, 26.4, 3.2, 2.7, 0]],
-        green: { c: [0.2, 26.4], rx: 3.1, ry: 2.6, rot: 0 }, pins: [[0.4, 26.6], [-0.7, 25.6], [1.4, 27.4]],
+        route: [[0, 0.2, 1.3], [0.6, 6, 1.5], [-1.0, 13, 1.6], [0.8, 20, 1.5], [0.4, 23.5, 1.4]], areas: [[0.2, 26.4, 3.2, 2.7, 0]],
+        green: { c: [0.2, 26.4], rx: 3.1, ry: 2.6, rot: 0 }, pins: [[0.4, 26.6], [0.0, 26.3], [0.7, 27.0]],
         bunkers: [[-2.2, 24.6, 0.45, 0.4, 0.3]],
-        hf: [['bump', 1.2, 4.2, 1.1, 0.286], ['bump', -0.8, 7.4, 1.2, 0.338], ['bump', 1.6, 9.8, 1.0, -0.234], ['bump', -1.6, 11.8, 1.3, 0.39], ['bump', 0.6, 13.8, 1.1, -0.26], ['bump', -0.2, 16.4, 1.4, 0.416],
-          ['bump', 1.9, 18.2, 1.0, 0.26], ['bump', -1.4, 19.6, 1.1, -0.234], ['bump', 0.9, 21.6, 1.2, 0.312], ['bump', -1.7, 27.4, 1.0, 0.208], ['bump', 2.0, 25.4, 0.9, -0.12]] }
+        hf: [['bump', 1.2, 4.2, 1.1, 0.386], ['bump', -0.8, 7.4, 1.2, 0.456], ['bump', 1.6, 9.8, 1.0, -0.316], ['bump', -1.6, 11.8, 1.3, 0.527], ['bump', 0.6, 13.8, 1.1, -0.351], ['bump', -0.2, 16.4, 1.4, 0.562],
+          ['bump', 1.9, 18.2, 1.0, 0.351], ['bump', -1.4, 19.6, 1.1, -0.316], ['bump', 0.9, 21.6, 1.2, 0.421], ['bump', -1.7, 27.4, 1.0, 0.281], ['bump', 2.0, 25.4, 0.9, -0.12], ['volcano', 0.3, 26.6, 2.4, 0.2, 0.9]] }
     ]
   };
   var PCOURSES = {
@@ -309,15 +309,17 @@
     var bw = H.bankW, base = contours(H, x, y);
     if (e <= 0) return base;
     var f = zoneF(H, x, y), bh = H.bankH * f, lw = f >= 0.5 ? bw : bw * Math.max(0.2, f * 2); // a low lip is narrow too: the water comes right up to the play surface
-    var t = f >= 0.5 ? Math.min(e, bw + RAILW) / bw : Math.min(1, e / lw), pr = Math.pow(t, WRINKLE), h = base + bh * pr;
-    if (e > lw) { if (f >= 0.5) h -= (bh * pr + base + 0.04) * sstep(bw + RAILW + 0.02, bw + RAILW + 0.4, e); // the wrinkle rolls on up under the edging (smooth, so the drawn turf matches), then down to the paths
-      else h -= (bh + 0.03) * sstep(lw, lw + 0.3, e); } // low lip: back down to the ground beyond
+    // the full wrinkle (rolls on up under the edging, then down to the paths) and the low lip (narrow, back down to the ground beyond),
+    // blended where a lip zone ends (f 0.42-0.58) so the ground has no step there (round 11b: a step showed as a stair on the mesh)
+    var k = sstep(0.42, 0.58, f), h = 0;
+    if (k > 0) { var pr1 = Math.pow(Math.min(e, bw + RAILW) / bw, WRINKLE), h1 = base + bh * pr1; if (e > bw) h1 -= (bh * pr1 + base + 0.04) * sstep(bw + RAILW + 0.02, bw + RAILW + 0.4, e); h += h1 * k; }
+    if (k < 1) { var lw2 = bw * Math.max(0.2, Math.min(1, f * 2)), pr2 = Math.pow(Math.min(1, e / lw2), WRINKLE), h2 = base + bh * pr2; if (e > lw2) h2 -= (bh + 0.03) * sstep(lw2, lw2 + 0.3, e); h += h2 * (1 - k); }
     if (!dry && H.def.water && e > 0) { var wq = waterQ(H, x, y); if (wq < 1 && ((f < 0.5 && e > lw * 0.98) || e > bw + RAILW + 0.2)) h = Math.min(h, H.waterLevel - 0.05 - 0.25 * sstep(1, 0.6, wq)); }
     return h;
   }
   // renderer's shoreline: signed distance (m, > 0 = in the water) to where the engine's water starts on a putting hole
   function puttWaterField(H, x, y) {
-    var D = H.def; if (!D.water) return -9; var e = playE(H, x, y), f = zoneF(H, x, y), thr = f < 0.5 ? H.bankW * Math.max(0.2, f * 2) : H.bankW + RAILW + 0.2, w = -9;
+    var D = H.def; if (!D.water) return -9; var e = playE(H, x, y), f = zoneF(H, x, y), thr = lerp(H.bankW * Math.max(0.2, Math.min(1, f * 2)), H.bankW + RAILW + 0.2, sstep(0.42, 0.58, f)), w = -9; // blended across the lip's end, so the drawn shore has no kink there
     D.water.shapes.forEach(function (sh) { w = Math.max(w, (1 - ell(sh, x, y)) * Math.min(sh[2], sh[3])); });
     return Math.min(e - thr, w);
   }

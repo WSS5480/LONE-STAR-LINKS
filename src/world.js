@@ -212,7 +212,7 @@ export function createWorld(renderer, T) {
     const wet = H.kind === 'putt' && D.water ? (x, y) => G.surfaceAt(H, x, y) === 'water' : null;
     for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const k = j * nx + i, x = xs[i], y = ys[j];
       let h = hAt(x, y);
-      if (wet) { const F = G.puttWaterField(H, x, y); if (F > -0.25 && F <= 0) h = G.heightAt(H, x, y, true); else if (F > 0) h = Math.min(G.heightAt(H, x, y, true), H.waterLevel + 0.01) - 0.32 * sstep(0, 0.45, F); } /* round 11: the bank slopes into the water along a smooth signed-distance field, so the shoreline is a clean curve, not the mesh grid */ pos[k * 3] = x; pos[k * 3 + 1] = h; pos[k * 3 + 2] = -y; uv[k * 2] = (x - b.x0) / Wd; uv[k * 2 + 1] = (y - b.y0) / Ld; }
+      if (wet) { const F = G.puttWaterField(H, x, y); if (F > -0.3) { const dry = G.heightAt(H, x, y, true); h = Math.max(Math.min(dry, H.waterLevel - 2 * F), H.waterLevel - 0.4); } } /* round 11b: near the shore the drawn ground is a straight ramp in the smooth water field that crosses the water line exactly at the shore (land vertices up, water vertices down), so the waterline is a smooth curve at any grid size */ pos[k * 3] = x; pos[k * 3 + 1] = h; pos[k * 3 + 2] = -y; uv[k * 2] = (x - b.x0) / Wd; uv[k * 2 + 1] = (y - b.y0) / Ld; }
     const idx = new Uint32Array((nx - 1) * (ny - 1) * 6); let q = 0;
     for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) { const a = j * nx + i, c = a + nx; idx[q++] = a; idx[q++] = a + 1; idx[q++] = c; idx[q++] = a + 1; idx[q++] = c + 1; idx[q++] = c; }
     const tg = new THREE.BufferGeometry(); tg.setAttribute('position', new THREE.BufferAttribute(pos, 3)); tg.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); tg.setIndex(new THREE.BufferAttribute(idx, 1)); tg.computeVertexNormals();
@@ -258,7 +258,7 @@ export function createWorld(renderer, T) {
     };
     H.trees.forEach(t => stamp(t, t.cz + t.Rz));
     // putting holes: a soft baked hill-shade (slopes turned away from the sun a little darker), so the contours that are the whole game read from the high camera
-    if (H.kind === 'putt') { const lx = Math.sin(SUN_AZ), ly = Math.cos(SUN_AZ); for (let j = 0; j < sh; j++) for (let i = 0; i < sw; i++) { const x = b.x0 + (i + 0.5) * res, y = b.y0 + (j + 0.5) * res; if (G.playE(H, x, y) > H.bankW) continue; const g = G.gradAt(H, x, y), sl = -(g[0] * lx + g[1] * ly); shade[j * sw + i] *= clamp(0.96 + 1.7 * sl, 0.7, 1.0); } }
+    if (H.kind === 'putt') { const lx = Math.sin(SUN_AZ), ly = Math.cos(SUN_AZ); for (let j = 0; j < sh; j++) for (let i = 0; i < sw; i++) { const x = b.x0 + (i + 0.5) * res, y = b.y0 + (j + 0.5) * res; if (G.playE(H, x, y) > H.bankW) continue; const g = G.gradAt(H, x, y), sl = -(g[0] * lx + g[1] * ly); shade[j * sw + i] *= clamp(0.92 + 3.6 * sl, 0.55, 1.0); } }
     for (let k = 0; k < sw * sh; k++) C[k * 4 + 1] = Math.round(clamp(shade[k], 0, 1) * 255);
     const mkData = d => { const t = new THREE.DataTexture(d, sw, sh, THREE.RGBAFormat); t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true; return t; };
     const sA = mkData(A), sB = mkData(B), sC = mkData(C); W.holeTex = (W.holeTex || []).concat([sA, sB, sC]);

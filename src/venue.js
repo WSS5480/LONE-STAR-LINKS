@@ -24,7 +24,7 @@ const M4 = (x, y, z, ry, sx, sy, sz) => new THREE.Matrix4().compose(V3(x, y, z),
 
 // where the neighbouring holes, the palms and the far trees go (world.js plants the billboards; buildVenue draws the rest)
 export function venueLayout(H) {
-  const n = H.n, b = H.bounds, D = H.def, gapL = D.stadium || G.PUTT.holes[(n + 17) % 18].stadium ? 4 : -2.4, gapR = D.stadium || G.PUTT.holes[(n + 1) % 18].stadium ? 4 : -2.4; // bounds carry ~4 m of path and lawn: a negative gap sets the holes ~5.5 m apart
+  const n = H.n, b = H.bounds, D = H.def, gapL = D.stadium || G.PUTT.holes[(n + 17) % 18].stadium ? 4 : -1.2, gapR = D.stadium || G.PUTT.holes[(n + 1) % 18].stadium ? 4 : -1.2; // bounds carry ~4 m of path and lawn: a negative gap sets the holes ~5.5 m apart
   const L = G.hole((n + 17) % 18, 'putt'), R = G.hole((n + 1) % 18, 'putt');
   const nbs = [{ H: L, ox: b.x0 - gapL - L.bounds.x1, oy: -1.5 }, { H: R, ox: b.x1 + gapR - R.bounds.x0, oy: 1.5 }];
   const r = rnd(H.seed * 7 + 3), palms = [], oaks = [];
@@ -35,23 +35,26 @@ export function venueLayout(H) {
   return { nbs, palms, oaks };
 }
 
-// one neighbouring hole, drawn as a vertex-coloured mesh of its play surface, wrinkles, edging and a little of the rough round it
-function neighbourMesh(N, ox, oy, mat, H) {
-  const b = N.bounds, st = 0.3, nx = Math.ceil((b.x1 - b.x0) / st) + 1, ny = Math.ceil((b.y1 - b.y0) / st) + 1, D = N.def;
-  const keep = new Uint8Array(nx * ny), pos = new Float32Array(nx * ny * 3), cl = new Float32Array(nx * ny * 3);
-  const sat = c => { const l = c.r * 0.3 + c.g * 0.59 + c.b * 0.11; return new THREE.Color(Math.max(0, l + (c.r - l) * 1.3), Math.max(0, l + (c.g - l) * 1.3), Math.max(0, l + (c.b - l) * 1.3)); }; // the terrain shader's saturation lift, so the two read as one lawn
-  const C0 = { greenL: col('#98d94e'), greenD: col('#8ed247'), fairL: col('#84cc46'), fairD: col('#70bc3a'), bank: col('#74c043'), rail: col('#cfc7b4'), sand: col('#f6ebcc'), path: col('#e6dfcf'), tee: col('#2f7a3a'), rough: col('#5fae3a'), water: col('#3f86a6') }, C = {}; Object.keys(C0).forEach(k => { C[k] = sat(C0[k]); });
-  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const x = b.x0 + i * st, y = b.y0 + j * st, k = j * nx + i, e = G.playE(N, x, y), s = G.surfaceAt(N, x, y);
-    const wet = s === 'water'; keep[k] = (e < N.bankW + 2.6 || (wet && e < 3)) && G.playE(H, x + ox, y + oy) > H.bankW + 2.0 ? 1 : 0; // a lawn margin round it, so the mesh edge is lawn on lawn
+// one neighbouring hole: a 0.3 m height mesh (its play surface, wrinkles, edging and a lawn margin) painted with a 0.08 m surface map,
+// softened, so every boundary is a smooth curve (round 11b: per-vertex colours on the 0.3 m grid drew stair-stepped edges)
+function neighbourMesh(N, ox, oy, H, holeTex) {
+  const b = N.bounds, st = 0.3, nx = Math.ceil((b.x1 - b.x0) / st) + 1, ny = Math.ceil((b.y1 - b.y0) / st) + 1;
+  const sat = c => { const l = c.r * 0.3 + c.g * 0.59 + c.b * 0.11; return new THREE.Color(Math.max(0, l + (c.r - l) * 1.3), Math.max(0, l + (c.g - l) * 1.3), Math.max(0, l + (c.b - l) * 1.3)); }; // the terrain shader's saturation lift
+  const C = {}; Object.entries({ greenL: '#98d94e', greenD: '#8ed247', fairL: '#86cf48', fairD: '#74bf3c', bank: '#74c043', rail: '#cdc5b1', sand: '#f6ebcc', path: '#e6dfcf', tee: '#2f7a3a', rough: '#5fae3a', water: '#3f86a6' }).forEach(([k, v]) => { const c = sat(col(v)); C[k] = [Math.round(Math.min(1, c.convertLinearToSRGB().r) * 255), Math.round(Math.min(1, c.g) * 255), Math.round(Math.min(1, c.b) * 255)]; });
+  const R = 0.08, tw = Math.ceil((b.x1 - b.x0) / R), th = Math.ceil((b.y1 - b.y0) / R), im = { data: new Uint8Array(tw * th * 4) }, raw = new Float32Array(tw * th * 3), al = new Float32Array(tw * th);
+  for (let j = 0; j < th; j++) for (let i = 0; i < tw; i++) { const x = b.x0 + (i + 0.5) * R, y = b.y1 - (j + 0.5) * R, s = G.surfaceAt(N, x, y), e = G.playE(N, x, y);
+    let c = C.rough; if (s === 'green') c = ((Math.floor(x / 1.9) + Math.floor(y / 1.9)) & 1) ? C.greenL : C.greenD; else if (s === 'fairway' || s === 'tee') c = (Math.floor(y / 1.3) & 1) ? C.fairL : C.fairD; else if (s === 'bank') c = C.bank; else if (s === 'rail') c = C.rail; else if (s === 'sand') c = C.sand; else if (s === 'path') c = C.path; else if (s === 'water') c = C.water; else if (e < N.bankW + 1.6) c = C.path;
+    const k = (j * tw + i) * 3; raw[k] = c[0]; raw[k + 1] = c[1]; raw[k + 2] = c[2]; al[j * tw + i] = s === 'water' || e < N.bankW + 1.6 ? 255 : 0; }
+  for (let j = 0; j < th; j++) for (let i = 0; i < tw; i++) { let r = 0, g = 0, bb = 0, aa = 0, n = 0; for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) { const jj = Math.min(th - 1, Math.max(0, j + dj)), ii = Math.min(tw - 1, Math.max(0, i + di)), k = (jj * tw + ii) * 3; r += raw[k]; g += raw[k + 1]; bb += raw[k + 2]; aa += al[jj * tw + ii]; n++; } const o = (j * tw + i) * 4; im.data[o] = r / n; im.data[o + 1] = g / n; im.data[o + 2] = bb / n; im.data[o + 3] = aa / n; }
+  const tex = new THREE.DataTexture(im.data, tw, th, THREE.RGBAFormat); tex.flipY = false; tex.colorSpace = THREE.SRGBColorSpace; tex.magFilter = THREE.LinearFilter; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.generateMipmaps = true; tex.anisotropy = 4; tex.needsUpdate = true; holeTex.push(tex); // a DataTexture keeps the colour under alpha 0 (a canvas would premultiply it to black and fringe the edge)
+  const keep = new Uint8Array(nx * ny), pos = new Float32Array(nx * ny * 3), uv = new Float32Array(nx * ny * 2);
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const x = Math.min(b.x1, b.x0 + i * st), y = Math.min(b.y1, b.y0 + j * st), k = j * nx + i, e = G.playE(N, x, y), wet = G.surfaceAt(N, x, y) === 'water';
+    keep[k] = (e < N.bankW + 2.6 || wet) && G.playE(H, x + ox, y + oy) > H.bankW + 2.0 ? 1 : 0; // a margin round it; the visible edge is the texture's smooth alpha outline (the path's outer edge), not the mesh grid
     let h = G.heightAt(N, x, y); if (wet) h = -0.025; h = Math.max(h, -0.03);
-    const p = V3(x + ox, y + oy, h + 0.012); pos[k * 3] = p.x; pos[k * 3 + 1] = p.y; pos[k * 3 + 2] = p.z;
-    let c = C.rough;
-    if (s === 'green') c = ((Math.floor(x / 1.9) + Math.floor(y / 1.9)) & 1) ? C.greenL : C.greenD; else if (s === 'fairway' || s === 'tee') c = (Math.floor(y / 1.3) & 1) ? C.fairL : C.fairD;
-    else if (s === 'bank') c = C.bank; else if (s === 'rail') c = C.rail; else if (s === 'sand') c = C.sand; else if (s === 'path') c = C.path; else if (wet) c = C.water; else if (e < N.bankW + 1.6) c = C.path;
-    cl[k * 3] = c.r; cl[k * 3 + 1] = c.g; cl[k * 3 + 2] = c.b; }
+    const p = V3(x + ox, y + oy, h + 0.012); pos[k * 3] = p.x; pos[k * 3 + 1] = p.y; pos[k * 3 + 2] = p.z; uv[k * 2] = (x - b.x0) / (tw * R); uv[k * 2 + 1] = (b.y1 - y) / (th * R); }
   const idx = []; for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) { const a = j * nx + i, c = a + nx; if (keep[a] && keep[a + 1] && keep[c] && keep[c + 1]) idx.push(a, a + 1, c, a + 1, c + 1, c); }
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(cl, 3)); g.setIndex(idx); g.computeVertexNormals();
-  const m = new THREE.Mesh(g, mat); m.receiveShadow = true; m.userData.thin = true; return m;
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
+  const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map: tex, alphaTest: 0.5, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 })); m.receiveShadow = true; m.userData.thin = true; return m;
 }
 
 export function buildVenue(ctx) {
@@ -60,8 +63,7 @@ export function buildVenue(ctx) {
   const th = H.teeHead, fwd = [Math.sin(th), Math.cos(th)], left = [-Math.cos(th), Math.sin(th)], tx = H.tee.x, ty = H.tee.y, tz = G.heightAt(H, tx, ty);
   const ground = (x, y) => hAt(x, y);
   // -- neighbouring holes (the course carries on either side), each with its flag and tee mat
-  const nbMat = new THREE.MeshLambertMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
-  lay.nbs.forEach(nb => { group.add(neighbourMesh(nb.H, nb.ox, nb.oy, nbMat, H)); const p = nb.H.def.pins[0], z = G.heightAt(nb.H, p[0], p[1]) + 0.012;
+  lay.nbs.forEach(nb => { group.add(neighbourMesh(nb.H, nb.ox, nb.oy, H, holeTex)); const p = nb.H.def.pins[0], z = G.heightAt(nb.H, p[0], p[1]) + 0.012;
     bag.add(new THREE.CylinderGeometry(0.012, 0.012, 1.15, 6), M4(p[0] + nb.ox, p[1] + nb.oy, z + 0.575), '#f4f2ea');
     bag.add(new THREE.BoxGeometry(0.32, 0.2, 0.01), M4(p[0] + nb.ox + 0.16, p[1] + nb.oy, z + 1.03), '#d32f2f');
     bag.add(new THREE.CylinderGeometry(0.06, 0.06, 0.004, 14), M4(p[0] + nb.ox, p[1] + nb.oy, z + 0.003), '#0c0f08');
