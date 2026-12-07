@@ -186,12 +186,12 @@ export function createWorld(renderer, T) {
   // ---------------------------------------------------------------- per-hole build
   let holeGroup = null;
   W.loadHole = (H, num) => {
-    if (holeGroup) { scene.remove(holeGroup); holeGroup.traverse(o => { if (o.geometry && !o.userData.keepGeo) o.geometry.dispose(); }); }
+    if (holeGroup) { scene.remove(holeGroup); holeGroup.traverse(o => { if (o.geometry && !o.userData.keepGeo) o.geometry.dispose(); }); (W.holeTex || []).forEach(t => t.dispose()); W.holeTex = []; } // splat maps + flag texture are per hole: free them (they leaked 4 textures a hole)
     decals.forEach(d => { d.m.visible = false; });
     W.hole = H; holeGroup = new THREE.Group(); scene.add(holeGroup);
     const b = H.bounds, Wd = b.x1 - b.x0, Ld = b.y1 - b.y0, r = rnd(H.seed), D = H.def;
     // far ground height beyond the course edge (shared by the terrain skirt)
-    const farH = H.kind === 'putt' ? (x, y) => 0.15 + G.fbm(x / 90, y / 90, 9, 3) * 0.5 : (x, y) => H.teeH * 0.3 + 7 + G.fbm(x / 260, y / 260, 9, 3) * 9;
+    const farH = H.kind === 'putt' ? (x, y) => -0.04 : (x, y) => H.teeH * 0.3 + 7 + G.fbm(x / 260, y / 260, 9, 3) * 9;
     // putting holes are only 20-46 m wide, so the old 30 m inward blend to the far ground covered the whole hole and the mesh
     // sat up to 0.7 m off the engine's height (ball buried at address, floating on the roll): on putt holes the playable area is
     // the engine's height exactly and the blend to the far ground happens outside the bounds
@@ -200,7 +200,7 @@ export function createWorld(renderer, T) {
       : (x, y) => { const e = Math.min(x - b.x0, b.x1 - x, y - b.y0, b.y1 - y); if (e < 0) return farH(x, y); const h = G.heightAt(H, x, y); return e < 30 ? farH(x, y) + (h - farH(x, y)) * sstep(0, 30, e) : h; };
     W.hAt = hAt;
     // -- terrain: rectilinear grid, 2 m inside the course, stretching out to the horizon
-    const step = H.kind === 'putt' ? 0.2 : (W.q >= 2 ? 3 : 2); // putt holes: bunker lips / mounds are a few dm wide
+    const step = H.kind === 'putt' ? 0.16 : (W.q >= 2 ? 3 : 2); // putt holes: bunker lips / mounds are a few dm wide
     const axis = (a0, a1) => { const out = []; const far = [1400, 900, 600, 400, 260, 170, 110, 70, 45, 28, 16, 8]; far.forEach(d => out.push(a0 - d)); for (let v = a0; v < a1; v += step) out.push(v); out.push(a1); far.slice().reverse().forEach(d => out.push(a1 + d)); return out; };
     const xs = axis(b.x0, b.x1), ys = axis(b.y0, b.y1), nx = xs.length, ny = ys.length;
     const pos = new Float32Array(nx * ny * 3), uv = new Float32Array(nx * ny * 2);
@@ -216,14 +216,16 @@ export function createWorld(renderer, T) {
     // -- splat maps from the engine's own surface function (what you see is the lie you get) + stripes / shade / lips
     const res = H.kind === 'putt' ? 0.25 : 0.7, sw = Math.ceil(Wd / res), sh = Math.ceil(Ld / res);
     const A = new Uint8Array(sw * sh * 4), B = new Uint8Array(sw * sh * 4), C = new Uint8Array(sw * sh * 4);
-    const CH = { fairway: [A, 0], rough: [A, 1], deep: [A, 2], ob: [A, 2], sand: [A, 3], green: [B, 0], fringe: [B, 1], tee: [B, 1], path: [B, 2], water: [B, 3] };
+    const CH = { fairway: [A, 0], rough: [A, 1], deep: [A, 2], ob: [A, 2], sand: [A, 3], green: [B, 0], fringe: [B, 1], tee: [B, 1], path: [B, 2], water: [B, 3], bank: [B, 1], rail: [A, 2] };
+    if (H.kind === 'putt') { CH.ob = [B, 2]; CH.tee = [B, 0]; } // putting venue: outside the kerb = paved paths; the tee mat is its own mesh
     const shade = new Float32Array(sw * sh).fill(1);
     for (let j = 0; j < sh; j++) for (let i = 0; i < sw; i++) {
       const x = b.x0 + (i + 0.5) * res, y = b.y0 + (j + 0.5) * res, s = G.surfaceAt(H, x, y), k = (j * sw + i) * 4, cc = G.corr(H, x, y);
       let c = CH[s] || CH.deep;
+      if (H.kind === 'putt' && s === 'ob' && G.playE(H, x, y) > H.bankW + 1.6) c = CH.rough; // venue: a paved path round the kerb, then lawn
       // first cut (visual only; it plays as rough): a continuous distance-past-the-fairway-edge field, so the shader cuts a
       // 1.9 m band with smooth edges (a 0/1 texel band came out wavy). 255 = no cut.
-      { const wob = 1 + 0.07 * G.vnoise(cc.along / 26, 0.5, H.seed + 3); C[k + 3] = (D.fairStart && y < D.fairStart) ? 255 : Math.round(255 * clamp((cc.d - cc.w * wob) / 6, 0, 1)); }
+      { const wob = 1 + 0.07 * G.vnoise(cc.along / 26, 0.5, H.seed + 3); C[k + 3] = (H.kind === 'putt' || (D.fairStart && y < D.fairStart)) ? 255 : Math.round(255 * clamp((cc.d - cc.w * wob) / 6, 0, 1)); }
       c[0][k + c[1]] = 255;
       if (s === 'deep' || s === 'rough') { const wq = G.waterQ(H, x, y); if (wq < 1.25) { const m = Math.round(255 * sstep(1.25, 1.0, wq)); B[k + 3] = m; c[0][k + c[1]] = 255 - m; } }
       // mow stripes: bands across the line of play that bend with the route, stored as a smooth wave so the shader can cut a
@@ -254,7 +256,7 @@ export function createWorld(renderer, T) {
     H.trees.forEach(t => stamp(t, t.cz + t.Rz));
     for (let k = 0; k < sw * sh; k++) C[k * 4 + 1] = Math.round(clamp(shade[k], 0, 1) * 255);
     const mkData = d => { const t = new THREE.DataTexture(d, sw, sh, THREE.RGBAFormat); t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true; return t; };
-    const sA = mkData(A), sB = mkData(B), sC = mkData(C);
+    const sA = mkData(A), sB = mkData(B), sC = mkData(C); W.holeTex = (W.holeTex || []).concat([sA, sB, sC]);
     // debug/test: which surface the splat maps paint at x,y (dominant channel), for the capture harness's ball-on-surface check
     W.splatAt = (x, y) => { const i = clamp(Math.floor((x - b.x0) / res), 0, sw - 1), j = clamp(Math.floor((y - b.y0) / res), 0, sh - 1), k = (j * sw + i) * 4;
       const names = ['fairway', 'rough', 'deep', 'sand', 'green', 'fringe', 'path', 'water']; let best = 0, bi = 0;
@@ -265,8 +267,9 @@ export function createWorld(renderer, T) {
       tSize: { value: new THREE.Vector2(Wd, Ld) }, tOrig: { value: new THREE.Vector2(b.x0, b.y0) }, gDir: { value: new THREE.Vector2(Math.cos(gang), Math.sin(gang)) } };
     // surface palette (sRGB): bright, saturated, one clear tonal step per cut — fairway stripes > first cut > rough > deep
     tu.pMud = { value: H.kind === 'putt' ? new THREE.Color('#3f86a6') : new THREE.Color('#4c9a2e').multiplyScalar(0.86) }; // putting holes: the one-cell bank under the water edge is painted water, so the edge is the smooth painted line, not the mesh grid
-    tu.farCol = { value: new THREE.Color(H.kind === 'putt' ? '#5ca934' : '#3c8628').multiplyScalar(0.92) }; // putting holes: the ground round them is light mown grass, not dark deep rough
-    Object.entries({ pFairL: '#84cc46', pFairD: '#70bc3a', pCut: '#5ca934', pRough: '#4c9a2e', pDeep: '#3c8628', pGreenL: '#98d94e', pGreenD: '#8ed247', pCollar: '#6fbb42', pSand: '#f6ebcc', pPath: '#cdc8bb' }).forEach(([k, v]) => { tu[k] = { value: new THREE.Color(v) }; });
+    tu.farRough = { value: H.kind === 'putt' ? 1 : 0 }; // venue lawn carries on past the hole's own texture with the same grain, no seam
+    tu.farCol = { value: new THREE.Color(H.kind === 'putt' ? '#7cc44a' : '#3c8628') }; // putting holes: the ground round them is light mown grass, not dark deep rough
+    Object.entries(Object.assign({ pFairL: '#84cc46', pFairD: '#70bc3a', pCut: '#5ca934', pRough: '#4c9a2e', pDeep: '#3c8628', pGreenL: '#98d94e', pGreenD: '#8ed247', pCollar: '#6fbb42', pSand: '#f6ebcc', pPath: '#cdc8bb' }, H.kind === 'putt' ? { pDeep: '#9b7149', pPath: '#e6dfcf', pCollar: '#74c043', pRough: '#7cc44a' } : {})).forEach(([k, v]) => { tu[k] = { value: new THREE.Color(v) }; });
     const tm = new THREE.MeshLambertMaterial({ map: sA });
     tm.onBeforeCompile = shd => {
       Object.assign(shd.uniforms, tu);
@@ -274,7 +277,7 @@ export function createWorld(renderer, T) {
         uniform sampler2D splatB, splatC, tFair, tRough, tDeep, tSand, tGreen, tPath, tMacro; uniform vec2 tSize, tOrig, gDir;
         vec3 t2(sampler2D t, vec2 p, float a, float b) { return mix(texture2D(t, p / a).rgb, texture2D(t, p / b + 0.37).rgb, 0.4); }
         vec4 crisp(vec4 w) { vec4 f = max(fwidth(w) * 1.2, vec4(0.03)); return clamp((w - 0.5) / f * 0.5 + 0.5, 0.0, 1.0); }
-        uniform vec3 pFairL, pFairD, pCut, pRough, pDeep, pGreenL, pGreenD, pCollar, pSand, pPath, farCol, pMud;
+        uniform vec3 pFairL, pFairD, pCut, pRough, pDeep, pGreenL, pGreenD, pCollar, pSand, pPath, farCol, pMud; uniform float farRough;
         // luminance grain of a photo tile around its own average (smallest mip), scaled by k: 1 = full photo contrast, 0 = flat
         float dl(sampler2D t, vec2 p, float a, float b, float k) { const vec3 L = vec3(0.3, 0.59, 0.11); k *= 1.0 - smoothstep(0.04, 0.3, length(fwidth(p))); float m = dot(texture2D(t, vec2(0.5), 16.).rgb, L); return 1.0 + (dot(t2(t, p, a, b), L) / max(m, 1e-3) - 1.0) * k; }
         // antialiased square wave (+-1) for the green's checker mowing
@@ -303,7 +306,7 @@ export function createWorld(renderer, T) {
         vec3 col = (cF * sa.r + cR * sa.g + cD * sa.b + cS * sa.a + cG * sb.r + cFr * sb.g + cP * sb.b + cMud * sb.a) / ws;
         float lip = clamp((sc.b - 0.5) / max(fwidth(sc.b) * 1.2, 0.03) * 0.5 + 0.5, 0.0, 1.0); col = mix(col, col * 1.13 + vec3(0.01, 0.012, 0.0), lip * (1.0 - sa.a));
         float far = smoothstep(0., .04, max(max(-vMapUv.x, vMapUv.x - 1.), max(-vMapUv.y, vMapUv.y - 1.)));
-        col = mix(col, farCol * mix(0.9, 1.08, mac.r), far);
+        col = mix(col, farRough > 0.5 ? cR : farCol * mix(0.9, 1.08, mac.r), far);
         col *= mix(0.55, 1.0, sc.g);
         col = max(mix(vec3(dot(col, vec3(0.3, 0.59, 0.11))), col, 1.3), 0.0); // saturated, sunny turf (ACES would otherwise grey it)
         diffuseColor.rgb = col;`);
@@ -320,7 +323,14 @@ export function createWorld(renderer, T) {
     // tidy pass (Dec 6 2026): no reeds, brush or grass tufts near play (the reference look is clean turf); groups stay as empty ranges
     group('reeds', () => {}); group('bush', () => {});
     // dense tree lines just outside the course, layered out to ~260 m
-    group('frame', () => { const rb2 = rnd(H.seed + 99); for (let c = 0; c < 150; c++) { const band = (H.kind === 'putt' ? 32 : 14) + Math.pow(rb2(), 1.4) * 240, side = rb2(); let cx, cy; if (side < 0.5) { cx = rb2() < 0.5 ? b.x0 - band : b.x1 + band; cy = b.y0 - 120 + rb2() * (Ld + 240); } else { cy = rb2() < 0.5 ? b.y0 - band : b.y1 + band; cx = b.x0 - 120 + rb2() * (Wd + 240); }
+    group('frame', () => { const rb2 = rnd(H.seed + 99);
+      if (H.kind === 'putt') { // venue planting: palms and clipped shrubs in beds round the hole, oaks well back; no forest wall
+        const ring = (d0, n, fn) => { for (let c = 0; c < n; c++) { const a = c / n * 6.283 + rb2() * 0.3, cxh2 = (b.x0 + b.x1) / 2, cyh2 = (b.y0 + b.y1) / 2, rx2 = (b.x1 - b.x0) / 2 + d0, ry2 = (b.y1 - b.y0) / 2 + d0, x = cxh2 + Math.cos(a) * rx2, y = cyh2 + Math.sin(a) * ry2; fn(x, y); } };
+        ring(1.2, 16, (x, y) => y > H.tee.y - 1 && addBB('mesq', x, y, hAt(x, y) - 0.1, 1.1 + rb2() * 0.5, [0.85, 1.12, 0.7], rb2() < 0.5));
+        ring(3.5, 11, (x, y) => y > H.tee.y + 1 && addBB('palm', x, y, hAt(x, y) - 0.1, 6 + rb2() * 3.5, tintOf('palm'), rb2() < 0.5));
+        ring(22, 26, (x, y) => y > b.y0 + 2 && addBB(rb2() < 0.7 ? 'oak' : 'palm', x, y, hAt(x, y) - 0.2, 7 + rb2() * 4, tintOf('oak').map(v => v * 0.97), rb2() < 0.5));
+        return; }
+      for (let c = 0; c < 150; c++) { const band = (H.kind === 'putt' ? 32 : 14) + Math.pow(rb2(), 1.4) * 240, side = rb2(); let cx, cy; if (side < 0.5) { cx = rb2() < 0.5 ? b.x0 - band : b.x1 + band; cy = b.y0 - 120 + rb2() * (Ld + 240); } else { cy = rb2() < 0.5 ? b.y0 - band : b.y1 + band; cx = b.x0 - 120 + rb2() * (Wd + 240); }
       // tidy clusters: one species per clump (oaks, a stand of palms, or mesquite), 5-11 trees in a 7-15 m blob
       const tp = rb2() < 0.8 ? 'oak' : rb2() < 0.5 ? 'palm' : 'mesq', n = 5 + Math.floor(rb2() * 7), rad = 7 + rb2() * 8; for (let k = 0; k < n; k++) { const a = rb2() * 6.283, d = Math.sqrt(rb2()) * rad, x = cx + Math.cos(a) * d, y = cy + Math.sin(a) * d; addBB(tp, x, y, hAt(x, y) - 0.2, (tp === 'palm' ? 12 : tp === 'oak' ? 8.5 : 7) * (0.85 + rb2() * 0.4), tintOf(tp).map(v => v * 0.95), rb2() < 0.5); } } });
     // far ridges: rings of hills with trees along the crests, hazier with distance
@@ -415,20 +425,21 @@ export function createWorld(renderer, T) {
     // -- the stadium hole: three stands around the green with a crowd
     if (D.stadium) { const gc = H.green.c, crowdP = [], crowdC = [], stand = new THREE.MeshLambertMaterial({ color: 0x8f9aa6 }), rail = new THREE.MeshLambertMaterial({ color: 0x2b4a2f });
       const pal = [[0.95, 0.95, 0.95], [0.9, 0.2, 0.2], [0.2, 0.45, 0.9], [1, 0.8, 0.2], [0.3, 0.75, 0.35], [0.95, 0.55, 0.15], [0.15, 0.15, 0.2]], rr = rnd(77);
-      [[-11.5, 3, Math.PI / 2], [11.5, 3, -Math.PI / 2], [0, 10.5, Math.PI], [-9, -6, Math.PI / 2.5], [9, -6, -Math.PI / 2.5]].forEach(([ox, oy, ry]) => {
-        const g = new THREE.Group(), W2 = 13, rows = 6; for (let k = 0; k < rows; k++) { const st = new THREE.Mesh(new THREE.BoxGeometry(W2, 0.45 + k * 0.45, 0.85), stand); st.position.set(0, (0.45 + k * 0.45) / 2, -k * 0.85); st.castShadow = true; g.add(st);
-          for (let c = 0; c < 26; c++) { if (rr() < 0.12) continue; const lx = -W2 / 2 + 0.3 + c * (W2 - 0.6) / 25, v = new THREE.Vector3(lx, 0.45 + k * 0.45 + 0.35, -k * 0.85 + 0.1); crowdP.push(v); crowdC.push(pal[(rr() * pal.length) | 0]); } }
+      [[-6.6, 1.5, Math.PI / 2], [6.6, 1.5, -Math.PI / 2], [0, 6.4, Math.PI], [-5.6, -3.6, Math.PI / 2.5], [5.6, -3.6, -Math.PI / 2.5]].forEach(([ox, oy, ry]) => {
+        const g = new THREE.Group(), W2 = 8, rows = 4, rowM = [new THREE.MeshLambertMaterial({ color: 0x2f6db5 }), new THREE.MeshLambertMaterial({ color: 0xece7dc })]; for (let k = 0; k < rows; k++) { const st = new THREE.Mesh(new THREE.BoxGeometry(W2, 0.45 + k * 0.45, 0.85), rowM[k % 2]); st.position.set(0, (0.45 + k * 0.45) / 2, -k * 0.85); st.castShadow = true; g.add(st);
+          for (let c = 0; c < 16; c++) { if (rr() < 0.12) continue; const lx = -W2 / 2 + 0.3 + c * (W2 - 0.6) / 15, v = new THREE.Vector3(lx, 0.45 + k * 0.45 + 0.35, -k * 0.85 + 0.1); crowdP.push(v); crowdC.push(pal[(rr() * pal.length) | 0]); } }
         const fr = new THREE.Mesh(new THREE.BoxGeometry(W2, 0.9, 0.12), rail); fr.position.set(0, 0.45, 0.48); g.add(fr);
         const x = gc[0] + ox, y = gc[1] + oy; g.position.copy(V3(x, y, hAt(x, y) - 0.05)); g.rotation.y = ry; g.updateMatrixWorld(true); crowdP.forEach((v, i) => { if (!v.done) { v.applyMatrix4(g.matrixWorld); v.done = true; } }); holeGroup.add(g); });
       const cg = new THREE.BufferGeometry(); cg.setAttribute('position', new THREE.Float32BufferAttribute(crowdP.flatMap(v => [v.x, v.y, v.z]), 3)); cg.setAttribute('color', new THREE.Float32BufferAttribute(crowdC.flat(), 3));
       holeGroup.add(new THREE.Points(cg, new THREE.PointsMaterial({ size: 0.42, vertexColors: true, map: T.soft, transparent: true, alphaTest: 0.3 }))); }
     // -- tee markers (painted longhorn-red), flag, cup
     const th = H.teeHead, tmG = new THREE.SphereGeometry(0.13, 12, 8);
-    [-1, 1].forEach(sd => { const x = H.tee.x + Math.cos(th) * 3.2 * sd + Math.sin(th) * 2.5, y = H.tee.y - Math.sin(th) * 3.2 * sd + Math.cos(th) * 2.5; const m = new THREE.Mesh(tmG, new THREE.MeshStandardMaterial({ color: 0xb3262b, roughness: 0.45 })); m.position.copy(V3(x, y, G.heightAt(H, x, y) + 0.1)); m.castShadow = true; holeGroup.add(m); });
+    if (H.kind === 'putt') { const mat = new THREE.Mesh(new THREE.PlaneGeometry(0.84, 0.6), new THREE.MeshLambertMaterial({ color: 0x2f7a3a, polygonOffset: true, polygonOffsetFactor: -2 })); mat.rotation.x = -Math.PI / 2; mat.rotation.z = -th; mat.position.copy(V3(H.tee.x, H.tee.y, G.heightAt(H, H.tee.x, H.tee.y) + 0.004)); mat.receiveShadow = true; mat.userData.thin = true; holeGroup.add(mat); }
+    else [-1, 1].forEach(sd => { const x = H.tee.x + Math.cos(th) * 3.2 * sd + Math.sin(th) * 2.5, y = H.tee.y - Math.sin(th) * 3.2 * sd + Math.cos(th) * 2.5; const m = new THREE.Mesh(tmG, new THREE.MeshStandardMaterial({ color: 0xb3262b, roughness: 0.45 })); m.position.copy(V3(x, y, G.heightAt(H, x, y) + 0.1)); m.castShadow = true; holeGroup.add(m); });
     const flagG = new THREE.Group(); holeGroup.add(flagG); W.flagG = flagG;
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 2.3, 8), new THREE.MeshLambertMaterial({ map: pinTex() })); pole.position.y = 1.15; pole.castShadow = true; flagG.add(pole);
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 2.3, 8), new THREE.MeshLambertMaterial({ map: pinTex() })); pole.position.y = 1.15; pole.castShadow = true; pole.userData.thin = true; flagG.add(pole);
     const fg = new THREE.PlaneGeometry(0.62, 0.4, 12, 4); fg.translate(0.31, 0, 0);
-    const flag = new THREE.Mesh(fg, new THREE.MeshLambertMaterial({ map: T.flag(num), side: THREE.DoubleSide })); flag.position.y = 2.08; flag.castShadow = true; flagG.add(flag); W.flag = flag; W.flagBase = fg.attributes.position.array.slice();
+    const flagTex = T.flag(num); W.holeTex.push(flagTex); const flag = new THREE.Mesh(fg, new THREE.MeshLambertMaterial({ map: flagTex, side: THREE.DoubleSide })); flag.position.y = 2.08; flag.castShadow = true; flagG.add(flag); W.flag = flag; W.flagBase = fg.attributes.position.array.slice();
     const cup = new THREE.Mesh(new THREE.CircleGeometry(G.CUP_R * 1.05, 20), new THREE.MeshBasicMaterial({ color: 0x0c0f08, polygonOffset: true, polygonOffsetFactor: -3, depthWrite: false })); cup.renderOrder = 2;
     const liner = new THREE.Mesh(new THREE.RingGeometry(G.CUP_R * 1.05, G.CUP_R * 1.35, 24), new THREE.MeshBasicMaterial({ color: 0xffffff, polygonOffset: true, polygonOffsetFactor: -3, depthWrite: false, transparent: true, opacity: 0.85 })); liner.renderOrder = 2;
     const cupG = new THREE.Group(); cupG.add(cup); cupG.add(liner); holeGroup.add(cupG); W.cupG = cupG;
@@ -437,7 +448,7 @@ export function createWorld(renderer, T) {
   };
   W.setPin = (pin) => {
     const H = W.hole, z = G.heightAt(H, pin.x, pin.y), n = G.normalAt(H, pin.x, pin.y);
-    W.pin = pin; W.flagG.position.copy(V3(pin.x, pin.y, z));
+    W.pin = pin; W.flagG.position.copy(V3(pin.x, pin.y, z)); W.flagG.scale.setScalar(H.kind === 'putt' ? 0.5 : 1); // putting course: a short flag that never hides the ball from the high camera
     W.cupG.position.copy(V3(pin.x, pin.y, z + 0.004)); W.cupG.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), new THREE.Vector3(n[0], n[2], -n[1]));
     if (W.gridG) W.buildGreenGrid();
   };

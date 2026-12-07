@@ -139,24 +139,41 @@ ok(G.hole(1).teeH - G.hole(1).gElev > 8, 'par 3 plays downhill');
   // tap-in
   const s = setup(0, G.hole(0).def.pins[0], G.hole(0).def.pins[0][0] - 0.9, G.hole(0).def.pins[0][1]); const t = G.applyShot(s, { club: 'PT', aim: Math.PI / 2 + 0.2, power: 0.5 / G.puttScale(0.9), seed: 1 }).result;
   ok(t.tapIn === true && t.strokes === 4, 'a putt finishing inside 2 ft is tapped in (+1 stroke): ' + t.endD.toFixed(2) + ' m'); }
-// ---- putting course: nine holes, putter only, surfaces, hazards, max strokes, every hole completable
+// ---- putting course (round 10): nine compact banked holes, putter only, banks return the ball, mild hazards, every hole completable
 { const PH = i => G.hole(i, 'putt');
   ok(G.PUTT.holes.length === 9, 'nine putting holes'); ok(G.PUTT.holes.every(h => h.modelledOn && h.modelledOn.course && h.modelledOn.hole > 0), 'every hole lists the real hole it is modeled on');
   ok(new Set(G.PUTT.holes.map(h => h.name)).size === 9, 'nine nicknames');
-  for (let i = 0; i < 9; i++) { const H = PH(i); ok(G.surfaceAt(H, H.tee.x, H.tee.y) === 'tee' && H.def.pins.every(p => G.surfaceAt(H, p[0], p[1]) === 'green'), 'putt hole ' + (i + 1) + ' tee and pins'); ok(H.metres >= 10 && H.metres <= 50 && (H.par === 2 || H.par === 3), 'putt hole ' + (i + 1) + ' size ' + H.metres + ' m, par ' + H.par); }
+  for (let i = 0; i < 9; i++) { const H = PH(i); ok(G.surfaceAt(H, H.tee.x, H.tee.y) === 'tee' && H.def.pins.every(p => G.surfaceAt(H, p[0], p[1]) === 'green'), 'putt hole ' + (i + 1) + ' tee mat and pins');
+    ok(H.routeLen >= 6 && H.routeLen <= 20 && (H.par === 2 || H.par === 3), 'putt hole ' + (i + 1) + ' compact: ' + H.feet + ' ft, par ' + H.par);
+    // banks all round: just outside the putting surface the ground is a turf bank that rises
+    let n = 0, banks = 0; const b = H.bounds; for (let x = b.x0; x <= b.x1; x += 0.25) for (let y = b.y0; y <= b.y1; y += 0.25) { if (G.surfaceAt(H, x, y) !== 'bank') continue; n++; if (G.heightAt(H, x, y) > G.heightAt(H, H.tee.x, H.tee.y) - 0.3) banks++; }
+    ok(n > 40, 'putt hole ' + (i + 1) + ' has banks round it (' + n + ' samples)'); }
   let s = G.newMatch({ seed: 'pc', opts: { course: 'putt' }, players: [{ name: 'A' }, { name: 'B' }] }); ok(s.cid === 'putt' && s.holes.length === 9, 'course chosen through opts');
   ok(G.suggestClub(s) === 'PT', 'putter is the only club'); const r0 = G.applyShot(s, { club: 'DR', aim: 0, power: 0.3, seed: 1 }); ok(r0.result.club === 'PT', 'a driver input is played as a putt');
-  // same stroke: green rolls farther than fairway cut, which rolls farther than rough
-  const Fr = (srf, sp) => G.PUTT && sp; const surfRoll = k => { const H = PH(1), T = H.surfT[k].roll; return T; };
-  ok(surfRoll('green') < surfRoll('fairway') && surfRoll('fairway') < surfRoll('rough') && surfRoll('rough') < surfRoll('sand'), 'putting surface fastest, then fairway cut, rough, sand');
-  // sand: a putt from the bunker barely gets out
-  const H3 = PH(2); H3.pin = { x: 0.4, y: 12.2 }; const fromSand = G.simulate(H3, { x: -2.75, y: 10.6, lie: 'sand' }, { club: 'PT', aim: 1.4, power: 0.6 }, [0, 0], null), fromGreen = G.simulate(H3, { x: -1, y: 11.5, lie: 'green' }, { club: 'PT', aim: 1.4, power: 0.6 }, [0, 0], null);
-  ok(fromSand.total < fromGreen.total * 0.45, 'putts from sand come out slow (' + fromSand.total.toFixed(1) + ' vs ' + fromGreen.total.toFixed(1) + ' m)');
-  // water: +1 and replay from the previous spot (the island)
-  let s1 = G.newMatch({ seed: 'w1', course: 'putt' }); const w = G.applyShot(s1, { club: 'PT', aim: -0.3, power: 0.7, seed: 1 }).result;
-  ok(w.out === 'water' && w.penalty === 1 && w.strokes === 2 && w.drop.x === 0 && w.drop.y === 0, 'water = +1, replay from the tee');
-  // out of bounds round the Road hole corner
-  let s4 = G.newMatch({ seed: 'ob', course: 'putt', holes: [3] }); const o4 = G.applyShot(s4, { club: 'PT', aim: 0.75, power: 1, seed: 2 }).result; ok(o4.out === 'ob' && o4.strokes === 2, 'Road hole: through the corner is out of bounds (' + o4.out + ')');
+  ok(PH(1).surfT.green.roll < PH(1).surfT.bank.roll && PH(1).surfT.bank.roll < PH(1).surfT.rough.roll && PH(1).surfT.rough.roll < PH(1).surfT.sand.roll, 'putting surface fastest, then banks, rough, sand');
+  // the banks give the ball back: sweep the tee shot round every hole at every pace; nothing leaves the hole except into the two water hazards
+  const wet = new Set([0, 5]); let shots = 0, lost = 0, bankRides = 0, bankBack = 0, waterOn = new Set();
+  for (let i = 0; i < 9; i++) { const H = PH(i); H.pin = { x: H.def.pins[0][0], y: H.def.pins[0][1] };
+    for (let a = -1.4; a <= 1.4; a += 0.1) for (let pw = 0.15; pw <= 1.0001; pw += 0.17) { const r = G.simulate(H, { x: H.tee.x, y: H.tee.y, lie: 'tee' }, { club: 'PT', aim: H.teeHead + a, power: pw }, [0, 0], null); shots++;
+      if (r.out === 'ob') lost++; if (r.out === 'water') waterOn.add(i);
+      const S = r.samples; let rode = false; for (let k = 0; k < S.length; k += 3) if (G.surfaceAt(H, S[k], S[k + 1]) === 'bank' && S[k + 2] > G.heightAt(H, H.tee.x, H.tee.y) + 0.08) { rode = true; break; }
+      if (rode && r.out !== 'water') { bankRides++; if (r.out === 'cup' || ['green', 'sand', 'rough', 'tee', 'bank'].includes(r.rest.surf)) bankBack++; else console.log('   not back', i, r.out, r.rest.surf); } } }
+  ok(lost === 0, 'no tee shot on any hole goes out over a bank (' + lost + '/' + shots + ')');
+  ok([...waterOn].every(i => wet.has(i)), 'water only on The Island and The Inlet (' + [...waterOn].join(',') + ')');
+  ok(bankRides > 200 && bankBack === bankRides, 'bank rides come back into play (' + bankBack + '/' + bankRides + ')');
+  // a ball at rest never stays up on a bank
+  { let up = 0, n = 0; for (let i = 0; i < 9; i++) { const H = PH(i); for (let a = -1.4; a <= 1.4; a += 0.2) for (let pw = 0.2; pw <= 1; pw += 0.2) { const r = G.simulate(H, { x: H.tee.x, y: H.tee.y, lie: 'tee' }, { club: 'PT', aim: H.teeHead + a, power: pw }, [0, 0], null); if (r.out !== 'ok') continue; n++; if (r.rest.surf === 'bank' && G.heightAt(H, r.rest.x, r.rest.y) - G.heightAt(H, H.tee.x, H.tee.y) > 0.12) up++; } } ok(up / n < 0.02, 'balls do not stop high on a bank (' + up + '/' + n + ')'); }
+  // the dogleg: the way round is longer than the straight line, and a ball can be played off the outside bank to the green
+  { const H = PH(3); H.pin = { x: H.def.pins[0][0], y: H.def.pins[0][1] }; ok(G.puttRemain(H, 0, 0) > Math.hypot(H.pin.x, H.pin.y) + 1, 'The Road: distance is measured round the bend');
+    let best = 99; for (let a = -0.4; a <= 0.6; a += 0.01) for (let pw = 0.3; pw <= 1; pw += 0.02) { const r = G.simulate(H, { x: 0, y: 0, lie: 'tee' }, { club: 'PT', aim: a, power: pw }, [0, 0], null); const railed = r.events.some(e => e.type === 'rail') || r.samples.some((v, k) => k % 3 === 0 && G.surfaceAt(H, v, r.samples[k + 1]) === 'bank'); if (railed && r.out !== 'water') best = Math.min(best, r.out === 'cup' ? 0 : Math.hypot(r.rest.x - H.pin.x, r.rest.y - H.pin.y)); }
+    ok(best < 1.0, 'The Road: a bank shot round the corner finishes near the cup (' + best.toFixed(2) + ' m)'); }
+  // sand slows: the same stroke from the bunker goes much less far than from the putting surface
+  { const H = PH(7), bk = H.def.bunkers[0], c = H.green.c; H.pin = { x: 0.2, y: 7.3 }; const aS = Math.atan2(c[0] - bk[0], c[1] - bk[1]), gx = c[0], gy = c[1] - Math.hypot(bk[0] - c[0], bk[1] - c[1]), aG = Math.atan2(c[0] - gx, c[1] - gy);
+    const fromSand = G.simulate(H, { x: bk[0], y: bk[1], lie: 'sand' }, { club: 'PT', aim: aS, power: 0.25 }, [0, 0], null), fromGreen = G.simulate(H, { x: gx, y: gy, lie: 'green' }, { club: 'PT', aim: aG, power: 0.25 }, [0, 0], null);
+    ok(fromSand.total < fromGreen.total * 0.7, 'putts from sand come out slower (' + fromSand.total.toFixed(1) + ' vs ' + fromGreen.total.toFixed(1) + ' m)'); }
+  // water: +1 and replay from the previous spot (off the island's low lip)
+  { let s1 = G.newMatch({ seed: 'w1', course: 'putt' }), w = null; for (let a = -0.6; a <= 0.6 && !w; a += 0.05) { const r = G.applyShot(s1, { club: 'PT', aim: a, power: 1, seed: 1 }).result; if (r.out === 'water') w = r; }
+    ok(w && w.penalty === 1 && w.strokes === 2 && w.drop.x === 0 && w.drop.y === 0, 'water = +1, replay from the tee'); }
   // max 6 strokes then pick up
   let s6 = G.newMatch({ seed: 'm6', course: 'putt', holes: [0] }); for (let k = 0; k < 10 && !s6.over; k++) s6 = G.applyShot(s6, { club: 'PT', aim: 0, power: 0.03, seed: k }).state; ok(s6.scores[0][0] === 6, 'pick up at 6 strokes');
   // every hole holes out with the scripted putter

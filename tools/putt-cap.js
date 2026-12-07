@@ -29,7 +29,7 @@ const VW = +process.argv[2] || 390, VH = +process.argv[3] || 844, COURSE = proce
     if (m === 'holecard') { await adv(6); await tap('.btns .btn'); await adv(4); continue; }
     if (m !== 'aim') { await adv(4); continue; }
     const st = await G(() => { const s = __golf.A.s; return { h: s.h, n: s.balls[s.turn].strokes, p: s.turn }; });
-    if (st.n === 0 && !seenMid['t' + st.h]) { seenMid['t' + st.h] = 1; await adv(4); await shot(String(10 + st.h * 2) + '-h' + (st.h + 1) + '-tee'); }
+    if (st.n === 0 && !seenMid['t' + st.h]) { seenMid['t' + st.h] = 1; await adv(4); await shot(String(10 + st.h * 2) + '-h' + (st.h + 1) + '-tee'); console.log('perf h' + (st.h + 1), JSON.stringify(await G(() => __golf.info()))); }
     if (st.n === 1 && !seenMid[st.h]) { seenMid[st.h] = 1; await adv(4); await shot(String(11 + st.h * 2) + '-h' + (st.h + 1) + '-mid'); }
     const t0 = Date.now(); const plan = await G(() => __golf.auto.plan({})); plan_ms.push(Date.now() - t0);
     const cur = await G(() => __golf.A.aim), dx = (plan.aim - cur) / 0.0011;
@@ -42,7 +42,8 @@ const VW = +process.argv[2] || 390, VH = +process.argv[3] || 844, COURSE = proce
     await G(([x, y]) => __golf.up(x, y), [x0, py]);
     const inp = await G(() => __golf.A.inp); shots++;
     if (!inp || Math.abs(inp.power - plan.power) > 0.002 || Math.abs(inp.aim - plan.aim) > 1e-6) { mism++; console.log('  !! mismatch', JSON.stringify(inp), plan.power, plan.aim); }
-    for (let i = 0; i < 6000; i++) { const mm = await M(); if (mm !== 'downswing' && mm !== 'flight' && mm !== 'settle' && mm !== 'swing') break; if (mm === 'settle' && !seenMid['r' + st.h]) { const z = await G(() => ({ t: __golf.A.settleT, cup: __golf.A.res.out === 'cup' || __golf.A.res.holed })); if (!z.cup && z.t > 1.0) { seenMid['r' + st.h] = 1; await shot(String(11 + st.h * 2) + '-h' + (st.h + 1) + '-rest'); } }
+    for (let i = 0; i < 6000; i++) { const mm = await M(); if (mm !== 'downswing' && mm !== 'flight' && mm !== 'settle' && mm !== 'swing') break; if (mm === 'flight' && !seenMid['b' + st.h]) { const onBank = await G(() => { const B = __golf.world.ball.position, H = window.Golf.holeOf(__golf.A.s), x = B.x, y = -B.z; return window.Golf.surfaceAt(H, x, y) === 'bank' && window.Golf.heightAt(H, x, y) - window.Golf.heightAt(H, H.tee.x, H.tee.y) > 0.12; }); if (onBank) { seenMid['b' + st.h] = 1; await shot(String(11 + st.h * 2) + '-h' + (st.h + 1) + '-bank'); } }
+      if (mm === 'settle' && !seenMid['r' + st.h]) { const z = await G(() => ({ t: __golf.A.settleT, cup: __golf.A.res.out === 'cup' || __golf.A.res.holed })); if (!z.cup && z.t > 1.0) { seenMid['r' + st.h] = 1; await shot(String(11 + st.h * 2) + '-h' + (st.h + 1) + '-rest'); } }
       await adv(1); } // every frame: the ball check runs per frame
   }
   await adv(20); await shot('30-final-card');

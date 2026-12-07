@@ -118,14 +118,10 @@ function flyover() {
   A.mode = 'flyover'; U.hud.classList.add('hide'); U.announce(null); U.plate(A.s); world.marker.visible = false; world.arc.visible = false; world.showShape(null); AP.hide();
   const h = H(), r = h.def.route, pts = [];
   const tz = h.teeH;
-  if (h.kind === 'putt') { // low glide from behind the tee, along the route, over the green
-    const gc0 = h.green.c, L = Math.hypot(gc0[0] - h.tee.x, gc0[1] - h.tee.y);
-    pts.push(V3(h.tee.x - Math.sin(h.teeHead) * (5 + L * 0.3), h.tee.y - Math.cos(h.teeHead) * (5 + L * 0.3), tz + 5 + L * 0.55));
-    r.forEach((p, i) => { if (i > 0) pts.push(V3(p[0] + 1, p[1] - 4, G.heightAt(h, p[0], p[1]) + 7 + L * 0.2)); });
-    const gc = h.green.c; pts.push(V3(gc[0] + 2, gc[1] - 7, G.heightAt(h, gc[0], gc[1]) + 6)); pts.push(V3(gc[0] + 1, gc[1] + 8, G.heightAt(h, gc[0], gc[1]) + 5));
-    const mid = V3((h.tee.x + gc0[0]) / 2, (h.tee.y + gc0[1]) / 2, G.heightAt(h, (h.tee.x + gc0[0]) / 2, (h.tee.y + gc0[1]) / 2));
-    A.fly = { curve: new THREE.CatmullRomCurve3(pts), t: 0, dur: 4.5, putt: true, p0: pts[0].clone(), mid };
-    cam.tPos.copy(pts[0]); cam.tLook.copy(mid); snap(); SFX.stinger(false); return;
+  if (h.kind === 'putt') { // the whole hole from a little higher than the tee camera, easing down to it
+    const tp = V3(h.tee.x, h.tee.y, h.teeH), fr = puttFrame(tp, aimDir(h.teeHead)), p0 = fr.pos.clone().add(new THREE.Vector3(0, 2.5, 0)).lerp(fr.look, -0.15);
+    A.fly = { t: 0, dur: 3.2, putt: true, p0, mid: fr.look.clone(), end: fr.pos.clone() };
+    cam.tPos.copy(p0); cam.tLook.copy(fr.look); snap(); SFX.stinger(false); return;
   }
   pts.push(V3(h.tee.x - Math.sin(h.teeHead) * 40, h.tee.y - Math.cos(h.teeHead) * 40, tz + 30));
   r.forEach((p, i) => { if (i % 2 === 0 || i === r.length - 1) pts.push(V3(p[0] + 10, p[1] - 8, G.heightAt(h, p[0], p[1]) + 34 - i * 2)); });
@@ -206,12 +202,36 @@ function windReadout(w, aim) {
   if (t) t.innerHTML = '<span style="font-size:22px;line-height:1">' + mph + '</span><span style="font-size:10px"> MPH</span><small style="font-size:9px;letter-spacing:.5px">' + words + '</small>';
   if (ar) { ar.style.transform += ' scale(1.3)'; ar.style.filter = mph >= 10 ? 'hue-rotate(-35deg) saturate(1.6)' : ''; }
 }
+// putting course: a camera behind and above the ball that frames the whole hole (play surface + banks) in the part of the screen
+// above the trackball, looking mostly toward the green (a quarter toward the aim so turning still turns the view a little)
+const _fc = new THREE.PerspectiveCamera();
+function holeExtent(h) { if (h._ext) return h._ext; const pts = [], bw = h.bankW || 0.8;
+  [h.def.route].concat(h.def.pads || []).forEach(l => l.forEach(p => { const w = p[2] + bw; pts.push([p[0] - w, p[1]], [p[0] + w, p[1]], [p[0], p[1] - w], [p[0], p[1] + w]); }));
+  (h.def.areas || []).forEach(a => { for (let k = 0; k < 12; k++) { const t = k / 12 * 6.283, u = Math.cos(t) * (a[2] + bw), v = Math.sin(t) * (a[3] + bw), c = Math.cos(a[4] || 0), sn = Math.sin(a[4] || 0); pts.push([a[0] + u * c - v * sn, a[1] + u * sn + v * c]); } });
+  return (h._ext = pts.map(p => V3(p[0], p[1], G.heightAt(h, p[0], p[1]) + 0.2))); }
+function puttFrame(bp, d) {
+  const h = H(), gc = V3(h.green.c[0], h.green.c[1], h.gElev), f = gc.clone().sub(bp); f.y = 0; if (f.lengthSq() < 0.01) f.copy(d); f.normalize();
+  const dd = d.clone(); dd.y = 0; dd.normalize(); f.lerp(dd, 0.25).normalize();
+  const pts = holeExtent(h).concat([bp]), c = new THREE.Vector3(); pts.forEach(p => c.add(p)); c.multiplyScalar(1 / pts.length);
+  _fc.fov = camera.fov; _fc.aspect = camera.aspect; _fc.near = 0.05; _fc.far = 500; _fc.updateProjectionMatrix();
+  const pitch = 0.88, Y0 = -0.32, Y1 = 0.86, X = 0.9; let shift = 0, best = null;
+  for (let dist = 4; dist < 80; dist *= 1.06) {
+    for (let it = 0; it < 4; it++) {
+      const look = c.clone().addScaledVector(f, shift); _fc.position.copy(look).addScaledVector(f, -dist * Math.cos(pitch)).add(new THREE.Vector3(0, dist * Math.sin(pitch), 0)); _fc.lookAt(look); _fc.updateMatrixWorld();
+      let x0 = 9, x1 = -9, y0 = 9, y1 = -9; pts.forEach(p => { const q = p.clone().project(_fc); x0 = Math.min(x0, q.x); x1 = Math.max(x1, q.x); y0 = Math.min(y0, q.y); y1 = Math.max(y1, q.y); });
+      best = { pos: _fc.position.clone(), look };
+      if (x1 - x0 <= 2 * X && y1 - y0 <= Y1 - Y0 && x0 >= -0.97 && x1 <= 0.97) { const mid = (y0 + y1) / 2, want = (Y0 + Y1) / 2; if (Math.abs(mid - want) < 0.03) return best; shift += (mid - want) * dist * 0.35; }
+      else break;
+    }
+  }
+  return best;
+}
 function setAimCam(cut) {
   const b = ballPos(), d = aimDir(A.aim), r = new THREE.Vector3().crossVectors(d, UP), bp = V3(b.x, b.y, b.z), putt = A.club === 'PT';
   if (putt && A.read) { // green read: high over the line
     const h = H(), pin = V3(h.pin.x, h.pin.y, G.heightAt(h, h.pin.x, h.pin.y)), mid = bp.clone().lerp(pin, 0.5), dist = bp.distanceTo(pin);
     cam.tPos.copy(mid).addScaledVector(d, -(dist * 0.35 + 3)).add(new THREE.Vector3(0, dist * 0.9 + 6, 0)); cam.tLook.copy(mid); cam.k = 3;
-  } else if (putt && H().kind === 'putt' && Math.hypot(H().pin.x - b.x, H().pin.y - b.y) > 6) { const h = H(), dist = Math.min(20, G.puttRemain(h, b.x, b.y)); cam.tPos.copy(bp).addScaledVector(d, -4.5 - dist * 0.18).add(new THREE.Vector3(0, 2.0 + dist * 0.12, 0)); cam.tLook.copy(bp).addScaledVector(d, 3); cam.k = 5; } // putting course, longer strokes: higher, looking down the route with the ball above the pad
+  } else if (putt && H().kind === 'putt' && Math.hypot(H().pin.x - b.x, H().pin.y - b.y) > 2.2) { const fr = puttFrame(bp, d); cam.tPos.copy(fr.pos); cam.tLook.copy(fr.look); cam.k = 4; A.frame = fr; } // putting course: the whole hole in view
   else if (putt) { const h = H(), dist = Math.hypot(h.pin.x - b.x, h.pin.y - b.y), kk = 1; cam.tPos.copy(bp).addScaledVector(d, -3.4 - Math.min(dist, 20) * 0.1 * kk).addScaledVector(r, -0.15).add(new THREE.Vector3(0, 1.15 + Math.min(dist, 20) * 0.05 * kk, 0)); cam.tLook.copy(bp).addScaledVector(d, Math.min(dist, 14) * 0.9 + 0.8).add(new THREE.Vector3(0, -0.35, 0)); cam.k = 5; } // low behind the ball, cup in view
   else { const carry = A.pred ? A.pred.carry : 150; cam.tPos.copy(bp).addScaledVector(d, -6.1).addScaledVector(r, 0.2).add(new THREE.Vector3(0, 1.85, 0)); cam.tLook.copy(bp).addScaledVector(d, 5).addScaledVector(r, 0.2).add(new THREE.Vector3(0, 0.15, 0)); cam.k = 6; }
   cam.kl = cam.k; if (cut) snap();
@@ -487,6 +507,7 @@ function onEvent(e) {
     case 'splash': world.emit('splash', e.x, e.y, h.waterLevel, { n: 110 }); A.ripples = [[e.x, e.y, 0], [e.x, e.y, 0.28], [e.x, e.y, 0.6]]; SFX.splash(); setTimeout(() => SFX.groan(), 250); A.shake = 0.12; break;
     case 'tree': if (e.leaf) { world.emit('leaf', e.x, e.y, e.z, { n: 40, sp: 3, up: 1.5 }); SFX.leaves(); } else { SFX.trunk(); world.emit('dirt', e.x, e.y, e.z, { n: 8, sp: 2 }); } setTimeout(() => SFX.ooh(), 150); break;
     case 'pin': SFX.pin(); break;
+    case 'rail': SFX.trunk(); break; // the kerb on top of a bank
     case 'cup': SFX.cup(); world.emit('confetti', e.x, e.y, e.z + 0.2, { n: 50, sp: 2, up: 5 }); setTimeout(() => SFX.applause(res().strokes <= G.holeOf(A.s).par - 1 ? 2 : 1.2), 250); break;
     case 'lipout': SFX.lipout(); setTimeout(() => SFX.ooh(), 120); break;
     case 'ob': SFX.groan(); break;
@@ -496,6 +517,7 @@ const res = () => A.res;
 function flightCam(x, y, z, dt) {
   const pb = A.pb, bp = V3(x, y, z), h = H(), inp = A.inp, d = aimDir(inp.aim), r = new THREE.Vector3().crossVectors(d, UP);
   world.focus = bp;
+  if (inp.club === 'PT' && h.kind === 'putt' && A.frame && pb.framed !== false) { if (pb.framed == null) pb.framed = Math.hypot(h.pin.x - A.res.sim.samples[0], h.pin.y - A.res.sim.samples[1]) > 2.2; if (pb.framed) { cam.tPos.copy(A.frame.pos); cam.tLook.copy(A.frame.look).lerp(bp, 0.3); cam.k = 2; cam.kl = 2.2; return; } }
   if (inp.club === 'PT') { // putts: one gentle follow that keeps the address camera's offset (closing in a little), no swoop or cut
     if (!pb.off) { pb.off = cam.pos.clone().sub(bp); pb.lk = cam.look.clone().sub(bp); }
     const u = ease(Math.min(1, pb.t / 1.6)), off = pb.off.clone().multiplyScalar(lerp(1, 0.78, u));
@@ -663,7 +685,7 @@ function step(dt, noRender) {
   if (drag && A.practice && A.mode === 'aim') A.pAimed = Math.max(A.pAimed, drag.moved);
   switch (A.mode) {
     case 'title': { const h = H(), gc = h.green.c, a = A.t * 0.05, c = V3(gc[0] - 30, gc[1] - 90, G.heightAt(h, gc[0], gc[1])); cam.tPos.copy(c).add(new THREE.Vector3(Math.cos(a) * 140, 38, Math.sin(a) * 140)); cam.tLook.copy(c); cam.k = 2; cam.kl = 2; if (A.t < 0.1) snap(); world.focus = c; break; }
-    case 'flyover': { const f = A.fly; f.t += dt; if (f.putt) { cam.tPos.copy(f.p0).add(new THREE.Vector3(0, -f.t * 0.25, 0)).lerp(f.mid, Math.min(0.25, f.t * 0.05)); cam.tLook.copy(f.mid); cam.k = 3; cam.kl = 3; world.focus = f.mid.clone(); if (f.t > f.dur + 1.2) endFlyover(); break; } const u = Math.min(1, f.t / f.dur), uu = ease(u); cam.tPos.copy(f.curve.getPoint(uu)); const ah = f.curve.getPoint(Math.min(1, uu + 0.12)); const h = H(); cam.tLook.copy(u > 0.75 ? V3(h.pin.x, h.pin.y, G.heightAt(h, h.pin.x, h.pin.y)) : V3(ah.x, -ah.z - 0 + 0, 0).setY(0)); if (u <= 0.75) { const gx = ah.x, gy = -ah.z; cam.tLook.set(gx, G.heightAt(h, gx, gy) - (f.putt ? 1 : 4), ah.z); } cam.k = 8; cam.kl = 3; world.focus = cam.tLook.clone(); if (f.t > f.dur + 1.2) endFlyover(); break; }
+    case 'flyover': { const f = A.fly; f.t += dt; if (f.putt) { cam.tPos.copy(f.p0).lerp(f.end, ease(Math.min(1, f.t / f.dur))); cam.tLook.copy(f.mid); cam.k = 3; cam.kl = 3; world.focus = f.mid.clone(); if (f.t > f.dur + 1.2) endFlyover(); break; } const u = Math.min(1, f.t / f.dur), uu = ease(u); cam.tPos.copy(f.curve.getPoint(uu)); const ah = f.curve.getPoint(Math.min(1, uu + 0.12)); const h = H(); cam.tLook.copy(u > 0.75 ? V3(h.pin.x, h.pin.y, G.heightAt(h, h.pin.x, h.pin.y)) : V3(ah.x, -ah.z - 0 + 0, 0).setY(0)); if (u <= 0.75) { const gx = ah.x, gy = -ah.z; cam.tLook.set(gx, G.heightAt(h, gx, gy) - (f.putt ? 1 : 4), ah.z); } cam.k = 8; cam.kl = 3; world.focus = cam.tLook.clone(); if (f.t > f.dur + 1.2) endFlyover(); break; }
     case 'aim': if (A.aimDirty) { golfer.place(golfer.group.position, A.aim); setAimCam(); const now = nowMs(); if (!A.lastAimRef || now - A.lastAimRef > 120) { A.lastAimRef = now; refreshAim(); } } break;
     case 'swing': break;
     case 'downswing': { A.dsT += wdt; const dur = A.inp.club === 'PT' ? 0.22 : 0.16, u = lerp(A.dsFrom, 0.62, Math.min(1, Math.pow(A.dsT / dur, 1.6))); golfer.set(u); if (A.dsT >= dur) { golfer.set(0.62); impact(); } break; }
@@ -688,12 +710,14 @@ function step(dt, noRender) {
   if (A.shake > 0) { A.shake -= dt; const s = A.shake * 0.35; camera.position.add(new THREE.Vector3((Math.random() - 0.5) * s, (Math.random() - 0.5) * s, (Math.random() - 0.5) * s)); }
   camera.lookAt(cam.look);
   golfer.group.visible = !['flyover'].includes(A.mode);
+  world.ball.visible = world.blob.visible = A.mode !== 'flyover'; // the hole intro shows the hole, not a ball left over from the last screen
   if (A.ripples) { A.ripples = A.ripples.filter(rp => { rp[2] -= wdt; if (rp[2] <= 0) { world.decal('ripple', rp[0], rp[1]); return false; } return true; }); if (!A.ripples.length) A.ripples = null; }
   golfer.update(wdt, A.mode === 'aim' || A.mode === 'handoff' || A.mode === 'title');
   const wind = A.s ? G.windFor(A.s, A.s.shotNo) : null;
   world.update(wdt, camera, wind);
   if (A.mode === 'flight' || A.mode === 'settle' || A.mode === 'replay') world.updTrail(camera, A.mode === 'settle' ? Math.max(0, 1 - A.settleT) : 1); else world.updTrail(camera, 0);
   if (['aim', 'swing', 'handoff', 'title', 'downswing'].includes(A.mode) && A.s) { const b = ballPos(A.mode === 'title' ? 0 : null); world.setBall(b.x, b.y, b.z, camera); }
+  golferFade(dt);
   if (A.checkOn) ballCheck();
   if (!noRender) renderFrame();
 }
@@ -718,6 +742,16 @@ world.load().then(() => { title(); lobby.boot(); document.getElementById('boot')
 function at(x, y) { return document.elementFromPoint(x, y) || canvas; }
 function pe(type, x, y, el) { (el || at(x, y)).dispatchEvent(new PointerEvent(type, { clientX: x, clientY: y, pointerId: 7, pointerType: 'touch', isPrimary: true, bubbles: true, cancelable: true })); }
 let downEl = null;
+// the golfer never hides the ball: when it stands between the camera and the ball it fades to a ghost
+const _gr = new THREE.Raycaster(); let _gMeshes = null, _gFade = 1;
+function golferFade(dt) {
+  if (!_gMeshes) { _gMeshes = []; golfer.group.traverse(o => { if (o.isMesh && o.material && !o.material.transparent) _gMeshes.push(o); }); _gMeshes.forEach(o => { o.userData.baseOpacity = o.material.opacity; }); }
+  let want = 1;
+  if (golfer.group.visible && A.s && ['aim', 'swing', 'downswing', 'flight', 'settle'].includes(A.mode)) { camera.updateMatrixWorld(); const bp = world.ball.position, dir = bp.clone().sub(camera.position), dist = dir.length(); dir.normalize(); _gr.set(camera.position, dir); _gr.near = 0; _gr.far = dist; _gr.camera = camera;
+    if (_gr.intersectObjects(_gMeshes.filter(o => !o.userData.thin), false).length) want = 0.3; }
+  _gFade += (want - _gFade) * (1 - Math.exp(-dt * 10)); if (Math.abs(_gFade - want) < 0.01) _gFade = want;
+  const tr = _gFade < 0.99; _gMeshes.forEach(o => { const m = o.material; if (m.transparent !== tr) { m.transparent = tr; m.depthWrite = !tr; m.needsUpdate = true; } m.opacity = tr ? _gFade : 1; });
+}
 // capture/debug: is the drawn ball sitting on the drawn turf, in view and unoccluded, on the surface the engine reports?
 // Enabled by the capture harness (A.checkOn); failures pile up in A.checkLog. Runs once per frame.
 const _rc = new THREE.Raycaster(), _dn = new THREE.Vector3(0, -1, 0);
@@ -744,7 +778,7 @@ function ballCheck() {
     const hits = _rc.intersectObjects(cands, false);
     if (hits.length && hits[0].distance < dist - G.BALL_R * sc * 1.2) fail('occluded', (hits[0].object.name || ((() => { let p = hits[0].object; while (p) { if (p === golfer.group) return 'golfer-' + hits[0].object.geometry.type; p = p.parent; } return ''; })()) || hits[0].object.type) + '/' + ((hits[0].object.parent && hits[0].object.parent.name) || '') + '@' + hits[0].distance.toFixed(2) + '/' + dist.toFixed(2)); }
   // 4) the painted surface under the ball is the one the engine reports (within one texel)
-  if ((atAddr || resting) && world.splatAt) { const cls = k => k === 'tee' ? 'fringe' : k === 'ob' ? 'deep' : k; const want = cls(surf); let ok = false;
+  if ((atAddr || resting) && world.splatAt) { const pc = h.kind === 'putt', cls = k => k === 'tee' ? (pc ? 'green' : 'fringe') : k === 'ob' ? (pc ? 'path' : 'deep') : k === 'bank' ? 'fringe' : k === 'rail' ? 'deep' : k; const want = cls(surf); let ok = false;
     for (let dx = -0.3; dx <= 0.3 && !ok; dx += 0.3) for (let dy = -0.3; dy <= 0.3 && !ok; dy += 0.3) ok = world.splatAt(x + dx, y + dy) === want; if (!ok) fail('surface', world.splatAt(x, y) + '!=' + want); }
 }
 window.__golf = {

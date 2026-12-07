@@ -113,109 +113,143 @@
     ]
   };
 
-  // ------------------------------------------------------------------ the PUTTING COURSE: nine short holes, each a scaled-down putting version of a
-  // famous real hole's routing (where it bends, where the water / sand / out of bounds sit, the green's shape and main slope).
-  // Same vocabulary as the big course: route [x, y, half-width] = fairway cut; green ellipse; bunkers [cx, cy, rx, ry, rot];
-  // water ellipses; obz = out-of-bounds ellipses; road = path ellipses; posts = solid round obstacles [x, y, r] (a tree trunk);
-  // hf = height features: ['ramp', y0, y1, h0, h1] | ['bump', x, y, r, h] | ['tilt', ax, ay]. Metres, tee at (0, 0), +y toward the hole.
+  // ------------------------------------------------------------------ the PUTTING COURSE (round 10): a venue-style course of nine compact holes.
+  // Each hole is a self-contained putting surface edged all round by raised, turfed banks (a quarter-pipe lip) with a low timber kerb
+  // on top, so a ball rides up the bank and rolls back into play. Each hole echoes a famous hole's signature in miniature.
+  // Play surface = union of lanes (route + pads: polylines [x, y, half-width]) and areas (ellipses [cx, cy, rx, ry, rot]).
+  // bankH / bankW: bank height and width (m). zones: [cx, cy, rx, ry, rot, f] scale the bank height by f inside (f < 0.5 = a low lip
+  // with no kerb, the only place a ball can leave the hole, into water or rough; f > 1 = a high bank). water: shapes outside play.
+  // bunkers: sand bowls inside play. rough: slow strips inside play. posts: solid round obstacles [x, y, r].
+  // hf: contours inside play: ['bump', x, y, r, h] | ['ramp', y0, y1, h0, h1] | ['tilt', ax, ay] | ['ridge', x0, y0, x1, y1, w, h] |
+  // ['volcano', x, y, r, h, top] (a raised cup plateau). Metres, tee mat centred at (route[0].x, 0), +y toward the hole.
   var PUTT = {
-    name: 'Putting Course', place: 'Nine famous holes, putting size',
+    name: 'Putting Course', place: 'Nine famous holes, putting-course size',
     holes: [
-      { name: 'The Island', par: 2, seed: 901, modelledOn: { course: 'TPC Sawgrass', hole: 17 },
-        route: [[0, 0.5, 1.3], [0, 9, 0.85], [0.2, 13.5, 0.85]], green: { c: [0.4, 17], rx: 3.6, ry: 3.1, rot: 0.1 }, pins: [[0.6, 17.8], [-0.8, 16.4], [1.7, 17.3]],
-        bunkers: [[-2.6, 15.1, 0.8, 0.65, 0.3]], water: { shapes: [[0.4, 14.5, 7.5, 9, 0]] }, hf: [['bump', 1.8, 19.2, 4, 0.16], ['bump', -1.5, 15.5, 2.5, -0.05]] },
-      { name: 'Golden Bell', par: 2, seed: 902, modelledOn: { course: 'Augusta National', hole: 12 },
-        route: [[0, 0.5, 2.2], [0, 12.6, 3.2]], pads: [[[-3.2, 12.4, 0.75], [-3.4, 17.6, 0.75]]], green: { c: [0.3, 20], rx: 6, ry: 2.1, rot: -0.22 }, pins: [[2.6, 20.2], [-2.6, 19.9], [0.4, 19.6]],
-        via: [[-3.3, 11.6], [-3.3, 18.4]], bunkers: [[0.8, 17.45, 1.5, 0.55, -0.2], [-3.4, 22.8, 1.6, 0.6, -0.22], [3.8, 21.9, 1.5, 0.55, -0.22]], water: { shapes: [[0, 15.2, 14, 1.4, -0.12]] }, hf: [['bump', 0.5, 25, 6, 0.45], ['bump', 0, 6, 9, 0.12]] },
-      { name: 'The Cliff', par: 2, seed: 903, modelledOn: { course: 'Pebble Beach', hole: 7 },
-        route: [[0, 0.5, 1.6], [0, 7.2, 1.8]], green: { c: [0.3, 11.6], rx: 2.6, ry: 2.4, rot: 0 }, pins: [[0.4, 12.2], [-0.6, 11.2], [1.1, 12.4]],
-        bunkers: [[-2.75, 10.6, 0.8, 1.4, 0], [3.05, 11.2, 0.8, 1.5, 0], [0, 14.75, 1.7, 0.6, 0], [-2.1, 13.8, 0.8, 0.6, 0.6]], water: { shapes: [[7.5, 15, 3.8, 6.5, 0], [2, 19.4, 9, 2, 0]] }, hf: [['ramp', 0, 8.5, 0.9, 0], ['bump', -0.8, 10.6, 2.6, 0.08]] },
-      { name: 'The Road', par: 3, seed: 904, modelledOn: { course: 'St Andrews Old Course', hole: 17 },
-        route: [[0, 0.5, 2.2], [-0.4, 13, 2.8], [3, 21, 2.7], [8.8, 26.4, 2.3]], green: { c: [12.8, 30], rx: 5.4, ry: 1.55, rot: 0.55 }, pins: [[13.2, 30.2], [11.8, 29.6], [15.4, 31.6]],
-        bunkers: [[10.6, 28.2, 0.85, 0.85, 0]], obz: [[6.4, 12, 3.4, 6.5, 0.15], [19.6, 37.8, 12, 1.4, 0.55]], road: [[16.6, 34.3, 10, 1.2, 0.55]], hf: [['bump', 15.5, 32, 4, 0.3], ['bump', 2, 18, 6, 0.15]] },
-      { name: 'The Stamp', par: 2, seed: 905, modelledOn: { course: 'Royal Troon', hole: 8 },
-        route: [[0, 0.5, 1.6], [0, 8.5, 1.4]], green: { c: [0, 14], rx: 1.45, ry: 3.1, rot: 0 }, pins: [[0, 14.9], [0.2, 13.1], [-0.3, 15.9]],
-        bunkers: [[-2.45, 13.3, 0.9, 2.4, 0], [2.4, 14.6, 0.9, 2.2, 0], [-1.2, 10.5, 0.8, 0.6, 0]], hf: [['bump', 0, 14, 3.3, 0.42], ['ramp', 0, 4, 0.25, 0]] },
-      { name: 'The Inlet', par: 3, seed: 906, modelledOn: { course: 'Cypress Point', hole: 16 },
-        route: [[0, 0.5, 2], [-3.2, 10, 2.5], [-2.2, 19.5, 2.4], [3.8, 24.8, 1.8]], pads: [[[0.8, 3, 0.6], [5.2, 13.5, 0.6], [7.4, 21.2, 0.7]]],
-        green: { c: [8, 25.2], rx: 3.2, ry: 2.8, rot: 0.2 }, pins: [[8.2, 25.8], [7, 24.6], [9.1, 25.2]],
-        bunkers: [[11, 24.4, 0.75, 1.2, 0.2], [6.3, 27.8, 1.2, 0.6, 0.2]], water: { shapes: [[4.8, 13, 3.6, 8, 0.38], [14.5, 19, 3.2, 11, 0], [8, 30.8, 8, 1.8, 0]] }, hf: [['bump', 9.2, 27, 3.5, 0.18], ['bump', -4, 8, 6, 0.2]] },
-      { name: 'Azalea Bend', par: 3, seed: 907, modelledOn: { course: 'Augusta National', hole: 13 },
-        route: [[0, 0.5, 2.4], [0.3, 12, 3], [-4.4, 21.4, 2.9], [-9.2, 25, 2.2]], pads: [[[-9.2, 25, 0.9], [-15.8, 28.6, 0.9]]], via: [[-8.4, 24.6], [-16.6, 29]],
-        green: { c: [-18.8, 29.6], rx: 3.4, ry: 2.6, rot: 0.3 }, pins: [[-19.2, 30], [-17.6, 29], [-20.6, 30.2]],
-        bunkers: [[-19.5, 32.75, 2, 0.6, 0.3], [-22.4, 30.6, 0.6, 1.2, 0.3]], water: { shapes: [[-7, 10, 1.3, 9.5, 0.2], [-13.4, 27.1, 1.0, 5.5, -0.5]] }, hf: [['bump', -21, 31.5, 4, 0.22], ['bump', 3, 6, 7, 0.2]] },
-      { name: 'The Stadium', par: 2, seed: 908, modelledOn: { course: 'TPC Scottsdale', hole: 16 }, stadium: true,
-        route: [[0, 0.5, 2], [0, 10.2, 2.5]], green: { c: [0, 16], rx: 3.4, ry: 2.8, rot: 0 }, pins: [[0.4, 16.6], [-1.2, 15.4], [1.4, 16.2]],
-        bunkers: [[-3.85, 14.6, 0.8, 1.5, 0], [3.85, 14.1, 0.8, 1.5, 0], [-2.6, 19.35, 1.4, 0.6, 0.3], [2.8, 18.85, 1.2, 0.6, -0.3]], hf: [['bump', 0.8, 18.2, 3, 0.12], ['bump', 0, 16, 16, -0.15]] },
-      { name: 'The Shoreline', par: 3, seed: 909, modelledOn: { course: 'Pebble Beach', hole: 18 },
-        route: [[0, 0.5, 2.4], [-1.6, 12, 3], [-5.6, 24, 3], [-11.4, 33.6, 2.6], [-16, 39.6, 2.2]], green: { c: [-18.6, 43], rx: 3.4, ry: 2.6, rot: 0.6 }, pins: [[-18.8, 43.4], [-17.2, 42.2], [-20, 44.2]],
-        bunkers: [[-22.1, 41.4, 0.75, 1.8, 0.4], [-15.4, 40.5, 1, 0.6, 0.6]], posts: [[-2.4, 19, 0.32]],
-        water: { shapes: [[-8.6, 7, 2.4, 8.5, 0.15], [-13.4, 19.5, 3.2, 8.5, 0.32], [-19.5, 31, 3.4, 7.5, 0.55], [-25.6, 40, 2.4, 6.5, 0.5]] }, hf: [['bump', -20, 45, 4, 0.2], ['bump', 2, 22, 8, 0.25]] }
+      { name: 'The Island', par: 2, seed: 901, modelledOn: { course: 'TPC Sawgrass', hole: 17 }, bankH: 0.4,
+        route: [[0, 0.2, 1.1], [0, 2.6, 1.1]], pads: [[[0, 2.4, 0.5], [0, 7.6, 0.5]]], areas: [[0, 10.2, 2.5, 2.2, 0]],
+        zones: [[0, 10.6, 3.6, 3.2, 0, 0.12]], water: { shapes: [[0, 8.5, 6.5, 6.2, 0]] },
+        green: { c: [0, 10.2], rx: 2.5, ry: 2.2, rot: 0 }, pins: [[0.3, 10.9], [-0.9, 10], [1, 9.8]],
+        bunkers: [[1.55, 11.6, 0.42, 0.36, 0.5]], hf: [['bump', 0, 10.4, 1.8, 0.06]] },
+      { name: 'Golden Bell', par: 2, seed: 902, modelledOn: { course: 'Augusta National', hole: 12 }, bankH: 0.4,
+        route: [[0, 0.2, 1.2], [0, 6, 1.0]], areas: [[0.3, 8.4, 3.9, 1.35, -0.22]], zones: [[0.8, 10.2, 5, 1.1, -0.22, 1.6]],
+        water: { shapes: [[0, 6.2, 7, 0.55, -0.1]], deco: true },
+        green: { c: [0.3, 8.4], rx: 3.9, ry: 1.35, rot: -0.22 }, pins: [[2.4, 8.1], [-2.2, 9.1], [0.4, 8.5]],
+        bunkers: [[-0.9, 7.6, 0.5, 0.3, -0.22]], hf: [['tilt', 0, -0.025], ['bump', 3.2, 8.8, 0.9, 0.08]] },
+      { name: 'The Cliff', par: 2, seed: 903, modelledOn: { course: 'Pebble Beach', hole: 7 }, bankH: 0.45,
+        route: [[0, 0.2, 1.0], [0, 4.6, 0.9]], areas: [[0.2, 7.3, 2.1, 1.9, 0]],
+        water: { shapes: [[3.9, 9, 1.4, 3, 0.2]], deco: true },
+        green: { c: [0.2, 7.3], rx: 2.1, ry: 1.9, rot: 0 }, pins: [[0.2, 7.5], [-0.6, 7], [0.8, 7.9]],
+        bunkers: [[-1.35, 8.1, 0.38, 0.34, 0], [1.45, 6.2, 0.34, 0.3, 0]], hf: [['ramp', 2.8, 5.2, 0.55, 0], ['bump', 0.2, 7.4, 1.5, -0.12]] },
+      { name: 'The Road', par: 3, seed: 904, modelledOn: { course: 'St Andrews Old Course', hole: 17 }, bankH: 0.4,
+        route: [[0, 0.2, 1.0], [0, 7.4, 1.1], [4.6, 11.4, 1.0]], areas: [[6.9, 12.1, 1.9, 1.25, 0.3]], zones: [[-1.4, 9.8, 1.8, 2.4, 0.6, 1.8]],
+        green: { c: [6.9, 12.1], rx: 1.9, ry: 1.25, rot: 0.3 }, pins: [[7.4, 12.4], [6.4, 11.8], [8, 12.7]],
+        bunkers: [[5.7, 12.75, 0.36, 0.36, 0]], rough: [[2.8, 12.2, 1.2, 0.35, 0.7]], hf: [['bump', 1.2, 4, 1.4, 0.08], ['tilt', 0.006, 0]] },
+      { name: 'The Stamp', par: 2, seed: 905, modelledOn: { course: 'Royal Troon', hole: 8 }, bankH: 0.5, bankW: 0.55,
+        route: [[0, 0.2, 0.85], [0, 4.6, 0.7]], areas: [[0, 6.6, 0.8, 1.7, 0]],
+        green: { c: [0, 6.6], rx: 0.8, ry: 1.7, rot: 0 }, pins: [[0, 7], [0.1, 6.3], [-0.1, 7.6]],
+        bunkers: [[0.25, 4.3, 0.3, 0.26, 0]], hf: [['volcano', 0, 7, 1.1, 0.16, 0.32]] },
+      { name: 'The Inlet', par: 3, seed: 906, modelledOn: { course: 'Cypress Point', hole: 16 }, bankH: 0.4,
+        route: [[0, 0.2, 1.0], [-2.6, 4.6, 0.95], [-2.2, 9.6, 0.95], [1.4, 12.3, 0.9]], pads: [[[0.4, 0.8, 0.6], [2.2, 10.2, 0.6]]],
+        areas: [[2.6, 12.6, 1.8, 1.5, 0.2], [-0.5, 5.6, 1.5, 3.2, 0.12]], zones: [[2.4, 5.5, 0.9, 3.4, 0.2, 0.12]], water: { shapes: [[4.3, 5.6, 1.5, 3, 0.15]] },
+        green: { c: [2.6, 12.6], rx: 1.8, ry: 1.5, rot: 0.2 }, pins: [[2.9, 12.9], [2.1, 12.4], [3.4, 12.3]],
+        bunkers: [[3.9, 13.6, 0.34, 0.3, 0.2]], hf: [['ridge', 0.6, 6.4, 2.8, 6.2, 0.5, 0.2], ['bump', -0.7, 5.6, 1.3, 0.32]] },
+      { name: 'Azalea Bend', par: 3, seed: 907, modelledOn: { course: 'Augusta National', hole: 13 }, bankH: 0.4,
+        route: [[0, 0.2, 1.1], [0.3, 6.2, 1.15], [-2.2, 11, 1.15], [-6.6, 13.4, 1.05]], areas: [[-8.2, 13.9, 1.9, 1.5, 0.3]],
+        zones: [[2.2, 9.6, 1.4, 3.6, -0.4, 1.7]], water: { shapes: [[-3.4, 5.6, 0.7, 4.2, 0.1]], deco: true },
+        green: { c: [-8.2, 13.9], rx: 1.9, ry: 1.5, rot: 0.3 }, pins: [[-8.5, 14.2], [-7.6, 13.6], [-9.2, 14.4]],
+        bunkers: [[-8.6, 15.55, 0.7, 0.28, 0.3]], hf: [['ridge', -1.4, 3, -2.4, 10, 0.55, -0.1], ['bump', -9.4, 14.8, 0.9, 0.08]] },
+      { name: 'The Stadium', par: 2, seed: 908, modelledOn: { course: 'TPC Scottsdale', hole: 16 }, stadium: true, bankH: 0.5,
+        route: [[0, 0.2, 1.1], [0, 3.6, 1.1]], areas: [[0, 7.2, 2.9, 2.6, 0]],
+        green: { c: [0, 7.2], rx: 2.9, ry: 2.6, rot: 0 }, pins: [[0.2, 7.3], [-0.7, 7.6], [0.7, 6.9]],
+        bunkers: [[-2.1, 8.6, 0.42, 0.34, 0.5], [2.2, 8.4, 0.4, 0.32, -0.5]], hf: [['bump', 0, 7.2, 2.4, -0.26]] },
+      { name: 'The Shoreline', par: 3, seed: 909, modelledOn: { course: 'Pebble Beach', hole: 18 }, bankH: 0.4,
+        route: [[0, 0.2, 1.05], [-0.3, 5, 1.05], [-2.2, 9.3, 1.0], [-5.3, 12.4, 1.0], [-8.8, 13.8, 0.95]], areas: [[-10.3, 14.2, 1.7, 1.45, 0.35]],
+        water: { shapes: [[-6.2, 7.6, 1.4, 4.2, -0.6], [-12.6, 11.6, 1.7, 1.2, 0.4]], deco: true },
+        green: { c: [-10.3, 14.2], rx: 1.7, ry: 1.45, rot: 0.35 }, pins: [[-10.6, 14.5], [-9.7, 14], [-11.2, 14.7]],
+        posts: [[-0.95, 7.2, 0.2]], bunkers: [[-9.2, 15.35, 0.5, 0.25, 0.35]], hf: [['tilt', 0.012, 0], ['bump', -10.8, 14.8, 0.9, 0.07]] }
     ]
   };
-  var PSURF = { green: { e: 0.3, fr: 0.3, roll: 0.065, grab: 1 }, fringe: { e: 0.3, fr: 0.3, roll: 0.09, grab: 1 }, tee: { e: 0.3, fr: 0.3, roll: 0.09, grab: 1 }, fairway: { e: 0.3, fr: 0.32, roll: 0.09, grab: 0.8 },
-    rough: { e: 0.2, fr: 0.6, roll: 0.3, grab: 0.3 }, path: { e: 0.5, fr: 0.2, roll: 0.11, grab: 0.3 }, sand: { e: 0.05, fr: 0.95, roll: 3.2, grab: 0.1 }, ob: { e: 0.2, fr: 0.6, roll: 0.6, grab: 0.3 }, water: { e: 0, fr: 1, roll: 9, grab: 0 } };
+  var PSURF = { green: { e: 0.3, fr: 0.3, roll: 0.065, grab: 1 }, tee: { e: 0.3, fr: 0.3, roll: 0.065, grab: 1 }, bank: { e: 0.3, fr: 0.3, roll: 0.075, grab: 1 },
+    rail: { e: 0.3, fr: 0.3, roll: 0.075, grab: 1 }, fringe: { e: 0.3, fr: 0.3, roll: 0.09, grab: 1 }, fairway: { e: 0.3, fr: 0.32, roll: 0.09, grab: 0.8 },
+    rough: { e: 0.2, fr: 0.6, roll: 0.28, grab: 0.3 }, path: { e: 0.5, fr: 0.2, roll: 0.11, grab: 0.3 }, sand: { e: 0.05, fr: 0.95, roll: 2.4, grab: 0.1 }, ob: { e: 0.2, fr: 0.6, roll: 0.6, grab: 0.3 }, water: { e: 0, fr: 1, roll: 9, grab: 0 } };
+  var RAILW = 0.28; // timber-capped lip on top of the bank (the ball is bounced back before it gets there)
   var PHOLES = [];
   function puttHole(i) {
     if (PHOLES[i]) return PHOLES[i];
     var D = PUTT.holes[i], H = { i: 100 + i, n: i, kind: 'putt', cid: 'putt', def: D, par: D.par, name: D.name, seed: D.seed, maxStrokes: 6, surfT: PSURF };
     D.ob = 999; D.elev = { a: 0, trend: 0 }; D.trees = D.trees || { n: 0, mix: {}, keep: [], rows: [] }; D.teeElev = 0;
-    H.lines = [D.route].concat(D.pads || []);
+    H.bankH = D.bankH || 0.4; H.bankW = D.bankW || 0.8;
+    H.lines = [D.route].concat(D.pads || []); H.areas = D.areas || [];
     var x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9, grow = function (x, y, m) { x0 = Math.min(x0, x - m); x1 = Math.max(x1, x + m); y0 = Math.min(y0, y - m); y1 = Math.max(y1, y + m); };
-    H.lines.forEach(function (l) { l.forEach(function (p) { grow(p[0], p[1], p[2] + 3); }); });
-    grow(D.green.c[0], D.green.c[1], Math.max(D.green.rx, D.green.ry) + 3.5);
-    (D.water ? D.water.shapes : []).forEach(function (s) { grow(s[0], s[1], Math.max(s[2], s[3]) + 1); });
-    H.bounds = { x0: Math.floor(x0 - 3), x1: Math.ceil(x1 + 3), y0: Math.floor(Math.min(y0, -3) - 2), y1: Math.ceil(y1 + 3) };
+    H.lines.forEach(function (l) { l.forEach(function (p) { grow(p[0], p[1], p[2]); }); }); H.areas.forEach(function (a) { grow(a[0], a[1], Math.max(a[2], a[3])); });
+    var m = H.bankW + RAILW + 2.4; (D.water ? D.water.shapes : []).forEach(function (s) { grow(s[0], s[1], Math.max(s[2], s[3]) - m + 0.6); });
+    H.bounds = { x0: Math.floor(x0 - m), x1: Math.ceil(x1 + m), y0: Math.floor(y0 - m), y1: Math.ceil(y1 + m) };
     H.tee = { x: D.route[0][0], y: 0 }; H.teeHead = Math.atan2(D.route[1][0] - H.tee.x, D.route[1][1] - H.tee.y);
     H.green = D.green; H.gMin = Math.min(D.green.rx, D.green.ry); H.pin = { x: D.pins[0][0], y: D.pins[0][1] };
-    var routeLen = segInfo(D.route, D.route[D.route.length - 1][0], D.route[D.route.length - 1][1]).along;
-    H.routeLen = routeLen + Math.hypot(D.green.c[0] - D.route[D.route.length - 1][0], D.green.c[1] - D.route[D.route.length - 1][1]);
-    H.len = H.routeLen; H.yards = Math.round(H.routeLen * YD); H.metres = Math.round(H.routeLen);
-    H.waterLevel = D.water ? -0.16 : -999;
-    H.trees = (D.posts || []).map(function (p) { var t = mkTree('oak', p[0], p[1], 0.62); t.trunkR = p[2]; return t; }); H.grid = {};
+    var r = D.route, endA = segInfo(r, r[r.length - 1][0], r[r.length - 1][1]).along;
+    H.routeLen = endA + Math.hypot(D.green.c[0] - r[r.length - 1][0], D.green.c[1] - r[r.length - 1][1]);
+    H.len = H.routeLen; H.yards = Math.round(H.routeLen * YD); H.metres = Math.round(H.routeLen); H.feet = Math.round(H.routeLen * FT);
+    H.waterLevel = D.water ? -0.14 : -999;
+    H.trees = (D.posts || []).map(function (p) { var t = mkTree('palm', p[0], p[1], 0.35); t.trunkR = p[2]; return t; }); H.grid = {};
     PHOLES[i] = H; H.teeH = puttHeight(H, H.tee.x, H.tee.y); H.gElev = puttHeight(H, D.green.c[0], D.green.c[1]);
     return H;
   }
-  function puttHeight(H, x, y, dry) { // dry: the bank height without the drop into the water (renderer's shoreline only)
+  // signed distance outside the play surface (<= 0 inside), with rounded inner corners where lanes and areas meet
+  function playE(H, x, y) {
+    var k = 0.35, acc = 0, mn = 1e9, i, L = H.lines, A = H.areas, es = [];
+    for (i = 0; i < L.length; i++) { var q = segInfo(L[i], x, y); es.push(q.d - q.w); }
+    for (i = 0; i < A.length; i++) { var a = A[i], dx = x - a[0], dy = y - a[1], c = Math.cos(a[4] || 0), s = Math.sin(a[4] || 0), u = (dx * c + dy * s) / a[2], v = (-dx * s + dy * c) / a[3], qq = Math.sqrt(u * u + v * v); es.push((qq - 1) * Math.min(a[2], a[3])); }
+    for (i = 0; i < es.length; i++) mn = Math.min(mn, es[i]);
+    for (i = 0; i < es.length; i++) acc += Math.exp(-(es[i] - mn) / k);
+    return mn - k * Math.log(acc); // smooth minimum
+  }
+  function zoneF(H, x, y) { var Z = H.def.zones || [], f = 1; for (var i = 0; i < Z.length; i++) { var q = ell(Z[i], x, y); if (q < 1.3) f *= lerp(Z[i][5], 1, sstep(0.75, 1.3, q)); } return f; }
+  function contours(H, x, y) {
     var D = H.def, h = 0, F = D.hf || [];
-    for (var i = 0; i < F.length; i++) { var f = F[i];
+    for (var i = 0; i < F.length; i++) { var f = F[i], dx, dy;
       if (f[0] === 'ramp') h += lerp(f[3], f[4], sstep(f[1], f[2], y));
-      else if (f[0] === 'bump') { var dx = x - f[1], dy = y - f[2]; h += f[4] * Math.exp(-(dx * dx + dy * dy) / (f[3] * f[3])); }
-      else if (f[0] === 'tilt') h += f[1] * x + f[2] * y; }
-    var B = D.bunkers || []; for (var k = 0; k < B.length; k++) { var bq = ell(B[k], x, y); if (bq < 1) h += -0.24 * (1 - sstep(0.15, 1.0, bq)); } // clean bowls with a smooth rim (no knife-edge lip: a grid can't draw it and it trapped balls)
-    if (D.water) { var q = waterQ(H, x, y); if (q < 1.25 && !dry && puttSurf(H, x, y) === 'water') h = Math.min(h, H.waterLevel - 0.06 - 0.35 * sstep(1, 0.6, q)); else if (q < 1.4) h -= 0.08 * (1 - sstep(0.95, 1.4, q)); } // soft dip toward the bank (a narrow one made a 9 cm step on the pads) // soft dip toward the bank (a narrow one made a 9 cm step on the pads)
+      else if (f[0] === 'bump') { dx = x - f[1]; dy = y - f[2]; h += f[4] * Math.exp(-(dx * dx + dy * dy) / (f[3] * f[3])); }
+      else if (f[0] === 'tilt') h += f[1] * x + f[2] * y;
+      else if (f[0] === 'ridge') { var q = segInfo([[f[1], f[2], 0], [f[3], f[4], 0]], x, y); h += f[6] * Math.exp(-(q.d * q.d) / (f[5] * f[5])); }
+      else if (f[0] === 'volcano') { dx = x - f[1]; dy = y - f[2]; var rr = Math.sqrt(dx * dx + dy * dy); h += f[4] * (1 - sstep(f[5], f[3], rr)); } }
+    var B = D.bunkers || []; for (var k = 0; k < B.length; k++) { var bq = ell(B[k], x, y); if (bq < 1) h -= 0.13 * (1 - sstep(0.2, 1.0, bq)); }
+    return h;
+  }
+  function puttHeight(H, x, y, dry) { // dry: the height without the drop into water (renderer's shoreline only)
+    var e = playE(H, x, y), bw = H.bankW, base = contours(H, x, y);
+    if (e <= 0) return base;
+    var f = zoneF(H, x, y), bh = H.bankH * f, t = f >= 0.5 ? Math.min(e, bw + RAILW) / bw : Math.min(1, e / bw), h = base + bh * t * t;
+    if (e > bw) { if (f >= 0.5) h -= (bh * t * t + base + 0.04) * sstep(bw + RAILW + 0.02, bw + RAILW + 0.4, e); // the lip curls on up under the timber cap (smooth, so the drawn turf matches), then down to the paths
+      else h -= (bh + 0.03) * sstep(bw, bw + 0.3, e); } // low lip: back down to the ground beyond
+    if (!dry && H.def.water && !H.def.water.deco && e > 0) { var wq = waterQ(H, x, y); if (wq < 1 && f < 0.5 && e > bw * 0.98) h = Math.min(h, H.waterLevel - 0.05 - 0.25 * sstep(1, 0.6, wq)); }
+    if (!dry && H.def.water && H.def.water.deco && e > bw + RAILW + 0.2) { var wq2 = waterQ(H, x, y); if (wq2 < 1) h = Math.min(h, H.waterLevel - 0.05 - 0.25 * sstep(1, 0.6, wq2)); }
     return h;
   }
   function puttSurf(H, x, y) {
     var D = H.def, b = H.bounds;
-    if (x < b.x0 + 1 || x > b.x1 - 1 || y < b.y0 + 1 || y > b.y1 - 1) return 'ob';
-    var i, Z = D.obz || []; for (i = 0; i < Z.length; i++) if (ell(Z[i], x, y) < 1) return 'ob';
-    var B = D.bunkers || []; for (i = 0; i < B.length; i++) if (ell(B[i], x, y) < 1) return 'sand';
-    var g = H.green, gq = ell([g.c[0], g.c[1], g.rx, g.ry, g.rot], x, y);
-    if (gq < 1) return 'green';
-    var Rd = D.road || []; for (i = 0; i < Rd.length; i++) if (ell(Rd[i], x, y) < 1) return 'path';
-    var c = corr(H, x, y);
-    if (Math.abs(x - H.tee.x) < 1.1 && Math.abs(y - H.tee.y) < 1.1) return 'tee';
-    if (c.d < c.w) return 'fairway';
-    if (gq < 1 + 0.55 / H.gMin) return 'fringe';
-    if (D.water && waterQ(H, x, y) < 1) return 'water';
-    if (c.d < c.w + 2.2 || gq < 1 + 2.4 / H.gMin) return 'rough';
-    return 'ob';
+    if (x < b.x0 + 0.5 || x > b.x1 - 0.5 || y < b.y0 + 0.5 || y > b.y1 - 0.5) return 'ob';
+    var e = playE(H, x, y), i;
+    if (e <= 0) {
+      var dx = x - H.tee.x, dy = y - H.tee.y, c = Math.cos(H.teeHead), s = Math.sin(H.teeHead), u = dx * c - dy * s, v = dx * s + dy * c;
+      if (Math.abs(u) < 0.42 && Math.abs(v) < 0.3) return 'tee';
+      var B = D.bunkers || []; for (i = 0; i < B.length; i++) if (ell(B[i], x, y) < 1) return 'sand';
+      var R = D.rough || []; for (i = 0; i < R.length; i++) if (ell(R[i], x, y) < 1) return 'rough';
+      return 'green';
+    }
+    var f = zoneF(H, x, y);
+    if (e < H.bankW) return 'bank';
+    if (f >= 0.5) return e < H.bankW + RAILW ? 'rail' : (D.water && D.water.deco && waterQ(H, x, y) < 1 && e > H.bankW + RAILW + 0.2 ? 'water' : 'ob');
+    if (D.water && !D.water.deco && waterQ(H, x, y) < 1) return 'water';
+    return e < H.bankW + 0.6 ? 'rough' : 'ob';
   }
-  // remaining distance along the hole (around a dogleg, not through the corner); straight line once near the green
-  function lineClear(H, ax, ay, bx, by) { var L = Math.hypot(bx - ax, by - ay), n = Math.ceil(L / 0.4); for (var i = 1; i < n; i++) { var q = puttSurf(H, lerp(ax, bx, i / n), lerp(ay, by, i / n)); if (q === 'water' || q === 'ob') return false; } return true; }
-  function viaRemain(H, x, y) { // over a bridge / walkway: the best entry point on the chain that the ball can reach in a clear line
-    var V = H.def.via, best = 1e9; if (!V) return best;
-    for (var k = 0; k < V.length; k++) { var rest = 0; for (var j = k; j < V.length - 1; j++) rest += Math.hypot(V[j + 1][0] - V[j][0], V[j + 1][1] - V[j][1]);
-      if (!lineClear(H, x, y, V[k][0], V[k][1])) continue; var e = V[V.length - 1]; best = Math.min(best, Math.hypot(V[k][0] - x, V[k][1] - y) + rest + Math.hypot(H.pin.x - e[0], H.pin.y - e[1])); }
-    return best;
-  }
+  // outward normal of the play edge (for the kerb rebound)
+  function edgeN(H, x, y) { var k = 0.05, gx = playE(H, x + k, y) - playE(H, x - k, y), gy = playE(H, x, y + k) - playE(H, x, y - k), l = Math.hypot(gx, gy) || 1; return [gx / l, gy / l]; }
+  // remaining distance along the hole: straight at the cup when the line stays on the putting surface, else along the route
+  function lineClear(H, ax, ay, bx, by) { var L = Math.hypot(bx - ax, by - ay), n = Math.ceil(L / 0.25); for (var i = 1; i < n; i++) { if (playE(H, lerp(ax, bx, i / n), lerp(ay, by, i / n)) > 0.05) return false; } return true; }
   function puttRemain(H, x, y) {
-    var dp = Math.hypot(H.pin.x - x, H.pin.y - y), s = puttSurf(H, x, y);
-    if (H.def.via && !lineClear(H, x, y, H.pin.x, H.pin.y)) return Math.max(dp, viaRemain(H, x, y));
-    if (s === 'green' || s === 'fringe' || dp < 7) return dp;
-    var c = corr(H, x, y), r = H.def.route, end = r[r.length - 1];
-    var routeAlong = segInfo(r, x, y).along, endAlong = segInfo(r, end[0], end[1]).along;
+    var dp = Math.hypot(H.pin.x - x, H.pin.y - y);
+    if (dp < 2.5 || lineClear(H, x, y, H.pin.x, H.pin.y)) return dp;
+    var r = H.def.route, end = r[r.length - 1], routeAlong = segInfo(r, x, y).along, endAlong = segInfo(r, end[0], end[1]).along;
     return Math.max(dp, endAlong - routeAlong + Math.hypot(H.pin.x - end[0], H.pin.y - end[1]));
   }
 
@@ -420,7 +454,7 @@
     if (club.putter) {
       var dPin = H.kind === 'putt' ? puttRemain(H, start.x, start.y) : Math.hypot(H.pin.x - start.x, H.pin.y - start.y), sc = H.kind === 'putt' ? puttScaleP(dPin) : puttScale(dPin);
       var target = sc * Math.min(power, 1.08) * (1 + noiseP * 0.15), sp0;
-      if (H.kind === 'putt') { var sl = surfaceAt(H, start.x, start.y); sp0 = target > 0.02 ? Math.sqrt(2 * G * (5 / 7) * (PSURF.green.roll * target + (sl === 'sand' ? PSURF.sand.roll * Math.min(target * 0.25, 0.7) : 0))) + 0.02 : 0; } // the stroke rolls `target` on the putting surface; from sand it has to plough out first (a firm stroke escapes, a soft one stays)
+      if (H.kind === 'putt') { var sl = surfaceAt(H, start.x, start.y); sp0 = target > 0.02 ? Math.sqrt(2 * G * (5 / 7) * (PSURF.green.roll * target + (sl === 'sand' ? PSURF.sand.roll * Math.min(target * 0.1, 0.22) : 0))) + 0.02 : 0; } // the stroke rolls `target` on the putting surface; from sand it has to plough out first (a firm stroke escapes, a soft one stays)
       else sp0 = target > 0.02 ? puttSpeed(target, surfaceAt(H, start.x, start.y)) : 0;
       var dir = aim + path * 0.025 + noiseA * 0.03;
       v = [Math.sin(dir) * sp0, Math.cos(dir) * sp0, 0]; mode = 'roll';
@@ -514,7 +548,7 @@
         surf = surfaceAt(H, p[0], p[1]);
         var sp3 = (H.surfT && H.surfT[surf]) || SURF[surf] || SURF.rough, gr = gradAt(H, p[0], p[1]);
         var spd3 = Math.hypot(v[0], v[1]);
-        var gk = H.kind === 'putt' ? 0.6 : (surf === 'green' || surf === 'fringe') ? 0.55 : 1; // arcade greens: break is real but gentler than a tour green
+        var gk = H.kind === 'putt' ? (surf === 'bank' || surf === 'rail' || surf === 'rough' ? 1 : 0.7) : (surf === 'green' || surf === 'fringe') ? 0.55 : 1; // arcade greens: break is real but gentler than a tour green
         var ax = -G * (5 / 7) * gr[0] * gk, ay = -G * (5 / 7) * gr[1] * gk, slope = Math.hypot(ax, ay), fric = sp3.roll * G * (5 / 7);
         if (spd3 < 0.025 && slope < fric * 1.35) { mode = 'rest'; break; }
         if (spd3 > 1e-6) { ax -= fric * v[0] / spd3; ay -= fric * v[1] / spd3; }
@@ -524,6 +558,9 @@
         v[0] = nvx; v[1] = nvy;
         last[0] = p[0]; last[1] = p[1];
         p[0] += v[0] * dt; p[1] += v[1] * dt; p[2] = heightAt(H, p[0], p[1]);
+        if (H.kind === 'putt') { var sfk = surfaceAt(H, p[0], p[1]); if (sfk === 'rail' || (sfk === 'ob' && zoneF(H, p[0], p[1]) >= 0.5)) { // the kerb on top of the bank: it bounces back in
+          var en = edgeN(H, p[0], p[1]), evn = v[0] * en[0] + v[1] * en[1]; p[0] = last[0]; p[1] = last[1]; p[2] = heightAt(H, p[0], p[1]);
+          if (evn > 0) { v[0] -= 1.5 * evn * en[0]; v[1] -= 1.5 * evn * en[1]; v[0] *= 0.85; v[1] *= 0.85; ev.push({ t: t, type: 'rail', x: p[0], y: p[1], z: p[2], speed: evn }); } } }
         if (H.def.posts) H.def.posts.forEach(function (q) { var dx = p[0] - q[0], dy = p[1] - q[1], dd = Math.hypot(dx, dy), rr = q[2] + BALL_R; if (dd < rr && dd > 1e-6) { var nx = dx / dd, ny = dy / dd, vn = v[0] * nx + v[1] * ny; p[0] = q[0] + nx * rr; p[1] = q[1] + ny * rr; if (vn < 0) { v[0] -= 1.6 * vn * nx; v[1] -= 1.6 * vn * ny; v[0] *= 0.7; v[1] *= 0.7; ev.push({ t: t, type: 'tree', trunk: true, x: p[0], y: p[1], z: p[2] }); } } });
         // the cup: drop if slow enough, lip out if a bit too fast
         var qx = H.pin.x - last[0], qy = H.pin.y - last[1], sx = p[0] - last[0], sy = p[1] - last[1], sl = sx * sx + sy * sy;
@@ -713,11 +750,10 @@
   // forecast for the aim marker: no swing noise
   // aim helper for the putting course: along the route ~10 m ahead (around a dogleg), straight at the pin once close
   function puttTarget(H, x, y) {
-    var dp = Math.hypot(H.pin.x - x, H.pin.y - y), sf = surfaceAt(H, x, y), V = H.def.via;
-    if (V && !lineClear(H, x, y, H.pin.x, H.pin.y)) { for (var k = V.length - 1; k >= 0; k--) if (lineClear(H, x, y, V[k][0], V[k][1]) && Math.hypot(V[k][0] - x, V[k][1] - y) > 0.8) return { x: V[k][0], y: V[k][1] }; }
-    if (dp < 9 || sf === 'green' || sf === 'fringe') return { x: H.pin.x, y: H.pin.y };
-    var r = H.def.route, at = segInfo(r, x, y).along + 10, acc = 0;
-    for (var i = 0; i < r.length - 1; i++) { var L = Math.hypot(r[i + 1][0] - r[i][0], r[i + 1][1] - r[i][1]); if (acc + L >= at) { var t = (at - acc) / L; return { x: lerp(r[i][0], r[i + 1][0], t), y: lerp(r[i][1], r[i + 1][1], t) }; } acc += L; }
+    if (lineClear(H, x, y, H.pin.x, H.pin.y)) return { x: H.pin.x, y: H.pin.y };
+    var r = H.def.route, base = segInfo(r, x, y).along;
+    for (var ahead = 9; ahead >= 1; ahead -= 0.5) { var at = base + ahead, acc = 0;
+      for (var i = 0; i < r.length - 1; i++) { var L = Math.hypot(r[i + 1][0] - r[i][0], r[i + 1][1] - r[i][1]); if (acc + L >= at) { var t = (at - acc) / L, px = lerp(r[i][0], r[i + 1][0], t), py = lerp(r[i][1], r[i + 1][1], t); if (lineClear(H, x, y, px, py)) return { x: px, y: py }; break; } acc += L; } }
     return { x: H.pin.x, y: H.pin.y };
   }
   // scripted putter (tests, captures): searches aim x pace with the exact seed the shot will use; scores by distance left along the hole
@@ -750,7 +786,7 @@
 
   return {
     YD: YD, FT: FT, SPINS: SPINS, PUTT: PUTT, puttRemain: puttRemain, puttScaleP: puttScaleP, puttTarget: puttTarget, planPutt: planPutt, puttLine: puttLine, CUP_R: CUP_R, BALL_R: BALL_R, DT: DT, SAMPLE: SAMPLE, CLUBS: CLUBS, CLUB: CLUB, TYPES: TYPES, LIES: LIES, SURF: SURF, COURSE: COURSE, TREE: TREE, COLORS: COLORS,
-    hole: hole, holeOf: holeOf, heightAt: heightAt, normalAt: normalAt, gradAt: gradAt, surfaceAt: surfaceAt, waterQ: waterQ, corr: corr,
+    hole: hole, holeOf: holeOf, playE: playE, heightAt: heightAt, normalAt: normalAt, gradAt: gradAt, surfaceAt: surfaceAt, waterQ: waterQ, corr: corr,
     simulate: simulate, flatCarry: flatCarry, zoneShot: zoneShot, clubSpeeds: clubSpeeds, puttScale: puttScale, puttSpeed: puttSpeed, pathShape: pathShape, windFor: windFor,
     newMatch: newMatch, applyShot: applyShot, nextTurn: nextTurn, suggestClub: suggestClub, aimAtPin: aimAtPin, distToPin: distToPin, predict: predict, replay: replay,
     scoreName: scoreName, strokeLimit: strokeLimit, totals: totals, standings: standings, dropPoint: dropPoint, rng: rng, hashStr: hashStr, fbm: fbm, vnoise: vnoise, clone: clone
