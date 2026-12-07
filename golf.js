@@ -282,11 +282,11 @@
 
   // max roll-out distance of a full putt for this lie/distance (the putting scale)
   function puttScale(dist) { return clamp(dist * 1.45 + 1.4, 2.2, 32); }
-  function puttSpeed(dist, surf) { var mu = SURF[surf] ? SURF[surf].roll : SURF.green.roll; return Math.sqrt(2 * mu * G * (5 / 7) * dist) * 1.06 + 0.12; }
+  function puttSpeed(dist, surf) { var mu = SURF[surf] ? SURF[surf].roll : SURF.green.roll; return Math.sqrt(2 * mu * G * (5 / 7) * dist) + 0.02; }
 
   // simulate one shot on hole H from start {x,y,lie}. input {club, aim, power, path, type}. wind [wx, wy] m/s. r = rng or null (no noise)
   function simulate(H, start, input, wind, r, opt) {
-    opt = opt || {};
+    opt = opt || {}; var dt = opt.coarse ? DT * 4 : DT, sampleN = opt.coarse ? 1 : SAMPLE; // coarse: 4x step for cheap previews
     var club = CLUB[input.club] || CLUB['7I'], lie = LIES[start.lie] || LIES.fairway, type = TYPES[input.type] || TYPES.normal;
     var power = clamp(+input.power || 0, 0, 1.12), path = clamp(+input.path || 0, -1, 1), aim = +input.aim || 0;
     var ev = [], samples = [], res = { events: ev, samples: samples, club: club.id };
@@ -320,15 +320,15 @@
     var maxT = opt.maxT || 45, ground, surf, last = [p[0], p[1]], inWater = null;
     samples.push(p[0], p[1], p[2]);
     while (t < maxT) {
-      t += DT;
+      t += dt;
       if (mode === 'fly') {
         var hag = p[2] - heightAt(H, p[0], p[1]), ws = clamp(0.35 + 0.065 * Math.max(0, hag), 0.35, 1.25);
         vr[0] = v[0] - wind[0] * ws; vr[1] = v[1] - wind[1] * ws; vr[2] = v[2];
         aero(vr, w, a);
-        v[0] += a[0] * DT; v[1] += a[1] * DT; v[2] += a[2] * DT;
+        v[0] += a[0] * dt; v[1] += a[1] * dt; v[2] += a[2] * dt;
         last[0] = p[0]; last[1] = p[1];
-        p[0] += v[0] * DT; p[1] += v[1] * DT; p[2] += v[2] * DT;
-        var dec = Math.exp(-DT / 22); w[0] *= dec; w[1] *= dec; w[2] *= dec;
+        p[0] += v[0] * dt; p[1] += v[1] * dt; p[2] += v[2] * dt;
+        var dec = Math.exp(-dt / 22); w[0] *= dec; w[1] *= dec; w[2] *= dec;
         if (!apexDone && v[2] < 0) { apexDone = true; ev.push({ t: t, type: 'apex', x: p[0], y: p[1], z: p[2] }); res.apex = p[2] - heightAt(H, start.x, start.y); }
         // trees
         var gk = Math.floor(p[0] / 10) + ',' + Math.floor(p[1] / 10), cell = H.grid[gk];
@@ -388,20 +388,24 @@
         surf = surfaceAt(H, p[0], p[1]);
         var sp3 = SURF[surf] || SURF.rough, gr = gradAt(H, p[0], p[1]);
         var spd3 = Math.hypot(v[0], v[1]);
-        var ax = -G * (5 / 7) * gr[0], ay = -G * (5 / 7) * gr[1], slope = Math.hypot(ax, ay), fric = sp3.roll * G * (5 / 7);
+        var gk = (surf === 'green' || surf === 'fringe') ? 0.55 : 1; // arcade greens: break is real but gentler than a tour green
+        var ax = -G * (5 / 7) * gr[0] * gk, ay = -G * (5 / 7) * gr[1] * gk, slope = Math.hypot(ax, ay), fric = sp3.roll * G * (5 / 7);
         if (spd3 < 0.025 && slope < fric * 1.35) { mode = 'rest'; break; }
         if (spd3 > 1e-6) { ax -= fric * v[0] / spd3; ay -= fric * v[1] / spd3; }
-        var nvx = v[0] + ax * DT, nvy = v[1] + ay * DT;
+        if (surf === 'green' || surf === 'fringe') { var fdx = H.pin.x - p[0], fdy = H.pin.y - p[1], fd = Math.hypot(fdx, fdy); if (club.putter && fd < 0.3 && fd > 1e-4 && spd3 < 1.3 && !res.lipped) { var fk = 5 * (1 - fd / 0.3) * (1.3 - spd3); ax += fdx / fd * fk; ay += fdy / fd * fk; } }
+        var nvx = v[0] + ax * dt, nvy = v[1] + ay * dt;
         if (spd3 > 1e-6 && nvx * v[0] + nvy * v[1] < 0 && slope < fric) { v[0] = v[1] = 0; mode = 'rest'; break; }
         v[0] = nvx; v[1] = nvy;
         last[0] = p[0]; last[1] = p[1];
-        p[0] += v[0] * DT; p[1] += v[1] * DT; p[2] = heightAt(H, p[0], p[1]);
+        p[0] += v[0] * dt; p[1] += v[1] * dt; p[2] = heightAt(H, p[0], p[1]);
         // the cup: drop if slow enough, lip out if a bit too fast
         var qx = H.pin.x - last[0], qy = H.pin.y - last[1], sx = p[0] - last[0], sy = p[1] - last[1], sl = sx * sx + sy * sy;
         var tt = sl > 0 ? clamp((qx * sx + qy * sy) / sl, 0, 1) : 0, mx = last[0] + sx * tt - H.pin.x, my = last[1] + sy * tt - H.pin.y, md = Math.sqrt(mx * mx + my * my);
         if (md >= CUP_R + 0.006) res.inCup = false;
-        else if (!res.inCup) { md = md * CUP_R / (CUP_R + 0.006);
-          var spdC = Math.hypot(v[0], v[1]), off = md / CUP_R, cap = Math.max(0.6, 1.85 * Math.sqrt(Math.max(0, 1 - off * off)) + 0.12);
+        else if (!res.inCup) {
+          // how centrally the ball's line crosses the cup (perpendicular distance of the travel line from the centre), not where it first touches the rim
+          var spdC = Math.hypot(v[0], v[1]), perp = spdC > 1e-6 ? Math.abs((H.pin.x - p[0]) * v[1] - (H.pin.y - p[1]) * v[0]) / spdC : md;
+          var off = Math.min(1, perp / (CUP_R + 0.006)), cap = Math.max(1.0, 1.05 * Math.sqrt(Math.max(0, 1 - off * off)) + 0.3);
           if (spdC < cap) { ev.push({ t: t, type: 'cup', x: H.pin.x, y: H.pin.y, z: p[2], speed: spdC }); out = 'cup'; p[0] = H.pin.x; p[1] = H.pin.y; p[2] -= 0.08; break; }
           if (!res.lipped && spdC < cap + 1.1) { res.lipped = true; var cr = (mx * v[1] - my * v[0]) >= 0 ? 1 : -1, ang = cr * (0.6 + 0.6 * (1 - off)), c2 = Math.cos(ang), s2 = Math.sin(ang); var lx = v[0] * c2 - v[1] * s2, ly = v[0] * s2 + v[1] * c2; v[0] = lx * 0.55; v[1] = ly * 0.55; ev.push({ t: t, type: 'lipout', x: H.pin.x, y: H.pin.y, z: p[2] }); }
           res.inCup = true;
@@ -411,7 +415,7 @@
         if (s2f === 'ob') { out = 'ob'; ev.push({ t: t, type: 'ob', x: p[0], y: p[1], z: p[2] }); break; }
         if (surf !== s2f && s2f === 'sand') ev.push({ t: t, type: 'sand', rolled: true, x: p[0], y: p[1], z: p[2] });
       }
-      if (++sampleK % SAMPLE === 0) samples.push(p[0], p[1], p[2]);
+      if (++sampleK % sampleN === 0) samples.push(p[0], p[1], p[2]);
     }
     samples.push(p[0], p[1], p[2]);
     var restSurf = surfaceAt(H, p[0], p[1]);
@@ -572,7 +576,7 @@
     return '';
   }
   // forecast for the aim marker: no swing noise
-  function predict(s, input) { var b = s.balls[s.turn], H = holeOf(s), w = windFor(s, s.shotNo); return simulate(H, { x: b.x, y: b.y, lie: b.lie }, input, [w.x, w.y], null, { maxT: input.flightOnly ? 12 : 45 }); }
+  function predict(s, input) { var b = s.balls[s.turn], H = holeOf(s), w = windFor(s, s.shotNo); return simulate(H, { x: b.x, y: b.y, lie: b.lie }, input, [w.x, w.y], null, { maxT: input.flightOnly ? 12 : 45, coarse: !!input.coarse }); }
   function replay(o, inputs) { var s = newMatch(o), out = []; inputs.forEach(function (inp) { var r = applyShot(s, inp); s = r.state; out.push(r.result); }); return { state: s, results: out }; }
   function totals(s) { return s.players.map(function (pl, i) { var st = 0, par = 0, n = 0; s.scores[i].forEach(function (v, h) { if (v != null) { st += v; par += hole(s.holes[h]).par; n++; } }); var sty = s.style[i].reduce(function (a, v) { return a + (v || 0); }, 0); return { p: i, name: pl.name, strokes: st, toPar: st - par, holes: n, style: sty }; }); }
   function standings(s) { return totals(s).sort(function (a, b) { return (a.toPar - b.toPar) || (b.style - a.style) || (a.p - b.p); }); }

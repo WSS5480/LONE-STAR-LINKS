@@ -53,8 +53,8 @@ export function createUI(app) {
   U.show = (el) => { if (screen) screen.remove(); screen = el; if (el) root.appendChild(el); };
   U.title = () => {
     const el = $(`<div id="title" class="screen"><div class="logo"><div class="star"></div><div class="w1">LONE STAR<br>LINKS</div><div class="w2">ARCADE GOLF · RESACA RANCH</div></div>
-      <div id="titleBtns"><button class="btn" data-a="solo">PLAY</button><button class="btn alt" data-a="pass">PASS &amp; PLAY<small>1–4 players, one phone</small></button><button class="btn off" disabled>ONLINE<small>coming next</small></button></div></div>`);
-    el.querySelector('[data-a=solo]').onclick = () => app.go('solo'); el.querySelector('[data-a=pass]').onclick = () => app.go('setup');
+      <div id="titleBtns"><button class="btn" data-a="solo">PLAY</button><button class="btn alt" data-a="pass">PASS &amp; PLAY<small>1–4 players, one phone</small></button><button class="btn alt" data-a="online">ONLINE<small>2–4 players, own phones</small></button></div></div>`);
+    el.querySelector('[data-a=solo]').onclick = () => app.go('solo'); el.querySelector('[data-a=pass]').onclick = () => app.go('setup'); el.querySelector('[data-a=online]').onclick = () => app.go('online');
     U.show(el); return el;
   };
   U.setup = (cfg) => {

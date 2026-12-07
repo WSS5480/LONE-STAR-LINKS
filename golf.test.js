@@ -89,6 +89,24 @@ ok(G.hole(1).teeH - G.hole(1).gElev > 8, 'par 3 plays downhill');
   ok(r.carry < n.carry, 'plugged comes out shorter');
 }
 
+// ---- wind is real: 10 mph crosswind moves a driver 10-30 yd, a 7 iron 5-20 yd, toward the downwind side; simulate agrees
+{ const d = G.flatCarry(S.DR, 11.5, 2600, 0, [4.47, 0]).x * YD, i7 = G.flatCarry(S['7I'], 20, 6900, 0, [4.47, 0]).x * YD, dl = G.flatCarry(S.DR, 11.5, 2600, 0, [-4.47, 0]).x * YD;
+  ok(d > 10 && d < 30, 'driver 10 mph cross drift ' + d.toFixed(1) + ' yd'); ok(i7 > 5 && i7 < 20, '7i 10 mph cross drift ' + i7.toFixed(1) + ' yd'); ok(dl < -10, 'wind from the other side pushes the other way');
+  const H = G.hole(0), still = G.simulate(H, { x: 0, y: 0, lie: 'tee' }, { club: 'DR', aim: 0.03, power: 1 }, [0, 0], null), windy = G.simulate(H, { x: 0, y: 0, lie: 'tee' }, { club: 'DR', aim: 0.03, power: 1 }, [4.47, 0], null);
+  ok(windy.carryPt[0] - still.carryPt[0] > 8, 'simulate: crosswind moves the landing spot ' + ((windy.carryPt[0] - still.carryPt[0]) * YD).toFixed(1) + ' yd'); }
+// ---- putts on the right line drop: inside 3 ft always, 6 ft aimed at the cup almost always, long putts when line + pace are right; blasts don't
+{ const spots = (D, f) => { for (let hi = 0; hi < 3; hi++) { const H = G.hole(hi); for (const pin of H.def.pins) { H.pin = { x: pin[0], y: pin[1] }; for (let a = 0; a < 6.28; a += 0.52) { const sx = pin[0] + Math.sin(a) * D, sy = pin[1] + Math.cos(a) * D; if (G.surfaceAt(H, sx, sy) === 'green') f(H, sx, sy, Math.atan2(pin[0] - sx, pin[1] - sy), G.puttScale(D)); } } } };
+  const putt = (H, x, y, aim, pw, seed) => G.simulate(H, { x, y, lie: 'green' }, { club: 'PT', aim, power: pw }, [0, 0], seed == null ? null : G.rng(seed));
+  let n = 0, k = 0; spots(0.9, (H, x, y, aim, sc) => [0.15, 0.4, 0.75].forEach(o => { n++; if (putt(H, x, y, aim, (0.9 + o) / sc, 'a' + n).out === 'cup') k++; }));
+  ok(k === n, '3 ft putts at the cup with sensible pace all drop (' + k + '/' + n + ')');
+  n = 0; k = 0; spots(1.83, (H, x, y, aim, sc) => [0.2, 0.4, 0.7].forEach(o => { n++; if (putt(H, x, y, aim, (1.83 + o) / sc, 'b' + n).out === 'cup') k++; }));
+  ok(k / n > 0.85, '6 ft putts aimed straight at the cup drop ' + (100 * k / n).toFixed(0) + '%');
+  n = 0; k = 0; spots(1.83, (H, x, y, aim, sc) => { n++; let hit = false; for (let da = -0.06; da <= 0.06 && !hit; da += 0.01) if (putt(H, x, y, aim + da, 2.23 / sc).out === 'cup') hit = true; if (hit) k++; });
+  ok(k === n, '6 ft putts read for break drop (' + k + '/' + n + ')');
+  n = 0; k = 0; spots(6, (H, x, y, aim, sc) => { n++; let hit = false; for (let da = -0.12; da <= 0.12 && !hit; da += 0.006) for (let o = 0.2; o <= 0.9 && !hit; o += 0.1) if (putt(H, x, y, aim + da, (6 + o) / sc).out === 'cup') hit = true; if (hit) k++; });
+  ok(k / n > 0.95, '20 ft putts drop with the right line and pace (' + k + '/' + n + ')');
+  n = 0; k = 0; spots(1.83, (H, x, y, aim, sc) => [3, 4].forEach(o => { n++; if (putt(H, x, y, aim, (1.83 + o) / sc).out === 'cup') k++; }));
+  ok(k / n < 0.02, 'blasted 6 ft putts (3-4 m past) do not drop (' + k + '/' + n + ')'); }
 // ---- determinism: same inputs -> identical match, different seed -> different swing noise
 { const o = { players: [{ name: 'A' }, { name: 'B' }], seed: 'det' }, inp = [];
   let s = G.newMatch(o); const r0 = G.rng(5);

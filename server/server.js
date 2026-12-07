@@ -1,0 +1,67 @@
+// Games server (shared by Steve's games; Lone Star Links golf is the first). One Node process:
+//   GET /healthz          -> {ok, store, rooms, players}
+//   WS  /golf/ws          -> golf rooms (see rooms.js for the messages)
+// Env: PORT, DATABASE_URL (Postgres; in-memory when unset), ALLOWED_ORIGINS (comma list of site origins allowed to
+// connect, e.g. https://rio-showdown.onrender.com ; unset = allow all, for local runs only), GOLF_ENGINE (path to golf.js).
+'use strict';
+const http = require('http'), path = require('path');
+const { WebSocketServer } = require('ws');
+const { makeStore } = require('./store');
+const { createRooms } = require('./rooms');
+
+function loadEngine() {
+  const p = process.env.GOLF_ENGINE || path.join(__dirname, '..', 'golf.js');
+  return { Golf: require(p), Net: require(path.join(path.dirname(p), 'net.js')) };
+}
+
+async function startServer(o) {
+  o = o || {};
+  const env = Object.assign({}, process.env, o.env || {});
+  const allowed = String(env.ALLOWED_ORIGINS || '').split(',').map(s => s.trim().replace(/\/+$/, '')).filter(Boolean);
+  const okOrigin = (origin) => !allowed.length || (origin && allowed.includes(origin.replace(/\/+$/, '')));
+  const store = o.store || makeStore(env.DATABASE_URL);
+  await store.init();
+  const { Golf, Net } = loadEngine();
+  const rooms = createRooms(Object.assign({ Golf, Net, store }, o.rooms || {}));
+
+  const server = http.createServer((req, res) => {
+    const origin = req.headers.origin;
+    if (origin && okOrigin(origin)) { res.setHeader('Access-Control-Allow-Origin', origin); res.setHeader('Vary', 'Origin'); }
+    if (req.method === 'OPTIONS') { res.writeHead(204, { 'Access-Control-Allow-Methods': 'GET', 'Access-Control-Allow-Headers': 'content-type' }); return res.end(); }
+    const u = req.url.split('?')[0];
+    if (u === '/healthz' || u === '/') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify(Object.assign({ ok: true, store: store.kind }, rooms.stats()))); }
+    res.writeHead(404, { 'content-type': 'text/plain' }); res.end('not found');
+  });
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024 });
+  server.on('upgrade', (req, socket, head) => {
+    const u = req.url.split('?')[0];
+    if (u !== '/golf/ws' || !okOrigin(req.headers.origin)) { socket.write('HTTP/1.1 403 Forbidden\r\n\r\n'); socket.destroy(); return; }
+    wss.handleUpgrade(req, socket, head, ws => wss.emit('connection', ws, req));
+  });
+  wss.on('connection', (ws) => {
+    const conn = { send: (m) => { if (ws.readyState === 1) ws.send(JSON.stringify(m)); }, ws };
+    let n = 0, t0 = Date.now();
+    ws.isAlive = true; ws.on('pong', () => { ws.isAlive = true; });
+    ws.on('message', (data) => {
+      if (Date.now() - t0 > 10e3) { t0 = Date.now(); n = 0; } if (++n > 200) return; // crude flood guard
+      let m; try { m = JSON.parse(data); } catch (e) { return; }
+      rooms.handle(conn, m);
+    });
+    ws.on('close', () => rooms.disconnect(conn));
+  });
+  const beat = setInterval(() => wss.clients.forEach(ws => { if (!ws.isAlive) return ws.terminate(); ws.isAlive = false; try { ws.ping(); } catch (e) {} }), 30e3);
+  const timer = setInterval(() => rooms.tick().catch(e => console.error('tick', e)), o.tickMs || 1000);
+  const sweep = setInterval(() => store.cleanup().catch(e => console.error('cleanup', e.message)), 60 * 60e3);
+  store.cleanup().catch(() => {});
+  await new Promise(r => server.listen(o.port != null ? o.port : (+env.PORT || 10000), r));
+  const port = server.address().port;
+  return {
+    port, rooms, store, server,
+    async close() { clearInterval(beat); clearInterval(timer); clearInterval(sweep); wss.clients.forEach(c => c.terminate()); await new Promise(r => server.close(r)); await rooms.flush(); await store.close(); }
+  };
+}
+
+if (require.main === module) {
+  startServer().then(s => console.log('games server on :' + s.port + ' store=' + s.store.kind + ' origins=' + (process.env.ALLOWED_ORIGINS || '(any)')), e => { console.error(e); process.exit(1); });
+}
+module.exports = { startServer };

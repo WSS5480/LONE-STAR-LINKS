@@ -6,6 +6,7 @@ import { createWorld, V3 } from './world.js';
 import { Golfer } from './golfer.js';
 import { createUI, yd, ft, toPar } from './ui.js';
 import { createAuto } from './auto.js';
+import { createLobby } from './lobby.js';
 
 var post = null;
 const G = window.Golf, SFX = window.SFX, QS = new URLSearchParams(location.search);
@@ -69,11 +70,12 @@ function aimDir(a) { return new THREE.Vector3(Math.sin(a), 0, -Math.cos(a)); }
 // ------------------------------------------------------------------ flow
 function go(k, cfg) {
   SFX.unlock(); SFX.click();
-  if (k === 'title') return title();
+  if (k === 'title') { if (A.online) { lobby.leave(); A.online = null; lobby.wait(null); } return title(); }
   if (k === 'setup') { A.mode = 'setup'; A.cfg = { players: [{ name: 'Player 1', color: G.COLORS[0] }, { name: 'Player 2', color: G.COLORS[1] }], opts: { skins: true, ctp: true } }; U.setup(A.cfg); return; }
   if (k === 'solo') { A.cfg = { players: [{ name: 'You', color: G.COLORS[0] }], opts: { ctp: false } }; let done = false; try { done = localStorage.getItem('lsl-practiced') === '1'; } catch (e) {} if (!done && !QS.has('nopractice')) return practice(); return startMatch(A.cfg); }
   if (k === 'start') return startMatch(cfg || A.cfg);
-  if (k === 'again') return startMatch(A.cfg);
+  if (k === 'again') { if (A.online) { lobby.leave(); A.online = null; return title(); } return startMatch(A.cfg); }
+  if (k === 'online') return lobby.open();
 }
 function title() {
   A.mode = 'title'; U.hud.classList.add('hide'); U.announce(null); U.tip(null);
@@ -90,7 +92,7 @@ function startMatch(cfg) {
 }
 function nextHole() { loadHole(); flyover(); }
 function flyover() {
-  A.mode = 'flyover'; U.hud.classList.add('hide'); U.announce(null); U.plate(A.s); world.marker.visible = false; world.arc.visible = false; world.showShape(null);
+  A.mode = 'flyover'; U.hud.classList.add('hide'); U.announce(null); U.plate(A.s); world.marker.visible = false; world.arc.visible = false; world.showShape(null); AP.hide();
   const h = H(), r = h.def.route, pts = [];
   const tz = h.teeH;
   pts.push(V3(h.tee.x - Math.sin(h.teeHead) * 40, h.tee.y - Math.cos(h.teeHead) * 40, tz + 30));
@@ -104,6 +106,7 @@ function endFlyover() { if (A.mode !== 'flyover') return; U.show(null); beginTur
 function beginTurn() {
   const s = A.s;
   if (s.over) return final();
+  if (A.online) return onlineTurn();
   if (!A.solo && s.turn !== A.lastP && !A.practice) {
     A.mode = 'handoff'; U.hud.classList.add('hide'); placeForTurn(); setAimCam(true);
     U.handoff(s, () => { SFX.click(); aimStart(); }); return;
@@ -128,8 +131,8 @@ function aimStart() {
   placeForTurn(); A.read = false; world.showGrid(false);
   refreshAim(true); setAimCam(true);
   const putt = A.club === 'PT', first = A.s.shotNo === 0 || A.practice;
-  U.tip(A.practice ? null : putt ? 'Pull back for distance, flick up to putt' : first ? 'Pull the ball down, then flick it up to swing' : null);
-  if (!putt && !first && !A.practice) U.shotInfo(`<b>${G.LIES[A.s.balls[A.s.turn].lie] ? G.LIES[A.s.balls[A.s.turn].lie].name : ''}</b> · drag the course to aim`);
+  U.tip(A.practice ? null : putt ? 'Turn ◀ ▶ to the line · roll back for pace, forward to putt' : first ? 'Turn with ◀ ▶ · roll the ball back, then forward to swing' : null);
+  if (!putt && !first && !A.practice) U.shotInfo(`<b>${G.LIES[A.s.balls[A.s.turn].lie] ? G.LIES[A.s.balls[A.s.turn].lie].name : ''}</b> · ◀ ▶ to turn`);
   SFX.wind(G.windFor(A.s, A.s.shotNo).mph);
 }
 function resume() { U.hud.classList.remove('hide'); A.mode = 'aim'; }
@@ -140,17 +143,27 @@ function refreshAim(force) {
   U.putting(putt);
   const d = G.distToPin(s, s.turn);
   if (putt) {
-    const sc = G.puttScale(d); world.puttLine(b.x, b.y, A.aim, Math.min(sc, d + 1.5)); world.showShape(null);
+    const sc = G.puttScale(d); world.showShape(null);
+    // the line with break: where this aim goes at a sensible pace (finishing ~0.4 m past the cup on the flat)
+    const pp = G.predict(s, { club: 'PT', aim: A.aim, power: Math.min(1, (d + 0.4) / sc), path: 0 }); AP.putt(pp.samples);
     U.setClub('PT', Math.round(sc * G.FT), 'normal');
     const h = H(); let lat = 0; const ca = Math.cos(A.aim), sa = Math.sin(A.aim); for (let k = 1; k <= 6; k++) { const t = Math.min(d, 12) * k / 6, gr = G.gradAt(h, b.x + sa * t, b.y + ca * t); lat += gr[0] * ca - gr[1] * sa; }
     U.setHud(s, { putt: true, elev: G.heightAt(h, h.pin.x, h.pin.y) - b.z, brk: Math.abs(lat / 6) < 0.004 ? 'Straight' : lat > 0 ? 'Breaks left' : 'Breaks right' });
     if (!A.read) world.showGrid(true, true);
   } else {
-    const pr = G.predict(s, { club: A.club, aim: A.aim, power: 1, path: 0, type: A.type, flightOnly: true });
-    world.showAim(pr.samples, 0xffe14d); A.pred = pr;
+    const pr = G.predict(s, { club: A.club, aim: A.aim, power: 1, path: 0, type: A.type });
+    AP.shot(pr.samples); A.pred = pr;
     U.setClub(A.club, Math.round((pr.carry || 0) * G.YD), A.type); U.setHud(s);
   }
-  U.setWind(G.windFor(s, s.shotNo), A.aim);
+  const w = G.windFor(s, s.shotNo); U.setWind(w, A.aim); windReadout(w, A.aim);
+}
+// wind: big number + arrow relative to the shot (up = helping), plus plain words
+function windReadout(w, aim) {
+  const along = w.x * Math.sin(aim) + w.y * Math.cos(aim), cross = w.x * Math.cos(aim) - w.y * Math.sin(aim), mph = Math.round(w.mph);
+  const words = mph < 2 ? 'CALM' : (Math.abs(along) > Math.abs(cross) * 0.6 ? (along > 0 ? 'HELPING' : 'INTO YOU') + (Math.abs(cross) > 1 ? ' · ' : '') : '') + (Math.abs(cross) > 1 ? (cross > 0 ? 'L → R' : 'R → L') : '');
+  const t = document.getElementById('windTxt'), ar = document.getElementById('windArrow');
+  if (t) t.innerHTML = '<span style="font-size:22px;line-height:1">' + mph + '</span><span style="font-size:10px"> MPH</span><small style="font-size:9px;letter-spacing:.5px">' + words + '</small>';
+  if (ar) { ar.style.transform += ' scale(1.3)'; ar.style.filter = mph >= 10 ? 'hue-rotate(-35deg) saturate(1.6)' : ''; }
 }
 function setAimCam(cut) {
   const b = ballPos(), d = aimDir(A.aim), r = new THREE.Vector3().crossVectors(d, UP), bp = V3(b.x, b.y, b.z), putt = A.club === 'PT';
@@ -163,65 +176,132 @@ function setAimCam(cut) {
   world.focus = bp;
 }
 
-// ------------------------------------------------------------------ input: trackball pad + course drag + buttons
-const pad = U.el.pad; let sw = null, drag = null;
-const R = () => pad.getBoundingClientRect().width / 2;
+// ------------------------------------------------------------------ input: trackball pad + course drag + turn buttons
+// Trackball: roll the ball BACK (down) for the backswing, then roll it FORWARD (up) to hit. Every coalesced pointer sample is
+// recorded with its time; the move handler does no layout or rendering work (the golfer, the ball graphic and the preview are
+// updated in the frame loop). Power = peak forward speed over a 50 ms window x how far back you rolled. Shape = the angle of
+// the forward roll against the back roll: forward to the right of the back line = fade/slice, to the left = draw/hook.
+const pad = U.el.pad; let sw = null, drag = null, padR = 84;
+const R = () => padR;
+const TB = { ux: 0, uy: 0, vx: 0, vy: 0, bx: 0, by: 0 }; // ball-surface roll (px) with momentum after release
+pad.style.touchAction = 'none';
+function evTime(c) { return A.manual ? nowMs() : (c.timeStamp || performance.now()); }
 function padDown(e) {
   SFX.unlock();
   if (A.mode !== 'aim') return; e.preventDefault();
-  sw = { id: e.pointerId, x0: e.clientX, y0: e.clientY, maxBack: 0, back: 0, lowY: e.clientY, lowX: e.clientX, lowT: nowMs(), phase: 'back', fwd: null, last: null, backDx: 0, lpx: e.clientX, lpy: e.clientY };
+  try { pad.setPointerCapture(e.pointerId); } catch (er) {}
+  padR = pad.getBoundingClientRect().width / 2; // one layout read, on touch-down only
+  const t = evTime(e);
+  sw = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, pts: [{ x: e.clientX, y: e.clientY, t }], phase: 'back', maxBack: 0, back: 0, low: { x: e.clientX, y: e.clientY, t }, fwd: null, peak: 0 };
   A.mode = 'swing'; U.tip(null); U.shotInfo(null); SFX.swingBack();
+}
+function winVel(t) { // px/ms over the last ~50 ms of samples (not just the last two)
+  const P = sw.pts, cur = P[P.length - 1]; let j = P.length - 2; while (j > 0 && cur.t - P[j - 1].t <= 50) j--;
+  if (j < 0) return { v: 0, x: 0, y: 0 }; const o = P[j], dt = Math.max(8, cur.t - o.t), dx = cur.x - o.x, dy = cur.y - o.y; return { v: Math.hypot(dx, dy) / dt, x: dx, y: dy };
+}
+function padSample(x, y, t) {
+  TB.ux += x - sw.x; TB.uy += y - sw.y; sw.x = x; sw.y = y;
+  sw.pts.push({ x, y, t }); while (sw.pts.length > 3 && t - sw.pts[0].t > 160) sw.pts.shift();
+  const r = R();
+  if (sw.phase === 'back') {
+    sw.back = clamp((y - sw.y0) / (r * 0.95), 0, 1); if (sw.back > sw.maxBack) sw.maxBack = sw.back;
+    if (y >= sw.low.y) sw.low = { x, y, t };
+    if (sw.low.y - y > 8 && sw.maxBack > (A.club === 'PT' ? 0.02 : 0.05)) { sw.phase = 'fwd'; sw.fwd = sw.low; }
+  }
+  if (sw.phase === 'fwd') {
+    const w = winVel(t); if (w.v > sw.peak) sw.peak = w.v;
+    if (y <= sw.y0 - 4 || t - sw.fwd.t > 320) fire();
+  }
 }
 function padMove(e) {
   if (!sw || e.pointerId !== sw.id) return;
-  const x = e.clientX, y = e.clientY, t = nowMs(), r = R(); U.rollBall(x - sw.lpx, y - sw.lpy); sw.lpx = x; sw.lpy = y;
-  if (sw.phase === 'back') {
-    const back = clamp((y - sw.y0) / (r * 0.95), 0, 1); sw.back = back;
-    if (back > sw.maxBack) { sw.maxBack = back; sw.backDx = x - sw.x0; }
-    if (y >= sw.lowY) { sw.lowY = y; sw.lowX = x; sw.lowT = t; }
-    U.power(sw.maxBack);
-    golfer.set(0.5 * Math.pow(back, 0.85));
-    if (sw.lowY - y > 10 && sw.maxBack > (A.club === 'PT' ? 0.02 : 0.05)) { sw.phase = 'fwd'; sw.fwd = { x: sw.lowX, y: sw.lowY, t: sw.lowT }; sw.f0 = { x, y, t }; return; }
-    else if (sw.maxBack > 0.04) previewShape();
-  }
-  if (sw.phase === 'fwd') { sw.last = { x, y, t }; if (y <= sw.y0 - 6 || t - sw.fwd.t > 240) fire(); }
+  const list = e.getCoalescedEvents ? e.getCoalescedEvents() : null;
+  if (list && list.length) { for (const c of list) { if (!sw) break; padSample(c.clientX, c.clientY, evTime(c)); } } else padSample(e.clientX, e.clientY, evTime(e));
 }
 function padUp(e) {
   if (!sw || e.pointerId !== sw.id) return;
-  if (sw.phase === 'fwd') { sw.last = sw.last || { x: e.clientX, y: e.clientY, t: nowMs() }; fire(); return; }
-  // let go without a flick: back to address
-  sw = null; A.mode = 'aim'; golfer.set(0); U.power(0); world.showShape(null); U.tip('Flick up to swing — don\'t just let go');
+  if (sw.phase === 'fwd') { fire(); return; }
+  sw = null; A.mode = 'aim'; A.gU = 0; golfer.set(0); U.power(0); world.showShape(null); U.tip('Roll the ball back, then forward to swing');
 }
-// swing maths (pure, also used by the scripted player): pull sets the cap, flick speed sets how much of it, flick angle = shape
-function swingFrom(maxBack, dx, dy, ms, putt, r) {
-  const ref = r * 0.0115, speed = Math.hypot(dx, dy) / Math.max(16, ms), ang = Math.atan2(dx, -dy);
+// stroke maths (pure; the scripted player and tests can call it): back/forward vectors in px, peak forward speed px/ms
+function strokeFrom(maxBack, back, fwd, peak, putt, r) {
+  const ref = r * 0.0115, revBack = Math.hypot(back.x, back.y) > 10 ? Math.atan2(-back.x, back.y) : 0, fwdAng = Math.atan2(fwd.x, -fwd.y);
+  let diff = fwdAng - revBack; if (diff > Math.PI) diff -= 2 * Math.PI; if (diff < -Math.PI) diff += 2 * Math.PI;
   let power, path;
-  if (putt) { power = maxBack * clamp(speed / (ref * 0.5), 0.85, 1); path = clamp(ang / 0.9, -1, 1) * 0.6; }
-  else { const g = clamp(speed / ref, 0.25, 1), over = speed > ref * 2.3 && maxBack > 0.97 ? Math.min(0.06, (speed / ref - 2.3) * 0.04) : 0; power = maxBack * g + over; path = clamp(ang / 0.45, -1, 1); }
-  return { power, path, speed: speed / ref };
+  if (putt) { power = maxBack; path = clamp(diff / 0.9, -1, 1) * 0.6; } // putts: pace = how far back you roll; the forward roll just has to happen
+  else { const g = clamp(peak / ref, 0.25, 1), over = peak > ref * 2.3 && maxBack > 0.97 ? Math.min(0.06, (peak / ref - 2.3) * 0.04) : 0; power = maxBack * g + over; path = clamp(diff / 0.45, -1, 1); }
+  return { power, path, speed: peak / ref };
 }
+function swingFrom(maxBack, dx, dy, ms, putt, r) { return strokeFrom(maxBack, { x: 0, y: 1 }, { x: dx, y: dy }, Math.hypot(dx, dy) / Math.max(16, ms), putt, r); }
 function fire() {
   const s0 = sw; sw = null; if (!s0) return;
-  const L = s0.last || s0.f0 || { x: s0.fwd.x, y: s0.fwd.y - 1, t: s0.fwd.t + 16 };
-  // speed: measured over the forward stroke itself (a pause at the top costs nothing); shape: low point -> release
-  const f0 = (s0.f0 && (s0.f0.t < L.t || s0.f0.y !== L.y)) ? s0.f0 : s0.fwd, sp = Math.hypot(L.x - f0.x, L.y - f0.y) / Math.max(16, L.t - f0.t), dx = L.x - s0.fwd.x, dy = L.y - s0.fwd.y, dl = Math.hypot(dx, dy) || 1;
-  const sh = swingFrom(s0.maxBack, dx / dl * sp * 100, dy / dl * sp * 100, 100, A.club === 'PT', R());
-  U.power(0); world.showShape(null);
+  const P = s0.pts, cur = P[P.length - 1], low = s0.fwd || s0.low;
+  if (!s0.peak) { const o = P.length > 1 ? P[P.length - 2] : low; s0.peak = Math.hypot(cur.x - o.x, cur.y - o.y) / Math.max(16, cur.t - o.t); }
+  const sh = strokeFrom(s0.maxBack, { x: low.x - s0.x0, y: low.y - s0.y0 }, { x: cur.x - low.x, y: cur.y - low.y }, s0.peak, A.club === 'PT', R());
+  TB.vx = (cur.x - low.x) / Math.max(30, cur.t - low.t) * 1000; TB.vy = (cur.y - low.y) / Math.max(30, cur.t - low.t) * 1000; // the ball keeps spinning after the flick
+  U.power(0); world.showShape(null); A.shapeName = A.club === 'PT' ? 'Putt' : G.pathShape(sh.path);
   shoot({ club: A.club, aim: A.aim, power: +sh.power.toFixed(4), path: +sh.path.toFixed(4), type: A.club === 'PT' ? 'normal' : A.type }, s0.maxBack);
 }
-let prevT = 0;
-function previewShape() { // live faint shape while pulling back: power so far, shape predicted from the sideways pull
-  const t = nowMs(); if (t - prevT < 110) return; prevT = t;
+// per frame: ball graphic rolls 1:1 under the thumb then coasts; the golfer eases after the thumb; live shape preview (throttled)
+let prevT = 0, prevKey = '';
+function trackballFrame(dt) {
+  if (sw) { if (dt > 0) { TB.vx = TB.vx * 0.6 + (TB.ux / dt) * 0.4; TB.vy = TB.vy * 0.6 + (TB.uy / dt) * 0.4; } TB.bx += TB.ux; TB.by += TB.uy; }
+  else { TB.bx += TB.vx * dt; TB.by += TB.vy * dt; const k = Math.exp(-3.2 * dt); TB.vx *= k; TB.vy *= k; }
+  TB.ux = TB.uy = 0;
+  const st = U.el.ballTop.style; st.setProperty('--bx', TB.bx.toFixed(1) + 'px'); st.setProperty('--by', TB.by.toFixed(1) + 'px');
+  if (A.mode !== 'swing' || !sw) return;
+  const target = sw.phase === 'back' ? 0.5 * Math.pow(sw.back, 0.85) : 0.5 * Math.pow(sw.maxBack, 0.85);
+  A.gU = (A.gU || 0) + (target - (A.gU || 0)) * (1 - Math.exp(-28 * dt)); golfer.set(A.gU);
+  U.power(sw.maxBack);
+  // preview: power rolled so far, shape from the back roll assuming a straight-up forward roll
+  const t = nowMs(), bx = sw.low.x - sw.x0, key = (sw.maxBack * 30 | 0) + ':' + (bx / 6 | 0);
+  if (sw.maxBack < 0.04 || key === prevKey || t - prevT < 150) return; prevT = t; prevKey = key;
+  const shp = strokeFrom(sw.maxBack, { x: bx, y: sw.low.y - sw.y0 }, { x: 0, y: -1 }, 99, A.club === 'PT', R());
   if (A.club === 'PT') { const b = ballPos(), d = G.distToPin(A.s, A.s.turn); world.puttLine(b.x, b.y, A.aim, G.puttScale(d) * sw.maxBack); return; }
-  const path = clamp(-sw.backDx / (R() * 0.9), -1, 1);
-  const pr = G.predict(A.s, { club: A.club, aim: A.aim, power: sw.maxBack, path, type: A.type, flightOnly: true });
-  world.showShape(pr.samples);
+  const pr = G.predict(A.s, { club: A.club, aim: A.aim, power: sw.maxBack, path: shp.path, type: A.type, flightOnly: true });
+  world.showShape(pr.samples); U.shotInfo('<b>' + G.pathShape(shp.path).toUpperCase() + '</b> · ' + Math.round(sw.maxBack * 100) + '%');
 }
-pad.addEventListener('pointerdown', padDown); window.addEventListener('pointermove', e => { padMove(e); dragMove(e); }); window.addEventListener('pointerup', e => { padUp(e); dragUp(e); }); window.addEventListener('pointercancel', e => { padUp(e); dragUp(e); });
+pad.addEventListener('pointerdown', padDown); pad.addEventListener('pointermove', padMove); window.addEventListener('pointermove', e => { if (!sw || !pad.hasPointerCapture || !pad.hasPointerCapture(e.pointerId)) padMove(e); dragMove(e); }); window.addEventListener('pointerup', e => { padUp(e); dragUp(e); }); window.addEventListener('pointercancel', e => { padUp(e); dragUp(e); });
+pad.addEventListener('contextmenu', e => e.preventDefault());
 // aim: drag left/right anywhere on the course
 canvas.addEventListener('pointerdown', e => { SFX.unlock(); if (A.mode === 'aim') drag = { id: e.pointerId, x: e.clientX, moved: 0 }; });
 function dragMove(e) { if (!drag || e.pointerId !== drag.id || A.mode !== 'aim') return; const dx = e.clientX - drag.x; drag.x = e.clientX; drag.moved += Math.abs(dx); const k = A.club === 'PT' ? 0.0011 : 0.0026; A.aim += dx * k; A.aimDirty = true; if (Math.abs(dx) > 0) SFX.tick(); }
 function dragUp(e) { if (drag && e.pointerId === drag.id) { if (A.aimDirty) refreshAim(); A.aimDirty = false; drag = null; } }
+// turn buttons either side of the trackball: tap = small step, hold = keep turning (speeds up)
+const turnBtns = [-1, 1].map(dir => { const b = document.createElement('button'); b.className = 'panel tap turnBtn'; b.id = dir < 0 ? 'turnL' : 'turnR'; b.innerHTML = dir < 0 ? '&#9664;' : '&#9654;';
+  b.style.cssText = 'position:absolute;bottom:calc(116px + env(safe-area-inset-bottom));' + (dir < 0 ? 'right:calc(50% + 92px)' : 'left:calc(50% + 92px)') + ';width:54px;height:54px;border-radius:50%;font-size:22px;color:#ffcf3f;touch-action:none;';
+  b.addEventListener('pointerdown', e => { e.preventDefault(); if (A.mode !== 'aim') return; try { b.setPointerCapture(e.pointerId); } catch (er) {} A.turn = { dir, t: 0 }; A.aim += dir * (A.club === 'PT' ? 0.004 : 0.01); A.aimDirty = true; A.pAimed = (A.pAimed || 0) + 50; SFX.tick(); });
+  const end = () => { if (A.turn && A.turn.dir === dir) { A.turn = null; if (A.mode === 'aim') { refreshAim(); A.aimDirty = false; } } };
+  b.addEventListener('pointerup', end); b.addEventListener('pointercancel', end); b.addEventListener('lostpointercapture', end);
+  U.hud.appendChild(b); return b; });
+function turnFrame(dt) { if (!A.turn || A.mode !== 'aim') return; A.turn.t += dt; if (A.turn.t < 0.25) return; const rate = (A.club === 'PT' ? 0.12 : 0.32) * Math.min(2.5, 1 + (A.turn.t - 0.25) * 1.2); A.aim += A.turn.dir * rate * dt; A.aimDirty = true; }
+// aim preview: a clean coloured arc ending in a target ring on the ground, then a short bounce/roll trace; putts get the rolling line with break
+const AP = (() => {
+  const g = new THREE.Group(); g.renderOrder = 4; world.scene.add(g);
+  const arcMat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.9, depthWrite: false });
+  const rollMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55, depthWrite: false });
+  const arc = new THREE.Mesh(new THREE.BufferGeometry(), arcMat), roll = new THREE.Mesh(new THREE.BufferGeometry(), rollMat); arc.frustumCulled = roll.frustumCulled = false; g.add(arc); g.add(roll);
+  const ring = new THREE.Group(); [[0.78, 1, 0xffffff, 0.95], [0.5, 0.64, 0xffcf3f, 0.95], [0, 0.26, 0xff5a2a, 0.95]].forEach(([r0, r1, c, o]) => { const m = new THREE.Mesh(r0 ? new THREE.RingGeometry(r0, r1, 48) : new THREE.CircleGeometry(r1, 32), new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: o, depthWrite: false, side: THREE.DoubleSide })); m.rotation.x = -Math.PI / 2; m.renderOrder = 4; ring.add(m); });
+  g.add(ring);
+  const tube = (pts, r, col) => { if (pts.length < 2) return new THREE.BufferGeometry(); const c = new THREE.CatmullRomCurve3(pts), n = Math.min(160, pts.length * 3), geo = new THREE.TubeGeometry(c, n, r, 6, false);
+    if (col) { const cnt = geo.attributes.position.count, cols = new Float32Array(cnt * 3), a = new THREE.Color(1, 1, 0.92), b2 = new THREE.Color(1, 0.74, 0.15), e2 = new THREE.Color(1, 0.38, 0.12); for (let i = 0; i < cnt; i++) { const u = Math.floor(i / 7) / n, k = u < 0.5 ? a.clone().lerp(b2, u * 2) : b2.clone().lerp(e2, (u - 0.5) * 2); cols.set([k.r, k.g, k.b], i * 3); } geo.setAttribute('color', new THREE.BufferAttribute(cols, 3)); }
+    return geo; };
+  const setG = (m, geo) => { m.geometry.dispose(); m.geometry = geo; };
+  return {
+    hide() { g.visible = false; },
+    shot(samples) { // samples: full predicted path (flight + bounces + roll)
+      const h = H(), n = samples.length / 3, pts = [], rl = []; let land = -1;
+      for (let i = 0; i < n; i++) { const x = samples[i * 3], y = samples[i * 3 + 1], z = samples[i * 3 + 2]; if (land < 0 && i > 5 && z <= G.heightAt(h, x, y) + 0.05) land = i; if (land < 0) { if (i % 2 === 0) pts.push(V3(x, y, z)); } else if (i - land < 150 && (i - land) % 3 === 0) rl.push(V3(x, y, Math.max(z, G.heightAt(h, x, y)) + 0.06)); }
+      if (land < 0) land = n - 1; const lx = samples[land * 3], ly = samples[land * 3 + 1]; pts.push(V3(lx, ly, G.heightAt(h, lx, ly) + 0.03));
+      const carry = Math.hypot(lx - samples[0], ly - samples[1]), r = clamp(carry * 0.0011, 0.03, 0.2);
+      setG(arc, tube(pts, r, true)); setG(roll, rl.length > 1 ? tube([pts[pts.length - 1]].concat(rl), r * 0.45, false) : new THREE.BufferGeometry());
+      const nn = G.normalAt(h, lx, ly); ring.position.copy(V3(lx, ly, G.heightAt(h, lx, ly) + 0.05)); ring.quaternion.setFromUnitVectors(UP, new THREE.Vector3(nn[0], nn[2], -nn[1])); ring.scale.setScalar(Math.max(1.1, carry * 0.017));
+      ring.visible = true; g.visible = true; world.showAim(null);
+    },
+    putt(samples) { const h = H(), n = samples.length / 3, pts = []; for (let i = 0; i < n; i += 2) pts.push(V3(samples[i * 3], samples[i * 3 + 1], G.heightAt(h, samples[i * 3], samples[i * 3 + 1]) + 0.025));
+      setG(arc, tube(pts, 0.018, true)); setG(roll, new THREE.BufferGeometry()); ring.visible = false; g.visible = true; world.puttLine(null); }
+  };
+})();
 const clubList = () => G.CLUBS.filter(c => c.id !== 'DR' || A.s.balls[A.s.turn].lie === 'tee').map(c => c.id);
 U.el.clubUp.onclick = () => { if (A.mode !== 'aim') return; const L = clubList(), i = L.indexOf(A.club); if (i > 0) { A.club = L[i - 1]; if (A.type === 'flop' && G.CLUB[A.club].i < G.CLUB.PW.i) A.type = 'normal'; SFX.click(); refreshAim(); setAimCam(); } };
 U.el.clubDn.onclick = () => { if (A.mode !== 'aim') return; const L = clubList(), i = L.indexOf(A.club); if (i < L.length - 1) { A.club = L[i + 1]; SFX.click(); refreshAim(); setAimCam(); } };
@@ -234,6 +314,7 @@ U.el.holeCard.onclick = () => U.el.scoreBtn.onclick();
 // ------------------------------------------------------------------ the shot
 function shoot(inp, back) {
   const s = A.s; inp.seed = nextSeed(); inp.p = s.turn;
+  if (A.online && !A.practice) A.online.net.sendShot(Object.assign({ n: s.shotNo }, inp)).catch(() => {});
   let r;
   if (A.practice) { const h = H(), b = s.balls[0], w = G.windFor(s, 0); const sim = G.simulate(h, { x: b.x, y: b.y, lie: b.lie }, inp, [w.x, w.y], G.rng(inp.seed)); r = { state: s, result: { sim, player: 0, out: sim.out, club: inp.club, shape: inp.club === 'PT' ? 'Putt' : G.pathShape(inp.path), startD: G.distToPin(s, 0), endD: 0, lie: sim.rest.lie, startLie: b.lie, announce: '', holed: sim.out === 'cup', why: [] } }; r.result.announce = sim.out === 'water' ? 'In the drink!' : sim.rest.lie === 'fairway' ? 'Down the middle!' : ''; }
   else r = G.applyShot(s, inp);
@@ -254,7 +335,7 @@ function impact() {
   A.mode = 'flight'; A.pb = { t: 0, ei: 0, n: sim.samples.length / 3, dur: (sim.samples.length / 3 - 1) / 60, cut: false, landT: null, apexT: null };
   const evs = sim.events; evs.forEach(e => { if (e.type === 'apex') A.pb.apexT = e.t; if (e.type === 'land' && A.pb.landT == null) A.pb.landT = e.t; if (e.type === 'splash' && A.pb.landT == null) A.pb.landT = e.t; });
   A.pb.long = sim.carry > 70 && inp.club !== 'PT';
-  world.marker.visible = false; world.arc.visible = false; world.trailPush(false); world.showGrid(false);
+  world.marker.visible = false; world.arc.visible = false; world.trailPush(false); world.showGrid(false); AP.hide();
   U.hud.classList.add('hide'); U.tip(null);
   U.shotInfo(null);
 }
@@ -344,7 +425,7 @@ function settle() {
 function afterShot() {
   const r = A.res; U.announce(null); U.replayBtn(null);
   if (A.practice) { practiceNext(); return; }
-  A.s = A.nextS;
+  A.s = A.nextS; if (A.online && A.online.sync) { A.s = A.online.sync; A.online.sync = null; }
   if (r.holeDone) { A.mode = 'holecard'; U.hud.classList.add('hide'); if (A.s.over) return final(); U.card(A.s, { hole: A.s.h - 1 }); return; }
   if (r.penalty && r.drop) { // show the ball dropped, then carry on
     const b = r.drop; A.mode = 'drop'; A.dropT = 0; const z = G.heightAt(H(), b.x, b.y); world.setBall(b.x, b.y, z, camera); U.announce('DROP', r.out === 'water' ? 'Lies ' + (A.s.balls[r.player].strokes) + ' — taking relief by the water' : 'Stroke and distance', 0);
@@ -379,10 +460,10 @@ function final() {
 }
 // ------------------------------------------------------------------ practice tee (first PLAY): one instruction at a time
 const PSTEPS = [
-  { tip: 'Drag left or right on the course to aim', done: () => A.pAimed > 40 },
-  { tip: 'Put your thumb on the ball and pull it down', done: () => sw && sw.maxBack > 0.55 },
-  { tip: 'Now flick up — fast — to hit it', done: () => A.pShots >= 1 },
-  { tip: 'Flick up-left to draw it, up-right to fade it', done: () => A.pShots >= 2 },
+  { tip: 'Tap ◀ or ▶ to turn your aim (or drag the course)', done: () => A.pAimed > 40 },
+  { tip: 'Thumb on the ball — roll it back (down)', done: () => sw && sw.maxBack > 0.55 },
+  { tip: 'Now roll it forward — fast — to hit', done: () => A.pShots >= 1 },
+  { tip: 'Roll forward up-left to draw it, up-right to fade it', done: () => A.pShots >= 2 },
   { tip: 'That\'s it. Let\'s play!', done: () => A.pT > 1.6 }
 ];
 function practice() {
@@ -401,13 +482,54 @@ function endPractice() { try { localStorage.setItem('lsl-practiced', '1'); } cat
 const _dm = dragMove; // track practice aiming
 window.addEventListener('pointermove', e => { if (drag && A.practice) A.pAimed += 0; });
 
+// ------------------------------------------------------------------ online (lobby.js + Net.ws). The server runs golf.js and is the authority:
+// every shot comes back with the server's state, which replaces ours after the animation (snap to its resting spots).
+const lobby = createLobby({ U, G, Net: window.Net, title: () => { A.online = null; title(); }, go: (k) => go(k), start: (m, net, resync) => onlineStart(m, net, resync) });
+function onlineStart(m, net, resync) {
+  if (!A.online || A.online.net !== net) { A.online = { net, q: [], sync: null }; net.onShot(netShot); }
+  A.online.seat = net.info.seat; A.practice = false; A.solo = false; A.lastP = -1;
+  A.cfg = { players: m.state.players, opts: m.state.opts };
+  const idle = ['wait', 'aim', 'title', 'boot'].includes(A.mode) || !A.s;
+  if (resync && !idle) { A.online.sync = m.state; return; } // mid-animation: take it at the end of this shot
+  const newHole = !A.s || A.s.seed !== m.state.seed || A.s.h !== m.state.h || !resync;
+  A.s = m.state; A.online.q = [];
+  if (A.s.over) { lobby.wait(null); return final(); }
+  if (newHole) { loadHole(); flyover(); } else beginTurn();
+}
+function onlineTurn() {
+  const O = A.online; if (O.sync) { A.s = O.sync; O.sync = null; if (A.s.over) return final(); }
+  const s = A.s;
+  if (s.turn === O.seat) { lobby.wait(null); aimStart(); pumpNet(); return; }
+  A.mode = 'wait'; U.hud.classList.add('hide'); U.tip(null); U.show(null); placeForTurn(); setAimCam(true); camera.position.copy(cam.pos); camera.lookAt(cam.look); { const b = ballPos(); world.setBall(b.x, b.y, b.z, camera); } lobby.wait(s.turn);
+  pumpNet();
+}
+function netShot(m) {
+  const O = A.online; if (!O) return;
+  if (m.from === O.seat && !m.auto) { // echo of my own shot: the server's state is the truth
+    if (A.nextS && A.nextS.shotNo === m.state.shotNo && A.s.shotNo === m.n) A.nextS = m.state;
+    else if (A.s.shotNo === m.state.shotNo) A.s = m.state;
+    return;
+  }
+  O.q.push(m); pumpNet();
+}
+function pumpNet() {
+  const O = A.online; if (!O || !O.q.length || !(A.mode === 'wait' || A.mode === 'aim')) return;
+  const m = O.q.shift();
+  if (m.n < A.s.shotNo) return pumpNet();
+  if (m.n > A.s.shotNo) { A.s = m.state; O.q = []; return beginTurn(); } // missed something: snap to the server
+  lobby.wait(null); U.show(null); U.tip(null); U.shotInfo(null);
+  placeForTurn(); A.club = m.input.club; A.aim = m.input.aim; golfer.setClub(A.club); const b = ballPos(); golfer.place(V3(b.x, b.y, b.z), A.aim); setAimCam(true);
+  let r; try { r = G.applyShot(A.s, m.input); } catch (e) { A.s = m.state; return beginTurn(); } // engine mismatch: just take the server's state
+  A.inp = m.input; A.res = r.result; A.nextS = m.state; A.back = 1;
+  U.hud.classList.add('hide'); golfer.set(0.5); A.mode = 'downswing'; A.dsT = 0; A.dsFrom = 0.5; SFX.whoosh(m.input.power); ev('shots'); ev('netShots');
+}
 // ------------------------------------------------------------------ frame
 let lastT = performance.now(), qAcc = { n: 0, sum: 0, bad: 0, cool: 0 }, fpsAcc = { n: 0, t: 0, v: 0 };
 function step(dt, noRender) {
   A.t += dt; A.gameMs += dt * 1000;
   let wdt = dt;
   if (A.freeze > 0) { A.freeze -= dt; wdt = dt * 0.02; }
-  practiceTick(dt);
+  practiceTick(dt); trackballFrame(dt); turnFrame(dt);
   if (drag && A.practice && A.mode === 'aim') A.pAimed = Math.max(A.pAimed, drag.moved);
   switch (A.mode) {
     case 'title': { const h = H(), gc = h.green.c, a = A.t * 0.05, c = V3(gc[0] - 30, gc[1] - 90, G.heightAt(h, gc[0], gc[1])); cam.tPos.copy(c).add(new THREE.Vector3(Math.cos(a) * 140, 38, Math.sin(a) * 140)); cam.tLook.copy(c); cam.k = 2; cam.kl = 2; if (A.t < 0.1) snap(); world.focus = c; break; }
@@ -462,7 +584,7 @@ function at(x, y) { return document.elementFromPoint(x, y) || canvas; }
 function pe(type, x, y, el) { (el || at(x, y)).dispatchEvent(new PointerEvent(type, { clientX: x, clientY: y, pointerId: 7, pointerType: 'touch', isPrimary: true, bubbles: true, cancelable: true })); }
 let downEl = null;
 window.__golf = {
-  A, G, world, golfer, camera, swingFrom, auto,
+  A, G, world, golfer, camera, swingFrom, strokeFrom, auto,
   mode: () => A.mode, s: () => A.s, res: () => A.res, evc: () => Object.assign({}, A.evc), nextSeed: () => QS.has('seed') ? 'cap' + QS.get('seed') + '-' + A.seedN : null,
   advance(n, ms, norender) { if (!A.manual) { A.manual = true; } ms = ms || 1000 / 30; for (let i = 0; i < n; i++) step(ms / 1000, norender || i < n - 1); },
   render: () => renderFrame(),
