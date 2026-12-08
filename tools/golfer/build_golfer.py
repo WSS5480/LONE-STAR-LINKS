@@ -71,7 +71,7 @@ def main():
         if np.dot(g, pk0 - idx0) < 0: g = -g  # index -> pinky
         # a golf grip runs the shaft diagonally (heel pad -> base of the index finger): tip the axis back toward the wrist, 40 deg in the
         # lead hand, 25 deg in the trail hand (more in the fingers)
-        hk = idx0 + across * 0.5 - B['wrist.' + s]['head']; hk -= g * np.dot(hk, g); hk /= np.linalg.norm(hk); th_ = 1.05 if s == 'L' else 0.8
+        hk = idx0 + across * 0.5 - B['wrist.' + s]['head']; hk -= g * np.dot(hk, g); hk /= np.linalg.norm(hk); th_ = 0.7 if s == 'L' else 0.44
         g = g * np.cos(th_) - hk * np.sin(th_); g /= np.linalg.norm(g)
         GRIP[s] = dict(c=c0, g=g, n=n)
         # thumb laid down the shaft (toward the club head = the index side of the grip axis), lightly bent at the tip
