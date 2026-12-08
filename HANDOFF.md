@@ -382,3 +382,9 @@ Found with the new `tools/swing-check.js` (real trackball strokes through the ga
 - Ground: rough and deep rough get two more scales of mottling.
 - Perf unchanged (73-79 calls, 145-219k tris). course-cap resaca (2 holes) OK.
 
+## 2026-12-08 ~2:30 PM — Putting courses realism (Steve: "Please upgrade putt putt also")
+- Four more Scenario images (`golf4.ps1`): clipped boxwood, pink azalea, mixed flower shrub, Texas sage -> `art/trees/shrubbox shrubazalea shrubflower shrubtexas` (256 px tall).
+- `src/venue.js` `venueLayout()` now also returns `shrubs` ([x, y, kind, height]: azaleas on Azalea Bend, flower beds on Putt Park, sage on the Texas Nine, boxwoods elsewhere). `world.js` plants them as photo billboards (each shrub is also its own top-down sprite, so they read from the high putting camera) and sets `lay.shrubsDone`; `buildVenue` then skips the old icosphere shrubs (kept as the fallback).
+- Natural colours on the putting holes: palette (`pRough #5e9640`, fairway `#8cbd50/#7aac44`, collar `#6fa848`, water under-paint `#2f5c5a`, lawn `farCol`), the same values in the neighbour-hole map in venue.js, and on putting holes (`farRough`) the ground shader's final step desaturates harder (0.72) and darkens 7%.
+- putt-cap famous (2 holes) OK; 47 calls, 124k tris.
+

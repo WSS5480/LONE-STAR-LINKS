@@ -33,7 +33,11 @@ export function venueLayout(H) {
   [b.x0 - gapL / 2, b.x1 + gapR / 2].forEach(x0 => { for (let y = b.y0 + 2.5; y < b.y1 + 2; y += 5 + r() * 2) for (let dx = 0; dx <= 2.4; dx += 0.4) { const x = x0 + (dx % 0.8 ? dx / 2 : -dx / 2); if (clear(x, y)) { palms.push([x, y, 5.5 + r() * 3]); break; } } });
   for (let x = b.x0 - 4; x <= b.x1 + 4; x += 5.5 + r() * 2) palms.push([x, b.y1 + 4.5 + r(), 6 + r() * 3]); // a row of palms across the back, in front of the patio
   const cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2; for (let k = 0; k < 46; k++) { const a = k / 46 * 6.283 + r() * 0.1, d = 62 + r() * 40; oaks.push([cx + Math.cos(a) * d, cy + Math.sin(a) * d * 1.2, 8 + r() * 5]); }
-  return { nbs, palms, oaks };
+  // Dec 8 2026: shrub spots on the lawn just beyond the paths (world.js plants photo shrubs there when the art is loaded; else buildVenue draws balls)
+  const shrubs = [], rs = rnd(H.seed * 13 + 5), e0 = H.bankW + 0.28 + 1.8, e1 = e0 + 0.35, R2 = D.azalea ? 1.15 : 1.9;
+  for (let y = b.y0 + 0.4; y < b.y1 - 0.4; y += 0.45) for (let x = b.x0 + 0.4; x < b.x1 - 0.4; x += 0.45) { const e = G.playE(H, x, y); if (e < e0 || e > e1 || G.surfaceAt(H, x, y) === 'water' || Math.hypot(x - H.tee.x, y - H.tee.y) < 2.2) continue; if (shrubs.some(p => Math.hypot(p[0] - x, p[1] - y) < R2)) continue;
+    const k = D.azalea ? (rs() < 0.8 ? 'shrubazalea' : 'shrubbox') : D.site === 'park' ? (rs() < 0.55 ? 'shrubflower' : 'shrubbox') : D.site === 'texas' ? 'shrubtexas' : 'shrubbox'; shrubs.push([x, y, k, 0.75 + rs() * 0.3]); if (shrubs.length > 90) break; }
+  return { nbs, palms, oaks, shrubs };
 }
 
 // one neighbouring hole: a 0.3 m height mesh (its play surface, wrinkles, edging and a lawn margin) painted with a 0.08 m surface map,
@@ -41,7 +45,7 @@ export function venueLayout(H) {
 function neighbourMesh(N, ox, oy, H, holeTex) {
   const b = N.bounds, st = 0.3, nx = Math.ceil((b.x1 - b.x0) / st) + 1, ny = Math.ceil((b.y1 - b.y0) / st) + 1;
   const sat = c => { const l = c.r * 0.3 + c.g * 0.59 + c.b * 0.11; return new THREE.Color(Math.max(0, l + (c.r - l) * 1.3), Math.max(0, l + (c.g - l) * 1.3), Math.max(0, l + (c.b - l) * 1.3)); }; // the terrain shader's saturation lift
-  const C = {}; Object.entries({ greenL: '#98d94e', greenD: '#8ed247', fairL: '#86cf48', fairD: '#74bf3c', bank: '#74c043', rail: '#cdc5b1', sand: '#f6ebcc', path: '#e6dfcf', tee: '#2f7a3a', rough: '#5fae3a', water: '#3f86a6' }).forEach(([k, v]) => { const c = sat(col(v)); C[k] = [Math.round(Math.min(1, c.convertLinearToSRGB().r) * 255), Math.round(Math.min(1, c.g) * 255), Math.round(Math.min(1, c.b) * 255)]; });
+  const C = {}; Object.entries({ greenL: '#a6cc5c', greenD: '#9ac355', fairL: '#8cbd50', fairD: '#7aac44', bank: '#6fa848', rail: '#cdc5b1', sand: '#f6ebcc', path: '#e6dfcf', tee: '#2f7a3a', rough: '#5e9640', water: '#2f5c5a' }).forEach(([k, v]) => { const c = sat(col(v)); C[k] = [Math.round(Math.min(1, c.convertLinearToSRGB().r) * 255), Math.round(Math.min(1, c.g) * 255), Math.round(Math.min(1, c.b) * 255)]; });
   const R = 0.08, tw = Math.ceil((b.x1 - b.x0) / R), th = Math.ceil((b.y1 - b.y0) / R), im = { data: new Uint8Array(tw * th * 4) }, raw = new Float32Array(tw * th * 3), al = new Float32Array(tw * th);
   for (let j = 0; j < th; j++) for (let i = 0; i < tw; i++) { const x = b.x0 + (i + 0.5) * R, y = b.y1 - (j + 0.5) * R, s = G.surfaceAt(N, x, y), e = G.playE(N, x, y);
     let c = C.rough; if (s === 'green') c = ((Math.floor(x / 1.9) + Math.floor(y / 1.9)) & 1) ? C.greenL : C.greenD; else if (s === 'fairway' || s === 'tee') c = (Math.floor(y / 1.3) & 1) ? C.fairL : C.fairD; else if (s === 'bank') c = C.bank; else if (s === 'rail') c = C.rail; else if (s === 'sand') c = C.sand; else if (s === 'path') c = C.path; else if (s === 'water') c = C.water; else if (e < N.bankW + 1.6) c = C.path;
@@ -84,7 +88,7 @@ export function buildVenue(ctx) {
       x.fillStyle = '#ffcf3f'; x.font = '900 44px system-ui, sans-serif'; x.fillText('PAR ' + par + ' · ' + ft + ' FT', w / 2, 330); });
     holeTex.push(t); const face = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.43), new THREE.MeshLambertMaterial({ map: t })); face.position.copy(V3(px - fwd[0] * 0.027, py - fwd[1] * 0.027, pz + 1.22)); face.rotation.y = ry; face.userData.thin = true; group.add(face); }
   // -- clipped shrubs on the lawn just beyond the paths (azaleas in flower on Azalea Bend)
-  { const pts = [], e0 = H.bankW + 0.28 + 1.8, e1 = e0 + 0.35, R2 = D.azalea ? 1.15 : 1.9;
+  if (!lay.shrubsDone) { const pts = [], e0 = H.bankW + 0.28 + 1.8, e1 = e0 + 0.35, R2 = D.azalea ? 1.15 : 1.9;
     for (let y = b.y0 + 0.4; y < b.y1 - 0.4; y += 0.45) for (let x = b.x0 + 0.4; x < b.x1 - 0.4; x += 0.45) { const e = G.playE(H, x, y); if (e < e0 || e > e1 || G.surfaceAt(H, x, y) === 'water' || Math.hypot(x - tx, y - ty) < 2.2) continue; if (pts.some(p => Math.abs(p[0] - x) < R2 && Math.abs(p[1] - y) < R2 && Math.hypot(p[0] - x, p[1] - y) < R2)) continue; pts.push([x, y]); if (pts.length > 90) break; }
     if (pts.length) { const geo = new THREE.IcosahedronGeometry(1, 1), im = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ color: 0xffffff }), pts.length), m = new THREE.Matrix4(), q = new THREE.Quaternion(), c = new THREE.Color();
       const az = ['#e8418f', '#f26fb0', '#ffffff', '#c22d7a', '#f59ac6'];

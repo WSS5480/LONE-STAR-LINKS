@@ -185,7 +185,7 @@ export function createWorld(renderer, T) {
     // mesquite uses the tidy canopy cut-out (art/trees/mesq_tidy.webp) when present: the photo mesquite read as noisy twigs
     const [skyImg, oak, mesq, palm] = await Promise.all([loadImg(tex.sky), loadImg(trees.oak), loadImg(trees.mesq_tidy || trees.mesquite), loadImg(trees.palm)]);
     // Dec 8 2026 realism: AI-made cut-outs (Scenario, Steve's account): hardwoods for the woods, a forest edge, two houses, pond reeds
-    const XN = ['oakb', 'maple', 'poplar', 'young', 'forest', 'housea', 'houseb', 'reedsp', 'topa', 'topb', 'toppalm', 'topmesq'], XI = await Promise.all(XN.map(k => loadImg(trees[k]))), EX = {}; XN.forEach((k, i) => { if (XI[i]) EX[k] = XI[i]; });
+    const XN = ['oakb', 'maple', 'poplar', 'young', 'forest', 'housea', 'houseb', 'reedsp', 'topa', 'topb', 'toppalm', 'topmesq', 'shrubbox', 'shrubazalea', 'shrubflower', 'shrubtexas'], XI = await Promise.all(XN.map(k => loadImg(trees[k]))), EX = {}; XN.forEach((k, i) => { if (XI[i]) EX[k] = XI[i]; });
     const st = new THREE.Texture(skyImg || skyFallback()); st.colorSpace = THREE.SRGBColorSpace; st.minFilter = THREE.LinearFilter; st.generateMipmaps = false; st.needsUpdate = true; skyU.skyTex.value = st;
     if (skyImg) { // fog, horizon and ambient colours taken from the photo itself
       const low = avgRows(skyImg, 0.9, 1.0), top = avgRows(skyImg, 0.0, 0.08), mid = avgRows(skyImg, 0.55, 0.75);
@@ -364,16 +364,16 @@ export function createWorld(renderer, T) {
     const tu = { splatB: { value: sB }, splatC: { value: sC }, tFair: { value: T.fair }, tRough: { value: T.rough }, tDeep: { value: T.deep }, tSand: { value: T.sand }, tGreen: { value: T.green }, tPath: { value: T.path }, tMacro: { value: T.macro },
       tSize: { value: new THREE.Vector2(Wd, Ld) }, tOrig: { value: new THREE.Vector2(b.x0, b.y0) }, gDir: { value: new THREE.Vector2(Math.cos(gang), Math.sin(gang)) } };
     // surface palette (sRGB): bright, saturated, one clear tonal step per cut — fairway stripes > first cut > rough > deep
-    tu.pMud = { value: H.kind === 'putt' ? new THREE.Color('#3f86a6') : new THREE.Color('#4c9a2e').multiplyScalar(0.86) }; // putting holes: the one-cell bank under the water edge is painted water, so the edge is the smooth painted line, not the mesh grid
+    tu.pMud = { value: H.kind === 'putt' ? new THREE.Color('#2f5c5a') : new THREE.Color('#4c9a2e').multiplyScalar(0.86) }; // putting holes: the one-cell bank under the water edge is painted water, so the edge is the smooth painted line, not the mesh grid
     tu.farRough = { value: H.kind === 'putt' ? 1 : 0 }; // venue lawn carries on past the hole's own texture with the same grain, no seam
     tu.bkOn = { value: H.kind === 'putt' ? 0 : 1 }; tu.pSandB = { value: new THREE.Color('#f3dcac') }; // round 12: main-course bunkers drawn from the mesh's bunker field (bright warm sand)
-    tu.farCol = { value: new THREE.Color(H.kind === 'putt' ? '#5fae3a' : links ? '#a7a765' : TH === 'desert' ? '#c2966a' : TH === 'hills' ? '#39802c' : '#3c8628') }; // putting holes: the ground round them is light mown grass, not dark deep rough; links: dune grass
+    tu.farCol = { value: new THREE.Color(H.kind === 'putt' ? '#5e9640' : links ? '#a7a765' : TH === 'desert' ? '#c2966a' : TH === 'hills' ? '#39802c' : '#3c8628') }; // putting holes: the ground round them is light mown grass, not dark deep rough; links: dune grass
     tu.rockOn = { value: TH ? 1 : 0 }; tu.rockA = { value: new THREE.Color(TH === 'hills' ? '#e0dac8' : '#b0603c') }; tu.rockB = { value: new THREE.Color(TH === 'hills' ? '#cbc4ae' : '#d38a5c') }; // steep ground is bare rock: red sandstone / pale limestone, in level bands
     tu.ovMode = { value: TH === 'hills' ? 1 : TH === 'desert' ? 2 : 0 }; tu.ovCol = { value: new THREE.Color(TH === 'hills' ? '#4353c9' : '#75804a') }; tu.ovCol2 = { value: new THREE.Color('#857fe8') }; tu.ovBias = { value: D.flowers ? 0.09 : 0.03 }; // long grass: drifts of bluebonnets / desert floor: clumps of scrub
     if (TH) tu.pSandB.value.set(TH === 'hills' ? '#f4efe0' : '#f6e7c6');
     tu.seaOn = { value: links && D.sea ? D.sea : 0 }; tu.seaX = { value: seaX }; tu.pBeach = { value: new THREE.Color('#eadcb4') }; // links: the beach toward the Gulf
     Object.entries(Object.assign({ pFairL: '#93c250', pFairD: '#7fae43', pCut: '#6a9a3a', pRough: '#5a8a33', pDeep: '#4a782c', pGreenL: '#a6cc5c', pGreenD: '#9ac355', pCollar: '#78ab46', pSand: '#f6ebcc', pPath: '#cdc8bb' }, links ? { pFairL: '#9fd257', pFairD: '#8dc24b', pCut: '#86b84c', pRough: '#84b04b', pDeep: '#9aaa5c', pCollar: '#7cbf48', pSand: '#efe0b8', pPath: '#e8e2d2' } : {},
-      TH === 'desert' ? { pFairL: '#86cf4a', pFairD: '#72bf3e', pCut: '#7fae45', pRough: '#a9a25c', pDeep: '#c79a6c', pCollar: '#74bd45', pSand: '#f4e6c4', pPath: '#dccdb2' } : TH === 'hills' ? { pFairL: '#8fc24c', pFairD: '#79ad40', pCut: '#629637', pRough: '#528530', pDeep: '#44742a', pSand: '#f5f2e8', pPath: '#e6e2d6' } : {}, H.kind === 'putt' ? { pDeep: '#cdc5b1', pPath: '#e6dfcf', pCollar: '#74c043', pRough: '#5fae3a', pFairL: '#86cf48', pFairD: '#74bf3c' } : {}, H.kind === 'putt' && D.site === 'texas' ? { pPath: '#f2ead7', pDeep: '#d8cdb3' } : {})).forEach(([k, v]) => { tu[k] = { value: new THREE.Color(v) }; });
+      TH === 'desert' ? { pFairL: '#86cf4a', pFairD: '#72bf3e', pCut: '#7fae45', pRough: '#a9a25c', pDeep: '#c79a6c', pCollar: '#74bd45', pSand: '#f4e6c4', pPath: '#dccdb2' } : TH === 'hills' ? { pFairL: '#8fc24c', pFairD: '#79ad40', pCut: '#629637', pRough: '#528530', pDeep: '#44742a', pSand: '#f5f2e8', pPath: '#e6e2d6' } : {}, H.kind === 'putt' ? { pDeep: '#cdc5b1', pPath: '#e6dfcf', pCollar: '#6fa848', pRough: '#5e9640', pFairL: '#8cbd50', pFairD: '#7aac44' } : {}, H.kind === 'putt' && D.site === 'texas' ? { pPath: '#f2ead7', pDeep: '#d8cdb3' } : {})).forEach(([k, v]) => { tu[k] = { value: new THREE.Color(v) }; });
     const tm = new THREE.MeshLambertMaterial({ map: sA });
     tm.onBeforeCompile = shd => {
       Object.assign(shd.uniforms, tu);
@@ -472,14 +472,14 @@ export function createWorld(renderer, T) {
         }
         col *= mix(0.55, 1.0, sc.g);
         col = max(mix(vec3(dot(col, vec3(0.3, 0.59, 0.11))), col, 1.3), 0.0); // saturated, sunny turf (ACES would otherwise grey it)
-        float lu = dot(col, vec3(0.299, 0.587, 0.114)); col = mix(vec3(lu), col, 0.84) * vec3(1.03, 1.0, 0.9); // natural, slightly warm grass (Dec 8 2026 realism pass)
+        float lu = dot(col, vec3(0.299, 0.587, 0.114)); col = mix(vec3(lu), col, farRough > 0.5 ? 0.72 : 0.84) * vec3(1.03, 1.0, 0.9) * (farRough > 0.5 ? 0.93 : 1.0); // natural, slightly warm grass (Dec 8 2026 realism pass)
         diffuseColor.rgb = col;`);
     };
     W.terrainMat = tm;
     const terrain = new THREE.Mesh(tg, tm); terrain.receiveShadow = true; terrain.name = 'terrain'; holeGroup.add(terrain); W.terrain = terrain;
     // -- billboards (trees, brush, reeds, tufts, far ridges): one instanced draw from the atlas
     const BB = { pos: [], size: [], uv: [], tint: [], ph: [], top: [], n: 0, groups: {} };
-    const addBB = (slot, x, y, z, h, tint, flip) => { const S = SLOT[slot]; if (!S) return; if (BB.clear && HOUSES.some(q => Math.hypot(x - q.x, y - q.y) < BB.clear)) return; const w = h * S.aspect; BB.pos.push(x, z, -y); BB.size.push(w, h); if (flip) BB.uv.push(S.u + S.w, S.v, -S.w, S.h); else BB.uv.push(S.u, S.v, S.w, S.h); BB.tint.push(tint[0], tint[1], tint[2]); BB.ph.push(x * 0.37 + y * 0.21); const tk = { oak: 'topa', oakb: flip ? 'topb' : 'topa', maple: 'topb', young: 'topb', poplar: 'topb', palm: 'toppalm', mesq: 'topmesq' }[slot], T2 = tk && SLOT[tk]; if (T2) BB.top.push(T2.u, T2.v, T2.w, T2.h); else BB.top.push(0, 0, 0, 0); BB.n++; };
+    const addBB = (slot, x, y, z, h, tint, flip) => { const S = SLOT[slot]; if (!S) return; if (BB.clear && HOUSES.some(q => Math.hypot(x - q.x, y - q.y) < BB.clear)) return; const w = h * S.aspect; BB.pos.push(x, z, -y); BB.size.push(w, h); if (flip) BB.uv.push(S.u + S.w, S.v, -S.w, S.h); else BB.uv.push(S.u, S.v, S.w, S.h); BB.tint.push(tint[0], tint[1], tint[2]); BB.ph.push(x * 0.37 + y * 0.21); const tk = { oak: 'topa', oakb: flip ? 'topb' : 'topa', maple: 'topb', young: 'topb', poplar: 'topb', palm: 'toppalm', mesq: 'topmesq', shrubbox: 'shrubbox', shrubazalea: 'shrubazalea', shrubflower: 'shrubflower', shrubtexas: 'shrubtexas' }[slot], T2 = tk && SLOT[tk]; if (T2) BB.top.push(T2.u, T2.v, T2.w, T2.h); else BB.top.push(0, 0, 0, 0); BB.n++; };
     const group = (k, fn) => { const n0 = BB.n; fn(); BB.groups[k] = [n0, BB.n]; };
     const tintOf = (k) => { const v = 0.96 + r() * 0.18; return k === 'mesq' ? [v * 1.0, v * 1.04, v * 0.82] : k === 'palm' ? [v, v * 1.02, v * 0.9] : [v * 0.94, v * 1.06, v * 0.86]; };
     group('trees', () => H.trees.forEach(t => { const k = t.type === 'mesq' ? 'mesq' : t.type === 'oak' && SLOT.oakb && !links && TH !== 'desert' && ((t.x * 7.3 + t.y * 3.1) % 2 + 2) % 2 < 0.8 ? 'oakb' : t.type, ht = (t.cz + t.Rz) * (k === 'palm' ? 1.0 : 1.04); addBB(k, t.x, t.y, hAt(t.x, t.y) - 0.15, ht, tintOf(k), r() < 0.5); }));
@@ -507,6 +507,7 @@ export function createWorld(renderer, T) {
     group('frame', () => { const rb2 = rnd(H.seed + 99);
       if (H.kind === 'putt') { // venue planting (round 11): palms along the paths between the holes and across the back, big trees well beyond the site
         lay.palms.forEach((p, k) => D.site === 'texas' && k % 2 ? addBB('mesq', p[0], p[1], hAt(p[0], p[1]) - 0.1, p[2] * 0.75, tintOf('mesq'), rb2() < 0.5) : addBB('palm', p[0], p[1], hAt(p[0], p[1]) - 0.1, p[2], tintOf('palm'), rb2() < 0.5)); // Texas Nine: palms and mesquite
+        if (SLOT.shrubbox && lay.shrubs) { lay.shrubs.forEach(q => addBB(SLOT[q[2]] ? q[2] : 'shrubbox', q[0], q[1], hAt(q[0], q[1]) - 0.06, q[3] * (q[2] === 'shrubflower' ? 0.8 : 1), [0.96, 1, 0.96], (q[0] * 3.7 + q[1]) % 2 > 1)); lay.shrubsDone = true; } // Dec 8 2026: photo shrubs
         lay.oaks.forEach(p => addBB(rb2() < 0.75 ? 'oak' : 'palm', p[0], p[1], hAt(p[0], p[1]) - 0.2, p[2], tintOf('oak').map(v => v * 0.97), rb2() < 0.5));
         return; }
       if (links) { for (let c = 0; c < 46; c++) { const band = 20 + Math.pow(rb2(), 1.3) * 260; let cx, cy; const sd0 = rb2(); if (sd0 < 0.6) { cx = D.sea > 0 ? b.x0 - band : D.sea < 0 ? b.x1 + band : (rb2() < 0.5 ? b.x0 - band : b.x1 + band); cy = b.y0 - 80 + rb2() * (Ld + 160); } else { cy = rb2() < 0.5 ? b.y0 - band : b.y1 + band; cx = b.x0 - 60 + rb2() * (Wd + 120); if (D.sea && (cx - seaX) * D.sea > -90) continue; }
