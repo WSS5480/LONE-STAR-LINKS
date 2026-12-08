@@ -21,11 +21,12 @@ export function createUI(app) {
     <button id="scoreBtn" class="panel tap"><big>&#9776;</big>CARD</button>
     <button id="readBtn" class="panel tap hide"><big>&#9673;</big>READ</button>
     <button id="muteBtn" class="panel tap">&#128264;</button>
+    <button id="infoBtn" class="panel tap" aria-label="Controls">i</button>
     <div id="pad" class="tap"><svg id="padRing" viewBox="0 0 168 168"><circle cx="84" cy="84" r="78" fill="none" stroke="rgba(0,0,0,0.45)" stroke-width="9"/><circle id="powArc" cx="84" cy="84" r="78" fill="none" stroke="url(#pg)" stroke-width="9" stroke-linecap="round" stroke-dasharray="0 999" transform="rotate(90 84 84)"/><defs><linearGradient id="pg" x1="0" x2="1"><stop offset="0" stop-color="#7cf27c"/><stop offset="0.7" stop-color="#ffcf3f"/><stop offset="1" stop-color="#ff5a2a"/></linearGradient></defs></svg><div id="ballTop"></div><div id="padHint">SWING</div></div>
   </div>`);
   root.appendChild(hud); U.hud = hud;
   const q = id => document.getElementById(id);
-  U.el = { pad: q('pad'), ballTop: q('ballTop'), powArc: q('powArc'), tip: q('tip'), shotInfo: q('shotInfo'), clubUp: q('clubUp'), clubDn: q('clubDn'), typeBtn: q('typeBtn'), scoreBtn: q('scoreBtn'), readBtn: q('readBtn'), muteBtn: q('muteBtn'), holeCard: q('holeCard'), padHint: q('padHint') };
+  U.el = { pad: q('pad'), ballTop: q('ballTop'), powArc: q('powArc'), tip: q('tip'), shotInfo: q('shotInfo'), clubUp: q('clubUp'), clubDn: q('clubDn'), typeBtn: q('typeBtn'), scoreBtn: q('scoreBtn'), readBtn: q('readBtn'), muteBtn: q('muteBtn'), infoBtn: q('infoBtn'), holeCard: q('holeCard'), padHint: q('padHint') };
   U.tip = (t) => { const e = U.el.tip; if (!t) { e.classList.add('hide'); return; } e.textContent = t; e.classList.remove('hide'); U.el.shotInfo.classList.add('hide'); };
   U.shotInfo = (h) => { const e = U.el.shotInfo; if (!h) { e.classList.add('hide'); return; } e.innerHTML = h; e.classList.remove('hide'); U.el.tip.classList.add('hide'); };
   U.power = (back, col) => { const L = 2 * Math.PI * 78 * 0.92; U.el.powArc.setAttribute('stroke-dasharray', (Math.max(0, Math.min(1.1, back)) * L) + ' 999'); };

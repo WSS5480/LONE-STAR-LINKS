@@ -552,6 +552,8 @@ function wheelHint(on) { wheelEl.style.display = 'none'; }
 U.el.typeBtn.onclick = () => { if (A.mode !== 'aim' || A.club === 'PT') return; const wedge = G.CLUB[A.club].i >= G.CLUB.PW.i, order = wedge ? ['normal', 'punch', 'flop'] : ['normal', 'punch']; A.type = order[(order.indexOf(A.type) + 1) % order.length]; SFX.click(); refreshAim(); };
 U.el.readBtn.onclick = () => { if (A.mode !== 'aim') return; A.read = !A.read; world.showGrid(A.read, false); SFX.click(); setAimCam(); };
 U.el.scoreBtn.onclick = () => { if (A.mode !== 'aim' || A.practice) return; SFX.click(); U.card(A.s); const bx = U.root.querySelector('.btns'); if (bx) { const h = document.createElement('button'); h.className = 'btn alt'; h.id = 'howCard'; h.textContent = 'HOW TO PLAY'; h.onclick = () => { SFX.click(); A.howto = showHowTo(U.root, () => { A.howto = null; }); }; bx.appendChild(h); const sh = U.root.querySelector('.sheet'); if (sh) { const w = document.createElement('div'); w.style.cssText = 'text-align:center;margin-top:8px'; sh.appendChild(w); buildTag(w, 'position:static;'); } } };
+// Dec 8 2026 (Steve: 'Add i with control instructions'): the in-game i opens HOW TO PLAY at the controls (backswing page); the swing waits underneath
+U.el.infoBtn.onclick = () => { if (A.howto || (A.mode !== 'aim' && A.mode !== 'swing')) return; SFX.click(); A.howto = showHowTo(U.root, () => { A.howto = null; }, 2); };
 U.el.muteBtn.onclick = () => { SFX.mute(!SFX.muted); U.el.muteBtn.innerHTML = SFX.muted ? '&#128263;' : '&#128264;'; };
 U.el.holeCard.onclick = () => U.el.scoreBtn.onclick();
 

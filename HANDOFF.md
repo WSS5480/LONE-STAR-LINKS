@@ -420,3 +420,7 @@ Found with the new `tools/swing-check.js` (real trackball strokes through the ga
 - Engine (only for `D.arroyo`, old holes byte-identical): `surfaceAt` returns desert inside a tall butte's footprint (+3 m) so the fairway wraps round it; `palmsAt` skips steep banks / water / path / fairway.
 - Tests: 639 passed (54 holes, Arroyo theme/keys/par 36). /tmp/chk.js geometry ok for 45-53. UI: course card (NEW, gold-tan), setup picker, lobby list; title "6 courses · 54 holes". Names Arroyo Seco + hole names are original (attorney list).
 - Next ideas from Steve's stills (not built): a mountain pine course with a stone-walled creek; a tropical resort course (palms, beach, hotel); tan sandstone instead of red for Arroyo.
+
+## 2026-12-08 ~5:40 PM — In-game "i" button with the control instructions (Steve: "Add i with control instructions.")
+- `src/ui.js` `#infoBtn` (gold italic i, round, next to the sound button; style in `src/index.html`); `src/main.js` opens `showHowTo(U.root, close, 2)` at the Backswing page, only in aim/swing mode, one at a time (`A.howto`). Closing returns to the shot (mode stays aim).
+- `src/howto.js`: new page 6 "Shape it round trouble" (aim to one side, hook or slice back; Arroyo Seco buttes) with a drawn rock-and-hook diagram. 11 pages now.
