@@ -171,9 +171,10 @@ class RealGolfer {
     // ---- hands on the grip: fist tunnel (index -> pinky) up the shaft; left palm away from the target, right palm toward it
     // fist tunnel (index -> pinky) up the shaft; the roll about the shaft is the one that leaves the wrist nearest the captured wrist
     const hL = this.hand.L, hR = this.hand.R, mD = d.clone().negate(), GR = G.clone().addScaledVector(d, 0.095);
-    const fitHand = (h, Gp, wrist) => { const q0 = basisQ(mD, f).multiply(basisQ(h.a, h.n).invert()), c0 = h.c.clone().applyQuaternion(q0), tg = Gp.clone().sub(wrist);
-      const pc = c0.addScaledVector(mD, -c0.dot(mD)), pt = tg.addScaledVector(mD, -tg.dot(mD)), a = Math.atan2(mD.dot(V().crossVectors(pc, pt)), pc.dot(pt)); return new THREE.Quaternion().setFromAxisAngle(mD, a).multiply(q0); };
-    const qL = fitHand(hL, G, this.P[ix['hand.L']]), qR = fitHand(hR, GR, this.P[ix['hand.R']]);
+    // a neutral golf grip: the back of the lead (left) hand faces the target, the trail (right) palm faces the target; each fist's grip axis
+    // runs up the shaft. (Fitting the roll to the captured wrist could land a palm the wrong way round: the hands looked backwards.)
+    const palm = (side) => { const t = f.clone().multiplyScalar(side === 'L' ? -1 : 1); return t.addScaledVector(mD, -t.dot(mD)).normalize(); };
+    const qL = basisQ(mD, palm('L')).multiply(basisQ(hL.a, hL.n).invert()), qR = basisQ(mD, palm('R')).multiply(basisQ(hR.a, hR.n).invert());
     this.armIK('L', G.clone().sub(hL.c.clone().applyQuaternion(qL)), qL);
     if (!(R && this.reactKind === 'pump')) this.armIK('R', GR.clone().sub(hR.c.clone().applyQuaternion(qR)), qR);
     else { this.fk(); const sh = this.P[ix['upperarm.R']]; this.armIK('R', sh.clone().add(V(-0.08, 0.3 + Math.sin(this.reactT * 9) * 0.035 * R, -0.04)).lerp(GR, 1 - R), basisQ(V(0, 1, 0), V(-1, 0, 0)).multiply(basisQ(hR.a, hR.n).invert())); }
@@ -217,7 +218,7 @@ class RealGolfer {
     const Gl = this.Gq[l], rel = Gl.clone().invert().multiply(qHand), ax = this.off[h].clone().normalize();
     const pr = V(rel.x, rel.y, rel.z), pj = ax.clone().multiplyScalar(pr.dot(ax)), twist = new THREE.Quaternion(pj.x, pj.y, pj.z, rel.w).normalize();
     // a wrist bends ~70 deg at most: beyond that the hand stays at the limit (the fist sits a touch off the shaft rather than snapping the wrist)
-    const sw = rel.clone().multiply(twist.clone().invert()), sa = 2 * Math.acos(Math.min(1, Math.abs(sw.w))), lim = 1.22;
+    const sw = rel.clone().multiply(twist.clone().invert()), sa = 2 * Math.acos(Math.min(1, Math.abs(sw.w))), lim = 1.45;
     if (sa > lim) { sw.slerp(new THREE.Quaternion(), 1 - lim / sa); qHand = Gl.clone().multiply(sw).multiply(twist); }
     const half = new THREE.Quaternion().slerp(twist, 0.65); this.Q[tw].copy(half); this.fk(); this.setWorldRot(h, qHand); // most of the roll in the forearm, less at the wrist
   }
