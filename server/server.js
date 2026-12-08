@@ -60,7 +60,9 @@ async function startServer(o) {
     wss.handleUpgrade(req, socket, head, ws => wss.emit('connection', ws, req));
   });
   wss.on('connection', (ws) => {
-    const conn = { send: (m) => { if (ws.readyState === 1) ws.send(JSON.stringify(m)); }, ws };
+    const conn = { send: (m) => { if (ws.readyState === 1) ws.send(JSON.stringify(m)); }, ws,
+      // is this screen really there right now? (a phone that slept keeps a dead socket for up to a minute)
+      alive: (ms) => new Promise(res => { if (ws.readyState !== 1) return res(false); let done = false; const fin = v => { if (done) return; done = true; ws.off('pong', on); clearTimeout(t); res(v); }; const on = () => fin(true); ws.on('pong', on); const t = setTimeout(() => fin(false), ms || 2500); try { ws.ping(); } catch (e) { fin(false); } }) };
     let n = 0, t0 = Date.now();
     ws.isAlive = true; ws.on('pong', () => { ws.isAlive = true; });
     ws.on('message', (data) => {

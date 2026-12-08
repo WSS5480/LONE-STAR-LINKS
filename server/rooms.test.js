@@ -26,7 +26,7 @@ const inp = (s, x) => Object.assign({ club: G.suggestClub(s), aim: G.aimAtPin(s)
     await R.join(c, { code: j.code, name: '<b>x</b>' }); await R.join(d, { code: j.code, name: '' });
     ok(d.last('joined').room.players[3].name === 'Player 4', 'blank name -> Player N');
     ok(!/[<>]/.test(c.last('joined').room.players[2].name), 'names are cleaned');
-    await R.join(e, { code: j.code, name: 'Five' }); ok(e.last('error').code === 'full', '5th player gets "full"');
+    await R.join(e, { code: j.code, name: 'Five' }); ok(e.last('joined') && e.last('joined').seat === 4, 'a 5th player joins (groups of up to 8)');
     await R.join(e, { code: 'ZZZZ', name: 'X' }); ok(e.last('error').code === 'nope', 'unknown code -> nope');
     ok(!j.room.players.some(p => 'token' in p) && !JSON.stringify(a.box).includes(jb.token), 'tokens are never broadcast to others');
   }
@@ -39,6 +39,13 @@ const inp = (s, x) => Object.assign({ club: G.suggestClub(s), aim: G.aimAtPin(s)
     await R.start(a, { opts: { skins: true } }); const st = c.last('start');
     ok(st && st.state.players.length === 3 && st.state.turn === 0, 'start broadcasts the match to all, seat 0 tees off');
     const e2 = conn(); await R.join(e2, { code, name: 'Late' }); ok(e2.last('error').code === 'started', 'no joining after start');
+    // wagers: anyone adds; only the one who added it (or the host) takes it off; everyone sees them in the room
+    await R.wager(b, { op: 'add', type: 'hole', amt: 5 }); let wv = a.last('room').room.wagers; ok(wv.length === 1 && wv[0].by === 1 && wv[0].amt === 5 && wv[0].type === 'hole' && wv[0].from === 0, 'a player adds a per-hole wager; all see it');
+    await R.wager(c, { op: 'add', type: 'nope', amt: 5 }); ok(c.last('error').code === 'bad', 'unknown wager type refused');
+    await R.wager(c, { op: 'add', type: 'match', amt: -3 }); ok(c.last('error').code === 'bad', 'non-positive amount refused');
+    await R.wager(c, { op: 'remove', id: wv[0].id }); ok(c.last('error').code === 'nope' && R.live.get(code).wagers.length === 1, 'someone else cannot take a wager off');
+    await R.wager(c, { op: 'add', type: 'match', amt: 12.345 }); wv = a.last('room').room.wagers; ok(wv.length === 2 && wv[1].amt === 12.35, 'amounts kept to the cent');
+    await R.wager(a, { op: 'remove', id: wv[1].id }); ok(R.live.get(code).wagers.length === 1, 'the host can take any wager off');
     // rejoin from a phone that lost its token: peek lists the seats with who's online; a seat open elsewhere can't be taken; an offline one can
     const pk2 = conn(); await R.peek(pk2, { id: 9, code }); const sv = pk2.last('peek').seats; ok(sv && sv.length === 3 && sv[2].name === 'C' && sv[2].online === true, 'peek lists seats and who is online');
     const rc = conn(); await R.reclaim(rc, { code, seat: 2 }); ok(rc.last('error').code === 'taken', 'cannot take a seat that is open on another phone');
@@ -197,5 +204,22 @@ const inp = (s, x) => Object.assign({ club: G.suggestClub(s), aim: G.aimAtPin(s)
     ok(bad === 'refused', 'ws: origin not on ALLOWED_ORIGINS is refused');
     A.leave(); B.leave(); await srv.close(); await srv2.close();
   }
+  // ---- reclaim past a dead socket: a seat "open" on a phone that no longer answers can be taken back; a phone that answers keeps it
+  { const { R } = mk(); const a = conn(), b = conn(); await R.create(a, { name: 'Steve' }); const code = a.last('joined').code; await R.join(b, { code, name: 'Gabe' }); await R.start(a, {});
+    b.alive = async () => true; const x = conn(); await R.reclaim(x, { code, seat: 1 }); ok(x.last('error') && x.last('error').code === 'taken', 'a seat whose phone answers is not handed over');
+    b.alive = async () => false; const y = conn(); await R.reclaim(y, { code, seat: 1 }); ok(y.last('joined') && y.last('joined').seat === 1 && y.last('joined').token === b.last('joined').token && y.last('sync'), 'a seat on a phone that went quiet is taken back (same token, synced)');
+    ok(b.last('error') && b.last('error').code === 'replaced', 'the old screen is told it was replaced');
+    const h = conn(); await R.reclaim(h, { code, seat: 0 }); ok(h.last('error').code === 'taken', 'no probe available -> still treated as in use'); }
+  // ---- groups of up to 8; the host cancels (lobby or mid-game): everyone is told, My Games shows it cancelled, no more shots
+  { const { R, sent } = mk(); const h = conn(); await R.create(h, { name: 'Host', title: 'Big group' }); const code = h.last('joined').code; const cs = [h];
+    for (let i = 1; i < 8; i++) { const c = conn(); await R.join(c, { code, name: 'P' + i }); cs.push(c); }
+    ok(R.live.get(code).seats.length === 8 && new Set(R.live.get(code).seats.map(s => s.color)).size === 8, 'eight players join, each with a colour');
+    const n9 = conn(); await R.join(n9, { code, name: 'Nine' }); ok(n9.last('error').code === 'full' && /8 players/.test(n9.last('error').msg), 'the ninth is told the game is full (8 players)');
+    await R.start(h, {}); ok(cs[7].last('start') && cs[7].last('start').state.players.length === 8, 'an 8-player match starts');
+    await R.cancel(cs[3]); ok(cs[3].last('error').code === 'host', 'only the host can cancel');
+    await R.cancel(h); ok(cs.every(c => c.last('cancelled') && c.last('cancelled').room.phase === 'cancelled' && c.last('cancelled').room.cancelledBy === 'Host'), 'host cancels: everyone gets "cancelled"');
+    const tok = cs[2].last('joined').token, sc = conn(); await R.status(sc, { id: 1, games: [{ code, token: tok }] }); ok(sc.last('status').games[0].phase === 'cancelled', 'My Games shows the game as cancelled');
+    await R.shot(cs[1], { n: 0, input: {} }); ok(cs[1].last('error'), 'no shots in a cancelled game');
+    await R.wager(cs[1], { op: 'add', type: 'match', amt: 5 }); ok(cs[1].last('error').code === 'over', 'no wagers in a cancelled game'); }
   console.log(pass + ' passed, ' + fail + ' failed'); process.exit(fail ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });

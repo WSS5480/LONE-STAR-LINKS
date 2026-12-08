@@ -1104,10 +1104,10 @@
     return d <= -3 ? 'Albatross' : d === -2 ? 'Eagle' : d === -1 ? 'Birdie' : d === 0 ? 'Par' : d === 1 ? 'Bogey' : d === 2 ? 'Double bogey' : d === 3 ? 'Triple bogey' : '+' + d;
   }
   function strokeLimit(par) { return par * 2 + 1; }
-  var COLORS = ['#ffffff', '#ffd23f', '#ff6b3d', '#3fc1ff', '#b6ff3f', '#ff4fa3'];
+  var COLORS = ['#ffffff', '#ffd23f', '#ff6b3d', '#3fc1ff', '#b6ff3f', '#ff4fa3', '#a970ff', '#2ee6c8']; // up to 8 players
   function newMatch(o) {
     o = o || {};
-    var players = (o.players && o.players.length ? o.players : [{ name: 'Player 1' }]).slice(0, 4).map(function (p, i) { return { name: String(p.name || 'Player ' + (i + 1)).slice(0, 14), color: p.color || COLORS[i] }; });
+    var players = (o.players && o.players.length ? o.players : [{ name: 'Player 1' }]).slice(0, 8).map(function (p, i) { return { name: String(p.name || 'Player ' + (i + 1)).slice(0, 14), color: p.color || COLORS[i] }; });
     var pk = pcourseKey(o.course || (o.opts && o.opts.course)), cid = pk ? 'putt' : 'main'; // putting: 'famous' | 'classic' | 'putt18' ('putt' = Famous Nine)
     var mk = pk ? null : mcourseKey(o.course || (o.opts && o.opts.course)) || 'main'; // full swings (round 13): 'resaca' | 'padre' | 'ranch18'; 'main' = the old 3-hole slice
     var holes = o.holes || (pk ? PCOURSES[pk].holes.slice() : MCOURSES[mk].holes.slice());
@@ -1268,6 +1268,26 @@
     return { aim: best.aim, power: pw, holes: best.q < 1 };
   }
   function predict(s, input) { var b = s.balls[s.turn], H = holeOf(s), w = windFor(s, s.shotNo); return simulate(H, { x: b.x, y: b.y, lie: b.lie }, input, [w.x, w.y], null, { maxT: input.flightOnly ? 12 : 45, coarse: !!input.coarse }); }
+  // wagers the players add and track (bookkeeping only, no money moves): each wager is settled between every pair of players
+  //   match  — the lower total over the holes both have finished wins amt from the other (tie: nothing)
+  //   hole   — every hole (from the hole it was added on) the lower score wins amt from the other (tie: push)
+  //   stroke — amt per stroke of difference in total over the holes both have finished
+  // returns { net: [per player], rows: [{ w, by: [per player] }] }; positive = up
+  function wagerTally(s, wagers) {
+    var n = s.players.length, net = s.players.map(function () { return 0; }), rows = [];
+    (wagers || []).forEach(function (w) {
+      var amt = +w.amt || 0, from = w.type === 'hole' ? (w.from || 0) : 0, by = s.players.map(function () { return 0; });
+      for (var i = 0; i < n; i++) for (var j = i + 1; j < n; j++) {
+        var ti = 0, tj = 0, d = 0, cnt = 0;
+        for (var h = from; h < s.holes.length; h++) { var a = s.scores[i][h], b = s.scores[j][h]; if (a == null || b == null) continue; cnt++; if (w.type === 'hole') d += a < b ? amt : b < a ? -amt : 0; else { ti += a; tj += b; } }
+        if (w.type === 'match' && cnt) d = ti < tj ? amt : tj < ti ? -amt : 0;
+        if (w.type === 'stroke') d = (tj - ti) * amt;
+        by[i] += d; by[j] -= d;
+      }
+      by = by.map(function (v) { return Math.round(v * 100) / 100; }); by.forEach(function (v, k) { net[k] += v; }); rows.push({ w: w, by: by });
+    });
+    return { net: net.map(function (v) { return Math.round(v * 100) / 100; }), rows: rows };
+  }
   function replay(o, inputs) { var s = newMatch(o), out = []; inputs.forEach(function (inp) { var r = applyShot(s, inp); s = r.state; out.push(r.result); }); return { state: s, results: out }; }
   function totals(s) { return s.players.map(function (pl, i) { var st = 0, par = 0, n = 0; s.scores[i].forEach(function (v, h) { if (v != null) { st += v; par += hole(s.holes[h], s.cid).par; n++; } }); var sty = s.style[i].reduce(function (a, v) { return a + (v || 0); }, 0); return { p: i, name: pl.name, strokes: st, toPar: st - par, holes: n, style: sty }; }); }
   function standings(s) { return totals(s).sort(function (a, b) { return (a.toPar - b.toPar) || (b.style - a.style) || (a.p - b.p); }); }
@@ -1277,7 +1297,7 @@
     hole: hole, holeOf: holeOf, playE: playE, heightAt: heightAt, normalAt: normalAt, gradAt: gradAt, surfaceAt: surfaceAt, waterQ: waterQ, corr: corr,
     MCOURSES: MCOURSES, mcourseKey: mcourseKey, bunkersOf: bunkersOf, bunkerAt: bunkerAt, MSURF: MSURF, LSURF: LSURF,
     simulate: simulate, flatCarry: flatCarry, zoneShot: zoneShot, zoneOf: zoneOf, backZone: backZone, fwdZone: fwdZone, ZONE_DEG: ZONE_DEG, ZONE_DEG_PUTT: ZONE_DEG_PUTT, clubSpeeds: clubSpeeds, puttScale: puttScale, puttSpeed: puttSpeed, pathShape: pathShape, windFor: windFor,
-    newMatch: newMatch, applyShot: applyShot, nextTurn: nextTurn, suggestClub: suggestClub, aimAtPin: aimAtPin, distToPin: distToPin, predict: predict, replay: replay,
+    newMatch: newMatch, wagerTally: wagerTally, applyShot: applyShot, nextTurn: nextTurn, suggestClub: suggestClub, aimAtPin: aimAtPin, distToPin: distToPin, predict: predict, replay: replay,
     scoreName: scoreName, strokeLimit: strokeLimit, totals: totals, standings: standings, dropPoint: dropPoint, rng: rng, hashStr: hashStr, fbm: fbm, vnoise: vnoise, clone: clone
   };
 });

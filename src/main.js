@@ -55,7 +55,8 @@ if (window.ART && window.ART.golfer && window.ART.golfer.src) { const gi = new I
 const A = { mode: 'boot', s: null, cfg: null, t: 0, manual: false, gameMs: 0, freeze: 0, shake: 0, slow: 1, evc: {}, lastP: -1, seedN: 0, q: 0 };
 window.__A = A;
 const U = createUI({
-  go: (k, cfg) => go(k, cfg), skipFlyover: () => { if (A.mode === 'flyover') endFlyover(); }, nextHole: () => nextHole(), resume: () => resume(), isOnline: () => !!A.online
+  go: (k, cfg) => go(k, cfg), skipFlyover: () => { if (A.mode === 'flyover') endFlyover(); }, nextHole: () => nextHole(), resume: () => resume(), isOnline: () => !!A.online,
+  gameLog: () => gameLog(), wagers: () => (A.online && lobby.room ? lobby.room.wagers || [] : null), openWagers: back => lobby.wagers(back), canCancel: () => !!(A.online && lobby.isHost()), cancelGame: () => lobby.cancel()
 });
 const auto = createAuto({ G, A, get world() { return world; } });
 const cam = { pos: new THREE.Vector3(0, 30, 50), look: new THREE.Vector3(), tPos: new THREE.Vector3(0, 30, 50), tLook: new THREE.Vector3(), k: 3, kl: 6, fov: 0 };
@@ -112,7 +113,7 @@ function addHowToButton() {
 function loadHole() { world.ballPx = groundPx(); world.loadHole(H(), A.s.h + 1); world.setPin(A.s.pin); world.showGrid(false); world.trailPush(false); }
 function startMatch(cfg) {
   A.cfg = cfg; A.practice = false; A.lastP = -1;
-  A.s = G.newMatch({ players: cfg.players, seed: nextSeed(), opts: cfg.opts, course: cfg.course || 'main', holes: cfg.holes });
+  A.matchO = { players: cfg.players, seed: nextSeed(), opts: cfg.opts, course: cfg.course || 'main', holes: cfg.holes }; A.s = G.newMatch(A.matchO);
   A.solo = cfg.players.length === 1;
   loadHole(); flyover();
 }
@@ -760,12 +761,22 @@ window.addEventListener('pointermove', e => { if (drag && A.practice) A.pAimed +
 
 // ------------------------------------------------------------------ online (lobby.js + Net.ws). The server runs golf.js and is the authority:
 // every shot comes back with the server's state, which replaces ours after the animation (snap to its resting spots).
-const lobby = createLobby({ U, G, Net: window.Net, home: () => { A.online = null; title(); }, go: (k) => go(k), start: (m, net, resync, cu) => onlineStart(m, net, resync, cu) });
+const lobby = createLobby({ U, G, Net: window.Net, state: () => A.s, home: () => { A.online = null; title(); }, go: (k) => go(k), start: (m, net, resync, cu) => onlineStart(m, net, resync, cu) });
 // cu (anytime games): {start, msgs} = the state before the shots this phone hasn't seen, and those shots to replay first
+// every shot so far, replayed from the match options + the shared shot list (identical on every phone): hole, player, club, what happened
+function gameLog() {
+  const o = A.matchO, s0 = A.s; if (!o || !s0 || !s0.log) return [];
+  let s = G.newMatch(o); const out = [], YDS = m => Math.round(m / G.YD), FTS = m => Math.round(m * G.FT);
+  for (const inp of s0.log) { const h = s.h, H = G.holeOf(s); let r; try { r = G.applyShot(s, inp); } catch (e) { break; } const x = r.result;
+    const club = (G.CLUB[x.club] || {}).name || x.club, putt = x.club === 'PT' || H.kind === 'putt', d = v => putt || (x.lie === 'green' && v < 20) ? FTS(v) + ' ft' : YDS(v) + ' yds';
+    const what = x.holed ? (x.scoreName || 'Holed') : x.out === 'water' ? 'Water' : x.out === 'ob' ? 'Out of bounds' : (G.LIES[x.lie] ? G.LIES[x.lie].name : x.lie) + ' · ' + d(x.endD) + ' left';
+    out.push({ h, p: x.player, club, what, sub: x.sim && x.sim.carry && !putt ? 'Carry ' + YDS(x.sim.carry) + ' yds' + (x.tapIn ? ' · tap-in' : '') : x.tapIn ? 'Tap-in' : '' }); s = r.state; }
+  return out;
+}
 function onlineStart(m, net, resync, cu) {
   if (!A.online || A.online.net !== net) { A.online = { net, q: [], sync: null }; if (!net._golf) { net._golf = true; net.onShot(x => netShot(x)); } }
   A.online.seat = net.info.seat; A.practice = false; A.solo = false; A.lastP = -1;
-  A.cfg = { players: m.state.players, opts: m.state.opts };
+  A.cfg = { players: m.state.players, opts: m.state.opts }; if (m.o) A.matchO = m.o; // the game log replays the shared shot list from these options
   const idle = ['wait', 'aim', 'title', 'boot'].includes(A.mode) || !A.s;
   if (resync && !idle) { A.online.sync = m.state; return; } // mid-animation: take it at the end of this shot
   const newHole = !A.s || A.s.seed !== m.state.seed || A.s.h !== m.state.h || !resync;
@@ -942,7 +953,7 @@ function ballCheck() {
     for (let dx = -0.3; dx <= 0.3 && !ok; dx += 0.3) for (let dy = -0.3; dy <= 0.3 && !ok; dy += 0.3) ok = world.splatAt(x + dx, y + dy) === want; if (!ok) fail('surface', world.splatAt(x, y) + '!=' + want); }
 }
 window.__golf = {
-  A, G, world, golfer, camera, swingFrom, strokeFrom, auto, zoneOf, howto: () => A.howto,
+  A, G, U, world, golfer, camera, swingFrom, strokeFrom, auto, zoneOf, howto: () => A.howto,
   mode: () => A.mode, s: () => A.s, res: () => A.res, evc: () => Object.assign({}, A.evc), nextSeed: () => QS.has('seed') ? 'cap' + QS.get('seed') + '-' + A.seedN : null,
   advance(n, ms, norender) { if (!A.manual) { A.manual = true; } ms = ms || 1000 / 30; for (let i = 0; i < n; i++) step(ms / 1000, norender || i < n - 1); },
   render: () => renderFrame(),

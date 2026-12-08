@@ -54,7 +54,7 @@ export function createUI(app) {
   U.title = () => {
     const el = $(`<div id="title" class="screen"><div class="logo"><div class="star"></div><div class="w1">LONE STAR<br>LINKS</div><div class="w2">ARCADE GOLF · SOUTH TEXAS</div></div>
       <div id="titleBtns"><div class="trow"><button class="btn tbig" data-a="solo">PLAY<small>2 courses · 18 holes</small></button><button class="btn tbig putt" data-a="putt">PUTTING<br>COURSE<small>4 nines · 36 holes</small></button></div>
-        <div class="trow"><button class="btn alt thalf" data-a="pass">PASS &amp; PLAY<small>1–4, one phone</small></button><button class="btn alt thalf" data-a="online">ONLINE<small>2–4, own phones</small></button></div></div></div>`);
+        <div class="trow"><button class="btn alt thalf" data-a="pass">PASS &amp; PLAY<small>1–8, one phone</small></button><button class="btn alt thalf" data-a="online">ONLINE<small>2–8, own phones</small></button></div></div></div>`);
     el.querySelector('[data-a=solo]').onclick = () => app.go('play'); el.querySelector('[data-a=pass]').onclick = () => app.go('setup'); el.querySelector('[data-a=online]').onclick = () => app.go('online'); el.querySelector('[data-a=putt]').onclick = () => app.go('puttMenu');
     U.show(el); return el;
   };
@@ -88,7 +88,7 @@ export function createUI(app) {
   U.puttCourse = (key) => {
     const c = G.PCOURSES[key] || G.PCOURSES.famous;
     const el = $(`<div class="screen dim"><button class="back">&#8592; Back</button><div class="sheet panel"><h2>${c.short}</h2><div class="side" style="margin:-4px 0 10px;text-align:center"><b style="color:#ffcf3f">${c.level === 'Both' ? 'BOTH COURSES' : c.level.toUpperCase() + ' COURSE'}</b><br>${esc(c.blurb)}</div>
-      <button class="btn" data-a="solo" style="width:100%">PLAY SOLO</button><button class="btn alt" data-a="pass" style="width:100%">PASS &amp; PLAY<small>1–4 players, one phone</small></button><button class="btn alt" data-a="online" style="width:100%">ONLINE<small>2–4 players, own phones</small></button><button class="btn alt" data-a="list" style="width:100%">THE ${c.holes.length === 18 ? '18' : 'NINE'} HOLES</button></div></div>`);
+      <button class="btn" data-a="solo" style="width:100%">PLAY SOLO</button><button class="btn alt" data-a="pass" style="width:100%">PASS &amp; PLAY<small>1–8 players, one phone</small></button><button class="btn alt" data-a="online" style="width:100%">ONLINE<small>2–8 players, own phones</small></button><button class="btn alt" data-a="list" style="width:100%">THE ${c.holes.length === 18 ? '18' : 'NINE'} HOLES</button></div></div>`);
     el.querySelector('[data-a=solo]').onclick = () => app.go('puttSolo'); el.querySelector('[data-a=pass]').onclick = () => app.go('puttSetup'); el.querySelector('[data-a=online]').onclick = () => app.go('puttOnline'); el.querySelector('[data-a=list]').onclick = () => U.holeList(() => U.puttCourse(key), key);
     el.querySelector('.back').onclick = () => app.go('puttMenu'); U.show(el); return el;
   };
@@ -122,7 +122,7 @@ export function createUI(app) {
         r.querySelector('input').oninput = e => { p.name = e.target.value; };
         r.querySelector('.x').onclick = () => { if (cfg.players.length > 1) { cfg.players.splice(i, 1); render(); } };
         L.appendChild(r); });
-      el.querySelector('.add').style.display = cfg.players.length >= 4 ? 'none' : '';
+      el.querySelector('.add').style.display = cfg.players.length >= 8 ? 'none' : '';
       el.querySelectorAll('.sw').forEach(s => s.classList.toggle('on', !!cfg.opts[s.dataset.k]));
       el.querySelectorAll('.crs').forEach(b => { const on = b.dataset.c === (cfg.course || 'resaca'); b.style.borderColor = on ? '#ffcf3f' : 'rgba(255,255,255,0.14)'; b.style.background = on ? 'rgba(255,207,63,0.14)' : 'rgba(255,255,255,0.05)'; });
     };
@@ -161,8 +161,15 @@ export function createUI(app) {
     // side games
     const side = []; if (s.opts.skins && s.players.length > 1) { const w = s.skins.won.map((n, i) => s.players[i].name + ' ' + n).join(' · '); side.push('<b>Skins:</b> ' + esc(w) + (s.skins.carry ? ' · ' + s.skins.carry + ' carrying' : '')); }
     if (s.opts.ctp) Object.keys(s.ctp).forEach(h => { const c = s.ctp[h]; side.push('<b>Closest to pin (hole ' + (+h + 1) + '):</b> ' + esc(s.players[c.p].name) + ' · ' + ft(c.d) + ' ft'); });
+    const wg = app.wagers ? app.wagers() : null; // online: wagers added by the players, settled pair by pair from the scores
+    if (wg && wg.length) { const t = G.wagerTally(s, wg), m = v => (v < 0 ? '−$' : v > 0 ? '+$' : '$') + Math.abs(v).toFixed(Math.abs(v) % 1 ? 2 : 0); side.push('<b>Wagers' + (opt.final ? ' — settle up' : ' so far') + ':</b> ' + s.players.map((pl, i) => esc(pl.name) + ' ' + m(t.net[i] || 0)).join(' · ')); }
     el.querySelector('.side').innerHTML = side.join('<br>');
     const B = el.querySelector('.btns');
+    const extra = $('<div style="display:flex;gap:8px;margin-bottom:8px"></div>'), xb = (t, f) => { const b = $(`<button class="btn alt" style="height:42px;font-size:13px;flex:1">${t}</button>`); b.onclick = f; extra.appendChild(b); return b; };
+    if (app.gameLog && !s.opts.practice) xb('GAME LOG', () => U.gameLog(s, () => U.card(s, opt)));
+    if (app.isOnline && app.isOnline() && app.openWagers) xb('WAGERS', () => app.openWagers(() => U.card(s, opt)));
+    if (app.canCancel && app.canCancel() && !opt.final) { const cb = xb('CANCEL GAME', () => { if (!cb.dataset.sure) { cb.dataset.sure = 1; cb.textContent = 'TAP AGAIN — ENDS IT FOR ALL'; return; } app.cancelGame(); }); }
+    if (extra.children.length) B.appendChild(extra);
     if (opt.final) { const a = $('<button class="btn">PLAY AGAIN</button>'); a.onclick = () => app.go('again'); const b = $('<button class="btn alt">TITLE</button>'); b.onclick = () => app.go('title'); B.appendChild(a); B.appendChild(b); }
     else if (opt.hole != null) { const a = $('<button class="btn">NEXT HOLE &#9654;</button>'); a.onclick = () => { U.show(null); app.nextHole(); }; B.appendChild(a); }
     else {
@@ -179,6 +186,17 @@ export function createUI(app) {
       B.appendChild(q);
     }
     U.show(el); return el;
+  };
+  // the game log: every shot of the round, hole by hole, the same on every phone (replayed from the shared shot list)
+  U.gameLog = (s, back) => {
+    const rows = []; let t = null;
+    try { t = app.gameLog(); } catch (e) { t = null; }
+    const el = $(`<div class="screen dim"><button class="back">&#8592; Back</button><div class="sheet panel"><h2>GAME LOG</h2><div class="rows"></div></div></div>`), R = el.querySelector('.rows');
+    if (!t || !t.length) R.innerHTML = '<div class="note">No shots yet</div>';
+    else { let lastH = -1;
+      t.forEach(x => { if (x.h !== lastH) { lastH = x.h; const H = G.hole(s.holes[x.h], s.cid); R.appendChild($(`<div class="tip1" style="margin:10px 0 4px">Hole ${x.h + 1} · ${esc(H.name)} · Par ${H.par}</div>`)); }
+        const pl = s.players[x.p]; R.appendChild($(`<div class="hrow"><div class="top"><span><span class="dot" style="background:${pl.color};width:12px;height:12px;margin-right:6px"></span>${esc(pl.name)} · ${esc(x.club)}</span><b>${esc(x.what)}</b></div>${x.sub ? `<div class="sub">${esc(x.sub)}</div>` : ''}</div>`)); }); }
+    el.querySelector('.back').onclick = back; U.show(el); return el;
   };
   U.detail = (s, p, back) => {
     const pl = s.players[p];

@@ -17,7 +17,7 @@
 const crypto = require('crypto');
 
 const GAME = 'golf';
-const MAX_PLAYERS = 4;
+const MAX_PLAYERS = 8;
 const TYPES = ['normal', 'punch', 'flop'];
 const DAY = 24 * 3600e3;
 
@@ -52,12 +52,12 @@ function createRooms(cfg) {
   function view(room) {
     const t = room.phase === 'play' && room.state && room.state.turn >= 0 ? { seat: room.state.turn, left: room.deadline ? Math.max(0, room.deadline - now()) : null } : null;
     return { code: room.code, title: room.title, mode: room.mode, phase: room.phase, host: room.host, max: MAX_PLAYERS,
-      players: room.seats.map((s, i) => ({ seat: i, name: s.name, color: s.color, online: !!s.conn, left: !!s.left })), turn: t };
+      players: room.seats.map((s, i) => ({ seat: i, name: s.name, color: s.color, online: !!s.conn, left: !!s.left })), turn: t, wagers: room.wagers || [], cancelledBy: room.cancelledBy || null };
   }
   function broadcast(room, m) { room.seats.forEach(s => send(s.conn, m)); }
   function presence(room) { broadcast(room, { t: 'room', room: view(room) }); }
   function persistable(room) {
-    return { game: room.game, code: room.code, title: room.title, mode: room.mode, phase: room.phase, host: room.host, o: room.o, state: room.state, deadline: room.deadline, createdAt: room.createdAt, touchedAt: room.touchedAt,
+    return { game: room.game, code: room.code, title: room.title, mode: room.mode, phase: room.phase, host: room.host, o: room.o, state: room.state, deadline: room.deadline, createdAt: room.createdAt, touchedAt: room.touchedAt, wagers: room.wagers || [], wid: room.wid || 0, cancelledBy: room.cancelledBy || null,
       seats: room.seats.map(s => ({ name: s.name, color: s.color, token: s.token, lastSeen: s.lastSeen, left: !!s.left })) };
   }
   function persist(room) { room.updatedAt = now(); room.touchedAt = now(); const data = persistable(room); return later(() => store.putRoom(GAME, room.code, data)); }
@@ -132,7 +132,7 @@ function createRooms(cfg) {
     const room = await getRoom(m.code);
     if (!room) return err(conn, 'nope', 'No game with that code.');
     if (room.phase !== 'lobby') return err(conn, 'started', 'That game has already started.');
-    if (room.seats.length >= MAX_PLAYERS) return err(conn, 'full', 'That game is full (4 players).');
+    if (room.seats.length >= MAX_PLAYERS) return err(conn, 'full', 'That game is full (' + MAX_PLAYERS + ' players).');
     detach(conn);
     const i = room.seats.length;
     room.seats.push({ name: cleanName(m.name, i), color: pickColor(room, m.color), token: newToken(), conn: null, lastSeen: now() });
@@ -161,8 +161,36 @@ function createRooms(cfg) {
     const seat = Number(m.seat), s = room.seats[seat];
     if (!Number.isInteger(seat) || !s) return err(conn, 'nope', 'No such player in that game.');
     if (s.left) return err(conn, 'left', s.name + ' left that game.');
-    if (s.conn && s.conn !== conn) return err(conn, 'taken', s.name + ' is in the game on another phone right now.');
+    if (s.conn && s.conn !== conn) { // open on another screen: only blocks if that screen really answers (a slept phone's dead socket doesn't)
+      const other = s.conn, up = other.alive ? await other.alive(2500) : true;
+      if (up && s.conn === other) return err(conn, 'taken', s.name + ' is in the game on another phone right now.');
+    }
     return resume(conn, { code: room.code, token: s.token });
+  }
+  // wagers: any player adds one (lobby or during play); the one who added it (or the host) can take it off. Bookkeeping only.
+  async function wager(conn, m) {
+    const at = seatOf(conn); if (!at) return err(conn, 'nope', 'You are not in a game.');
+    const { room, seat } = at; if (room.phase !== 'lobby' && room.phase !== 'play') return err(conn, 'over', 'That game is over.');
+    room.wagers = room.wagers || [];
+    if (m.op === 'remove') { const i = room.wagers.findIndex(w => w.id === m.id); if (i < 0) return; if (room.wagers[i].by !== seat && seat !== room.host) return err(conn, 'nope', 'Only whoever added a wager (or the host) can take it off.'); room.wagers.splice(i, 1); }
+    else {
+      const type = ['match', 'hole', 'stroke'].includes(m.type) ? m.type : null, amt = Math.round(Number(m.amt) * 100) / 100;
+      if (!type || !(amt > 0 && amt <= 100000)) return err(conn, 'bad', 'Pick a wager type and an amount.');
+      if (room.wagers.length >= 20) return err(conn, 'bad', 'That game has 20 wagers already.');
+      room.wid = (room.wid || 0) + 1; room.wagers.push({ id: room.wid, by: seat, type, amt, from: room.phase === 'play' && room.state ? room.state.h : 0, at: now() });
+      notify(room, others(room, seat), { kind: 'wager', title: room.title, body: room.seats[seat].name + ' added a ' + (type === 'hole' ? 'per-hole' : type === 'stroke' ? 'per-stroke' : 'match') + ' wager: $' + amt });
+    }
+    presence(room); await persist(room); return room;
+  }
+  // the host calls the game off: it ends for everyone (kept as "Cancelled" in My Games until each player clears it)
+  async function cancel(conn) {
+    const at = seatOf(conn); if (!at) return err(conn, 'nope', 'You are not in a game.');
+    const { room, seat } = at; if (seat !== room.host) return err(conn, 'host', 'Only the host can cancel the game.');
+    if (room.phase !== 'lobby' && room.phase !== 'play') return err(conn, 'over', 'That game is already over.');
+    room.phase = 'cancelled'; room.deadline = null; room.cancelledBy = room.seats[seat].name;
+    broadcast(room, { t: 'cancelled', room: view(room) });
+    notify(room, others(room, seat), { kind: 'cancel', title: room.title, body: room.seats[seat].name + ' cancelled ' + (room.title || 'the game') });
+    await persist(room); return room;
   }
   async function start(conn, m) {
     const at = seatOf(conn); if (!at) return err(conn, 'nope', 'You are not in a game.');
@@ -258,7 +286,8 @@ function createRooms(cfg) {
     const list = Array.isArray(m.games) ? m.games.slice(0, 30) : [];
     const out = [];
     for (const g of list) {
-      let d = null; try { d = await peekRoom(g.code); } catch (e) {}
+      let d = null, bad = false; try { d = await peekRoom(g.code); } catch (e) { bad = true; }
+      if (bad) { out.push({ code: normCode(g.code), ok: true, retry: true, players: [] }); continue; } // couldn't look it up just now: never report a game closed on a hiccup
       const seat = d ? d.seats.findIndex(s => s.token && s.token === g.token) : -1;
       if (!d || seat < 0) { out.push({ code: normCode(g.code), ok: false }); continue; }
       const st = d.state, standings = d.phase === 'over' && st ? G.standings(st) : null;
@@ -300,6 +329,8 @@ function createRooms(cfg) {
         case 'join': return await join(conn, m);
         case 'resume': return await resume(conn, m);
         case 'reclaim': return await reclaim(conn, m);
+        case 'wager': return await wager(conn, m);
+        case 'cancel': return await cancel(conn);
         case 'start': return await start(conn, m);
         case 'shot': return await shot(conn, m);
         case 'leave': return await leave(conn);
@@ -312,6 +343,6 @@ function createRooms(cfg) {
       }
     } catch (e) { console.error('room error', e); err(conn, 'server', 'Server error.'); }
   }
-  return { handle, create, join, resume, reclaim, start, shot, leave, disconnect, status, peek, tick, flush: () => chain, live, T, view, getRoom, stats: () => ({ rooms: live.size, players: Array.from(live.values()).reduce((a, r) => a + r.seats.filter(s => s.conn).length, 0) }) };
+  return { handle, create, join, resume, reclaim, wager, cancel, start, shot, leave, disconnect, status, peek, tick, flush: () => chain, live, T, view, getRoom, stats: () => ({ rooms: live.size, players: Array.from(live.values()).reduce((a, r) => a + r.seats.filter(s => s.conn).length, 0) }) };
 }
 module.exports = { createRooms, GAME, MAX_PLAYERS };

@@ -130,7 +130,9 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) { pass++; console.log('ok 
   const C = await phone(360, 640, SITE + '/golf/?join=' + code + '&nopractice' + Q, fresh);
   ok(await waitText(C, '#lobby h2', /REJOIN STEVE VS GABE/), 'started game + no saved seat -> "Rejoin Steve vs Gabe"'); await snap(C, '20-rejoin');
   const btns = await C.evaluate(() => Array.from(document.querySelectorAll('#lobby [data-seat]')).map(b => ({ t: b.textContent, d: b.disabled })));
-  ok(btns.length === 2 && btns[0].d && /Steve · playing now/.test(btns[0].t) && !btns[1].d && /Gabe/.test(btns[1].t), 'Steve (online) is greyed out, Gabe can be picked');
+  ok(btns.length === 2 && !btns[0].d && /Steve · open on a phone/.test(btns[0].t) && !btns[1].d && /Gabe/.test(btns[1].t), 'both names can be tapped; Steve is marked as open on a phone');
+  await C.click('#lobby [data-seat="0"]');
+  ok(await waitText(C, '#lobby .msg', /Steve is in the game on another phone right now/), "Steve's phone really answers, so his seat is not handed over");
   await C.click('#lobby [data-seat="1"]');
   ok(await until(C, async () => ['aim', 'wait'].includes(await mode(C)), 900), 'Gabe is back in the match on the new phone');
   ok(room().seats[1].conn && (await C.evaluate(() => JSON.parse(localStorage.getItem('lsl-games') || '[]').some(g => g.code === window.__golf.s().code || true))), 'his seat is live again and saved on this phone');
@@ -141,6 +143,25 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) { pass++; console.log('ok 
   ok(fresh2, 'dead socket dropped and the seat resumed on a fresh connection (within 10 s of coming back)');
   ok(await until(C, async () => ['aim', 'wait'].includes(await mode(C)), 400), 'still in the match after the reconnect');
   ok(!C.errs.length, 'no page errors on the new phone' + (C.errs.length ? ': ' + C.errs.join(' | ') : ''));
+  // ---- game log + wagers on both phones, then the host cancels the game for everyone
+  const cardBtns = p => p.evaluate(() => { const g = window.__golf; g.U.card(g.s(), {}); return Array.from(document.querySelectorAll('.screen .btn')).map(x => x.textContent); });
+  const tapBtn = (p, re) => p.evaluate(r => { const x = Array.from(document.querySelectorAll('.screen .btn')).find(q => new RegExp(r).test(q.textContent)); if (x) x.click(); return !!x; }, re.source);
+  const cbC = await cardBtns(C), cbA = await cardBtns(A);
+  ok(cbC.some(t => /GAME LOG/.test(t)) && cbC.some(t => /WAGERS/.test(t)) && !cbC.some(t => /CANCEL GAME/.test(t)), "the challenger's scorecard has GAME LOG and WAGERS (no CANCEL)");
+  ok(cbA.some(t => /GAME LOG/.test(t)) && cbA.some(t => /WAGERS/.test(t)) && cbA.some(t => /CANCEL GAME/.test(t)), "the host's scorecard has GAME LOG, WAGERS and CANCEL GAME");
+  await tapBtn(C, /GAME LOG/); const logN = await C.evaluate(() => document.querySelectorAll('.screen .hrow').length);
+  ok(logN === room().state.shotNo && logN > 0, 'the game log lists every shot so far (' + logN + ')'); await snap(C, '21-game-log');
+  await cardBtns(C); await tapBtn(C, /WAGERS/); ok(await waitText(C, '#lobby h2', /WAGERS/), 'WAGERS opens from the scorecard');
+  await C.fill('#lobby .wa', '5'); await C.selectOption('#lobby .wt', 'hole'); await tapBtn(C, /ADD WAGER/);
+  let wOk = false; for (let i = 0; i < 50 && !wOk; i++) { await C.waitForTimeout(100); wOk = (room().wagers || []).length === 1; }
+  ok(wOk && room().wagers[0].amt === 5 && room().wagers[0].type === 'hole' && room().wagers[0].by === 1, 'Gabe adds a $5 per-hole wager');
+  ok(await waitText(C, '#lobby .pcard', /\$5 · Per hole/), 'the wager shows on his wager sheet'); await snap(C, '22-wagers');
+  await cardBtns(A); await tapBtn(A, /WAGERS/); ok(await waitText(A, '#lobby .pcard', /\$5 · Per hole.*added by Gabe/), "the host sees Gabe's wager on his phone");
+  await cardBtns(A); await tapBtn(A, /CANCEL GAME/); ok(room().phase === 'play', 'one tap on CANCEL GAME only asks to confirm'); await tapBtn(A, /TAP AGAIN/);
+  ok(await waitText(A, '#lobby .msg', /Steve cancelled Steve vs Gabe/) && await waitText(C, '#lobby .msg', /Steve cancelled Steve vs Gabe/), 'host cancels: both phones go to My Games with "Steve cancelled Steve vs Gabe"');
+  ok(room().phase === 'cancelled' && (await mode(A)) === 'title' && (await mode(C)) === 'title', 'the game is cancelled on the server and both phones are out of the match');
+  ok(await waitText(C, '#lobby .gs', /Cancelled — tap to clear/), 'My Games shows it as cancelled'); await snap(C, '23-cancelled');
+  ok(!A.errs.length && !C.errs.length, 'no page errors after wagers + cancel' + (A.errs.concat(C.errs).length ? ': ' + A.errs.concat(C.errs).join(' | ') : ''));
   await b.close(); await srv.close();
   console.log(pass + ' passed, ' + fail + ' failed'); process.exit(fail ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });

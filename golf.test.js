@@ -350,5 +350,19 @@ ok(G.scoreName(1, 3) === 'Ace' && G.scoreName(2, 5) === 'Albatross' && G.scoreNa
   const seen = []; const gh = N.ghost(rec.state.log, { delay: 0 }); gh.onShot(m => seen.push(m.input.seed)); await gh.run();
   ok(seen.join() === '1,2', 'ghost replays shot inputs in order');
   a.leave(); ok(hub.rooms.ROOM1.size === 1, 'leave updates the room');
+  // ---- 8 players + wagers (bookkeeping, settled pair by pair from the scores)
+  { const ps = Array.from({ length: 9 }, (_, i) => ({ name: 'P' + (i + 1) })), s8 = G.newMatch({ players: ps, seed: 'eight' });
+    ok(s8.players.length === 8 && new Set(s8.players.map(p => p.color)).size === 8, 'up to 8 players, 8 different colours');
+    const s = G.newMatch({ players: [{ name: 'A' }, { name: 'B' }, { name: 'C' }], seed: 'w', holes: [0, 1, 2] });
+    s.scores = [[4, 5, 3], [5, 5, 4], [4, 6, null]]; // C has not finished hole 3
+    const t = G.wagerTally(s, [{ type: 'match', amt: 10 }, { type: 'hole', amt: 5, from: 0 }, { type: 'stroke', amt: 1 }, { type: 'hole', amt: 2, from: 2 }]);
+    // match: A 12 v B 14 -> A +10; A 9 v C 10 (2 holes) -> A +10; B 10 v C 10 -> 0
+    ok(JSON.stringify(t.rows[0].by) === '[20,-10,-10]', 'match wager pairwise: ' + JSON.stringify(t.rows[0].by));
+    // per hole $5: A-B: h1 A, h3 A -> +10; A-C: h2 A -> +5; B-C: h1 C, h2 B -> 0
+    ok(JSON.stringify(t.rows[1].by) === '[15,-10,-5]', 'per-hole wager, ties push: ' + JSON.stringify(t.rows[1].by));
+    // per stroke $1: A-B +2, A-C +1 (2 holes: 9 v 10), B-C 0
+    ok(JSON.stringify(t.rows[2].by) === '[3,-2,-1]', 'per-stroke wager: ' + JSON.stringify(t.rows[2].by));
+    ok(JSON.stringify(t.rows[3].by) === '[2,-2,0]', 'per-hole wager added on hole 3 counts from hole 3 only: ' + JSON.stringify(t.rows[3].by));
+    ok(t.net.reduce((a, b) => a + b, 0) === 0 && JSON.stringify(t.net) === '[40,-24,-16]', 'everyone nets to zero: ' + JSON.stringify(t.net)); }
   console.log(pass + ' passed, ' + fail + ' failed'); process.exit(fail ? 1 : 0);
 })();
