@@ -254,7 +254,7 @@ class RealGolfer {
       const ang = (v.angleTo(sv) - Math.acos(cs)) * kT;
       if (ang > 1e-4) { const dq = new THREE.Quaternion().setFromAxisAngle(V().crossVectors(v, sv).normalize(), ang); d.applyQuaternion(dq).normalize(); f.applyQuaternion(dq); f.addScaledVector(d, -f.dot(d)).normalize(); mD.copy(d).negate(); lead(); T = trail(true); }
     }
-    if (!pump) { this.armIK('R', T.tR, T.qR); this.missR = this.P[ix['hand.R']].distanceTo(T.tR); }
+    if (!pump) { this.reach('R', T.tR); this.armIK('R', T.tR, T.qR); this.missR = this.P[ix['hand.R']].distanceTo(T.tR); }
     else { this.fk(); const sh = this.P[ix['upperarm.R']]; this.armIK('R', sh.clone().add(V(-0.08, 0.3 + Math.sin(this.reactT * 9) * 0.035 * R, -0.04)).lerp(GR, 1 - R), basisQ(V(0, 1, 0), V(-1, 0, 0)).multiply(basisQ(hR.a, hR.n).invert())); }
     // ---- write the bones, place the club
     this.Q.forEach((q, b) => this.bones[b].quaternion.copy(q)); this.bones[0].position.copy(this.root);
@@ -294,6 +294,16 @@ class RealGolfer {
     const E2 = S.clone().addScaledVector(dn, l1 * a).addScaledVector(pole, l1 * Math.sqrt(1 - a * a)), H2 = S.clone().addScaledVector(dn, dl);
     const Gu = this.Gq[u].clone(), Gu2 = rotBetween(E.clone().sub(S), E2.clone().sub(S)).multiply(Gu); this.setWorldRot(u, Gu2); this.fk();
     const Ec = this.P[l], Hc = this.P[end]; const Gl2 = rotBetween(Hc.clone().sub(Ec), H2.clone().sub(Ec)).multiply(this.Gq[l].clone()); this.setWorldRot(l, Gl2); this.fk();
+  }
+  // Dec 8 2026: with a short club the trail arm could not stretch to the grip and the hand hung 2-3 cm off it (Steve: 'hand is still off').
+  // A golfer drops the trail shoulder down and in at address: the collarbone turns the shoulder toward the grip by what the arm lacks (up to ~0.35 rad).
+  reach(s, tgt) {
+    const ix = this.ix, c = ix['clavicle.' + s], u = ix['upperarm.' + s], l = ix['lowerarm.' + s], h = ix['hand.' + s]; this.fk();
+    const S = this.P[u], C = this.P[c], rho = (this.off[l].length() + this.P[h].distanceTo(this.P[l])) * 0.997, lack = tgt.distanceTo(S) - rho;
+    if (lack <= 0) return;
+    const v = S.clone().sub(C), v2 = S.clone().addScaledVector(tgt.clone().sub(S).normalize(), lack).sub(C).setLength(v.length());
+    const q = rotBetween(v, v2), a = 2 * Math.acos(Math.min(1, Math.abs(q.w))); if (a > 0.35) q.identity().slerp(rotBetween(v, v2), 0.35 / a);
+    this.setWorldRot(c, q.multiply(this.Gq[c].clone())); this.fk();
   }
   armIK(s, wrist, qHand) {
     const ix = this.ix, u = ix['upperarm.' + s], l = ix['lowerarm.' + s], tw = ix['twist.' + s], h = ix['hand.' + s], key = s + (this.ikN[s] = (this.ikN[s] || 0) + 1); // each solve of this arm in a pose keeps its own elbow side

@@ -406,3 +406,9 @@ Found with the new `tools/swing-check.js` (real trackball strokes through the ga
 - Fix (`src/main.js` `resize()`): a pixel budget `PIX_BUDGET = 2.0e6`; the pixel ratio is min(DPR, sqrt(budget / (w*h))), not below 0.5. Measured: 1920x1080@2 -> 1885x1060 (2.0M), 1440x900@1 unchanged (1.3M), phone 390x844@3 unchanged (780x1688). `stepDown()` still lowers DPR further through `resize()`.
 - tbs-check passes. Not measured on a real computer: ask Steve to confirm it is smooth.
 
+
+## 2026-12-08 ~3:55 PM — Trail hand off the grip (Steve's screenshot of an iron address from behind, hands circled: "hand is still off")
+- Measured: at address the trail (right) arm could not stretch to its spot on the grip even with the hands overlapped (`GAP_MIN`): the hand hung 1.9 cm off on a 7-iron, 3.2 cm on a wedge, and up to 6 cm in the follow-through (mean 0.9-1.8 cm through the swing).
+- Fix (`src/golfer.js` `reach(s, tgt)`, called before the trail-arm IK): when the arm is short, the right collarbone turns the shoulder toward the grip by what the arm lacks (cap 0.35 rad), the way a golfer drops the trail shoulder at address. Now 0 cm at address on every club; worst 1.8 cm for a few frames of the follow-through (was 6.1); putter 0 (was 3.4).
+- Checks: golf.test 603 passed; swing-check 12 flags (was 13, same kinds); tbs-check unchanged. Probe scripts: /tmp/wrist.js (game-camera zoom + per-club wrist angle + miss), /tmp/miss.js (miss through the swing).
+- Tried and dropped: closing the finger splay (`GRIP_SPLAY` env in build_golfer.py, default 0.75 kept) and deeper lead-hand grip lines (`GRIP_L`): no visible change. Still visible: the lead glove's fingertips show past the grip from behind, with the black grip between them. Next lever if Steve still says the hand is off: a lighter grip colour or the trail hand covering more of the lead fingers.

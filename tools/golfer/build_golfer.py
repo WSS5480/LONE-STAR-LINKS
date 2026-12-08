@@ -79,7 +79,7 @@ def main():
             rf = np.array([0.0090, 0.0080, 0.0068]) * (0.86 if f == 5 else 1.0); Rk = RCYL + rf - 0.0015; lims = [1.62, 1.95, 1.4]; ang = [0.0, 0.0, 0.0]
             # the fingers close up side by side (the index and little finger splay in the rest pose): turn each toward the middle finger's line
             d1 = B[names[0]]['tail'] - heads[0]; d1p = d1 - n * np.dot(d1, n); fp = fdir - n * np.dot(fdir, n); sa_ = np.arctan2(np.dot(n, np.cross(d1p, fp)), np.dot(d1p, fp))
-            base = Mb[mc] @ M4(rotm(n, sa_ * 0.75), heads[0])
+            base = Mb[mc] @ M4(rotm(n, sa_ * float(os.environ.get('GRIP_SPLAY', '0.75'))), heads[0])
             def chain(ang):
                 m = base; P = []; Ms = []
                 for k in range(3): P.append(ap4(m, heads[k])); m = m @ M4(rotm(axes[k], ang[k]), heads[k]); Ms.append(m)
