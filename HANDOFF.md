@@ -375,3 +375,10 @@ Found with the new `tools/swing-check.js` (real trackball strokes through the ga
 - `src/world.js`: tree atlas is now 2048x2048 and images are packed at up to 512 px tall (was 640). Woods use a hardwood mix (darkened per species so the light greens do not pop) plus `forest` edge billboards further out; about 40% of in-play oaks on parkland and hills are drawn with `oakb`; houses are photo billboards (`housea`/`houseb`, 10.5 m tall; the box houses remain only as a fallback if the art is missing); reeds use the photo.
 - Perf (course-cap resaca): 73-79 draw calls, 145-219k triangles. course-cap resaca (2 holes) OK, putt-cap OK.
 
+## 2026-12-08 ~2:30 PM — From above: tree crowns, mottled rough (Steve sent a phone screenshot of the high aiming view)
+- On his phone the overhead aiming view showed side-view tree cut-outs standing up like toys, and flat dark rough with blocky edges.
+- Four more Scenario images (`golf3.ps1`): tree crowns seen from directly above -> `art/trees/topa topb toppalm topmesq` (square 320 px; topmesq and topb darkened in Python after cutting out).
+- Billboard shader: per-instance `iTop` (atlas rect of the crown; zero = none). When the camera looks down on a tree (direction to the canopy centre more than ~25-45 deg below level), the quad morphs from the upright side view to the crown laid toward the camera and the textures cross-fade (`vS`). Mapping in `addBB`: oak -> topa, oakb -> topa/topb, maple/young/poplar -> topb, palm -> toppalm, mesq -> topmesq; forest, houses, reeds and desert plants have none. The tee view is unchanged (camera low).
+- Ground: rough and deep rough get two more scales of mottling.
+- Perf unchanged (73-79 calls, 145-219k tris). course-cap resaca (2 holes) OK.
+

@@ -150,25 +150,29 @@ export function createWorld(renderer, T) {
   }
   const bbU = THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { atlas: { value: atlas }, time: { value: 0 }, lit: { value: new THREE.Color(1.05, 1.0, 0.94) } }]); bbU.atlas.value = atlas;
   const bbMat = new THREE.ShaderMaterial({ uniforms: bbU, fog: true, side: THREE.DoubleSide,
-    vertexShader: `attribute vec3 iPos; attribute vec2 iSize; attribute vec4 iUv; attribute vec3 iTint; attribute float iPhase;
-      uniform float time; varying vec2 vUv; varying vec3 vTint; varying float vH, vNear;
+    vertexShader: `attribute vec3 iPos; attribute vec2 iSize; attribute vec4 iUv; attribute vec3 iTint; attribute float iPhase; attribute vec4 iTop;
+      uniform float time; varying vec2 vUv, vUvT; varying vec3 vTint; varying float vH, vNear, vS;
       #include <fog_pars_vertex>
       void main(){
         vec3 camR = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]); vec3 right = normalize(vec3(camR.x, 0.0, camR.z) + vec3(1e-5, 0., 0.));
         float h = position.y; vec3 wp = iPos + right * position.x * iSize.x + vec3(0.0, h * iSize.y, 0.0);
         wp += right * sin(time * 1.1 + iPhase) * 0.012 * iSize.y * h * h;
+        // Dec 8 2026: looking down on a tree (the high aiming view, fly-bys) it turns into its crown seen from above, laid toward the camera
+        vec3 cen = iPos + vec3(0.0, iSize.y * 0.66, 0.0), toT = normalize(cen - cameraPosition); float s = iTop.z != 0.0 ? smoothstep(0.42, 0.72, -toT.y) : 0.0;
+        vec3 camU = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]), camRn = normalize(camR); float Dm = abs(iSize.x) * 0.92;
+        wp = mix(wp, cen + camRn * position.x * Dm + camU * (h - 0.5) * Dm, s); vS = s; vUvT = vec2(iTop.x + (position.x + 0.5) * iTop.z, iTop.y + h * iTop.w);
         vUv = vec2(iUv.x + (position.x + 0.5) * iUv.z, iUv.y + h * iUv.w); vTint = iTint; vH = h;
         // round 12b: a tree the camera is up against (its canopy centre within about a third of its width) dissolves instead of filling the screen
         float dc = length((viewMatrix * vec4(iPos + vec3(0.0, iSize.y * 0.62, 0.0), 1.0)).xyz); vNear = smoothstep(0.3 * iSize.x, 0.52 * iSize.x, dc);
         vec4 mvPosition = viewMatrix * vec4(wp, 1.0); gl_Position = projectionMatrix * mvPosition;
         #include <fog_vertex>
       }`,
-    fragmentShader: `uniform sampler2D atlas; uniform vec3 lit; varying vec2 vUv; varying vec3 vTint; varying float vH, vNear;
+    fragmentShader: `uniform sampler2D atlas; uniform vec3 lit; varying vec2 vUv, vUvT; varying vec3 vTint; varying float vH, vNear, vS;
       #include <fog_pars_fragment>
-      void main(){ if (vNear < 0.999 && vNear < fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))))) discard; vec4 t = texture2D(atlas, vUv);
+      void main(){ if (vNear < 0.999 && vNear < fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))))) discard; vec4 t = vS > 0.001 ? mix(texture2D(atlas, vUv), texture2D(atlas, vUvT), vS) : texture2D(atlas, vUv);
         // clean silhouettes: alpha sharpened to ~1 px around 0.5 so alpha-to-coverage antialiases the cut-out edge (no ragged fringe)
         float a = clamp((t.a - 0.5) / max(fwidth(t.a), 1e-3) + 0.5, 0.0, 1.0); if (a < 0.02) discard;
-        vec3 c = t.rgb * vTint * lit * mix(0.62, 1.0, smoothstep(0.0, 0.3, vH)); c = max(mix(vec3(dot(c, vec3(0.3, 0.59, 0.11))), c, 1.25), 0.0) * 1.12; // brighter, leafier canopies
+        vec3 c = t.rgb * vTint * lit * mix(mix(0.62, 1.0, smoothstep(0.0, 0.3, vH)), 0.8, vS); c = max(mix(vec3(dot(c, vec3(0.3, 0.59, 0.11))), c, 1.25), 0.0) * 1.12; // brighter, leafier canopies
         gl_FragColor = vec4(c, a);
         #include <fog_fragment>
         #include <tonemapping_fragment>
@@ -181,7 +185,7 @@ export function createWorld(renderer, T) {
     // mesquite uses the tidy canopy cut-out (art/trees/mesq_tidy.webp) when present: the photo mesquite read as noisy twigs
     const [skyImg, oak, mesq, palm] = await Promise.all([loadImg(tex.sky), loadImg(trees.oak), loadImg(trees.mesq_tidy || trees.mesquite), loadImg(trees.palm)]);
     // Dec 8 2026 realism: AI-made cut-outs (Scenario, Steve's account): hardwoods for the woods, a forest edge, two houses, pond reeds
-    const XN = ['oakb', 'maple', 'poplar', 'young', 'forest', 'housea', 'houseb', 'reedsp'], XI = await Promise.all(XN.map(k => loadImg(trees[k]))), EX = {}; XN.forEach((k, i) => { if (XI[i]) EX[k] = XI[i]; });
+    const XN = ['oakb', 'maple', 'poplar', 'young', 'forest', 'housea', 'houseb', 'reedsp', 'topa', 'topb', 'toppalm', 'topmesq'], XI = await Promise.all(XN.map(k => loadImg(trees[k]))), EX = {}; XN.forEach((k, i) => { if (XI[i]) EX[k] = XI[i]; });
     const st = new THREE.Texture(skyImg || skyFallback()); st.colorSpace = THREE.SRGBColorSpace; st.minFilter = THREE.LinearFilter; st.generateMipmaps = false; st.needsUpdate = true; skyU.skyTex.value = st;
     if (skyImg) { // fog, horizon and ambient colours taken from the photo itself
       const low = avgRows(skyImg, 0.9, 1.0), top = avgRows(skyImg, 0.0, 0.08), mid = avgRows(skyImg, 0.55, 0.75);
@@ -399,10 +403,10 @@ export function createWorld(renderer, T) {
         float soft = mix(0.96, 1.04, mac.r) * mix(0.98, 1.02, mac2.g);
         float fs = fwidth(sc.r) * 0.75 + 1e-4, stripe = smoothstep(-fs, fs, sc.r - 0.5);
         vec3 cF = mix(pFairD, pFairL, stripe) * dl(tFair, wp, 3.4, 12.0, 0.55) * soft;
-        vec3 cR = pRough * dl(tRough, wp, 4.0, 14.0, 0.2) * mix(0.94, 1.05, mac.g);
+        vec3 cR = pRough * dl(tRough, wp, 4.0, 14.0, 0.2) * mix(0.86, 1.1, mac.g) * mix(0.92, 1.07, texture2D(tMacro, wp / 11.).r); // (Dec 8 2026: more mottling, so rough is not one flat colour from the air)
         float cut = clamp((0.3167 - sc.a) / max(fwidth(sc.a) * 1.2, 0.004) * 0.5 + 0.5, 0.0, 1.0) * step(sc.a, 0.99);
         cR = mix(cR, pCut * dl(tFair, wp, 3.4, 12.0, 0.4) * soft, cut);
-        vec3 cD = pDeep * dl(tDeep, wp, 5.0, 17.0, 0.25) * mix(0.92, 1.06, mac.r) * mix(0.96, 1.04, mac2.b);
+        vec3 cD = pDeep * dl(tDeep, wp, 5.0, 17.0, 0.25) * mix(0.84, 1.12, mac.r) * mix(0.88, 1.1, mac2.b) * mix(0.9, 1.08, texture2D(tMacro, wp / 13.).g) * vec3(1.04, 1.0, 0.92);
         float ovK = 0.0;
         vec3 ovC = ovCol * mix(0.85, 1.12, mac2.g);
         if (ovMode > 0.5 && ovMode < 1.5) { // drifts of bluebonnets (blue to violet, mottled through the grass) with a little red paintbrush among them
@@ -474,8 +478,8 @@ export function createWorld(renderer, T) {
     W.terrainMat = tm;
     const terrain = new THREE.Mesh(tg, tm); terrain.receiveShadow = true; terrain.name = 'terrain'; holeGroup.add(terrain); W.terrain = terrain;
     // -- billboards (trees, brush, reeds, tufts, far ridges): one instanced draw from the atlas
-    const BB = { pos: [], size: [], uv: [], tint: [], ph: [], n: 0, groups: {} };
-    const addBB = (slot, x, y, z, h, tint, flip) => { const S = SLOT[slot]; if (!S) return; if (BB.clear && HOUSES.some(q => Math.hypot(x - q.x, y - q.y) < BB.clear)) return; const w = h * S.aspect; BB.pos.push(x, z, -y); BB.size.push(w, h); if (flip) BB.uv.push(S.u + S.w, S.v, -S.w, S.h); else BB.uv.push(S.u, S.v, S.w, S.h); BB.tint.push(tint[0], tint[1], tint[2]); BB.ph.push(x * 0.37 + y * 0.21); BB.n++; };
+    const BB = { pos: [], size: [], uv: [], tint: [], ph: [], top: [], n: 0, groups: {} };
+    const addBB = (slot, x, y, z, h, tint, flip) => { const S = SLOT[slot]; if (!S) return; if (BB.clear && HOUSES.some(q => Math.hypot(x - q.x, y - q.y) < BB.clear)) return; const w = h * S.aspect; BB.pos.push(x, z, -y); BB.size.push(w, h); if (flip) BB.uv.push(S.u + S.w, S.v, -S.w, S.h); else BB.uv.push(S.u, S.v, S.w, S.h); BB.tint.push(tint[0], tint[1], tint[2]); BB.ph.push(x * 0.37 + y * 0.21); const tk = { oak: 'topa', oakb: flip ? 'topb' : 'topa', maple: 'topb', young: 'topb', poplar: 'topb', palm: 'toppalm', mesq: 'topmesq' }[slot], T2 = tk && SLOT[tk]; if (T2) BB.top.push(T2.u, T2.v, T2.w, T2.h); else BB.top.push(0, 0, 0, 0); BB.n++; };
     const group = (k, fn) => { const n0 = BB.n; fn(); BB.groups[k] = [n0, BB.n]; };
     const tintOf = (k) => { const v = 0.96 + r() * 0.18; return k === 'mesq' ? [v * 1.0, v * 1.04, v * 0.82] : k === 'palm' ? [v, v * 1.02, v * 0.9] : [v * 0.94, v * 1.06, v * 0.86]; };
     group('trees', () => H.trees.forEach(t => { const k = t.type === 'mesq' ? 'mesq' : t.type === 'oak' && SLOT.oakb && !links && TH !== 'desert' && ((t.x * 7.3 + t.y * 3.1) % 2 + 2) % 2 < 0.8 ? 'oakb' : t.type, ht = (t.cz + t.Rz) * (k === 'palm' ? 1.0 : 1.04); addBB(k, t.x, t.y, hAt(t.x, t.y) - 0.15, ht, tintOf(k), r() < 0.5); }));
@@ -527,7 +531,7 @@ export function createWorld(renderer, T) {
     group('ridge', () => { if (links || TH === 'desert') return; for (let j = 0; j < 2; j++) for (let i = 0; i < (j ? 700 : 900); i++) { const a = r() * 6.283, rr2 = rings[j] - r() * 60, x = cxh + Math.cos(a) * rr2, y = cyh + Math.sin(a) * rr2, base = crest(j, a) * (0.4 + 0.6 * (1 - (rings[j] - rr2) / 60)) - 2; const tp = r() < 0.6 ? 'oak' : 'mesq'; addBB(tp, x, y, base, (j ? 16 : 11) * (0.8 + r() * 0.5), [0.8, 0.92, 0.76], r() < 0.5); } });
     group('tuft', () => {});
     const ig = new THREE.InstancedBufferGeometry(); const pq = new THREE.PlaneGeometry(1, 1); pq.translate(0, 0.5, 0); ig.index = pq.index; ig.setAttribute('position', pq.attributes.position);
-    ig.setAttribute('iPos', new THREE.InstancedBufferAttribute(new Float32Array(BB.pos), 3)); ig.setAttribute('iSize', new THREE.InstancedBufferAttribute(new Float32Array(BB.size), 2)); ig.setAttribute('iUv', new THREE.InstancedBufferAttribute(new Float32Array(BB.uv), 4)); ig.setAttribute('iTint', new THREE.InstancedBufferAttribute(new Float32Array(BB.tint), 3)); ig.setAttribute('iPhase', new THREE.InstancedBufferAttribute(new Float32Array(BB.ph), 1));
+    ig.setAttribute('iPos', new THREE.InstancedBufferAttribute(new Float32Array(BB.pos), 3)); ig.setAttribute('iSize', new THREE.InstancedBufferAttribute(new Float32Array(BB.size), 2)); ig.setAttribute('iUv', new THREE.InstancedBufferAttribute(new Float32Array(BB.uv), 4)); ig.setAttribute('iTop', new THREE.InstancedBufferAttribute(new Float32Array(BB.top), 4)); ig.setAttribute('iTint', new THREE.InstancedBufferAttribute(new Float32Array(BB.tint), 3)); ig.setAttribute('iPhase', new THREE.InstancedBufferAttribute(new Float32Array(BB.ph), 1));
     ig.instanceCount = BB.n; const bbm = new THREE.Mesh(ig, bbMat); bbm.frustumCulled = false; holeGroup.add(bbm); W.bb = { mesh: bbm, groups: BB.groups, n: BB.n };
     // ridge hills (behind their trees)
     const hr = [], hc = [], hcol = (TH === 'desert' ? ['#a85e3c', '#b98263', '#c5a99c'] : ['#2f5f22', '#3f7040', '#78a0b4']).map(c => new THREE.Color(c));
