@@ -608,6 +608,145 @@
         trees: { n: 140, lines: 1, mix: { oak: 0.85, mesq: 0.15 }, keep: [], rows: [] },
         walls: [0, 6],
         ob: 56, elev: { a: 3, trend: 7 }
+      },
+      // ---------------- ARROYO SECO 1-9 (Dec 8 2026; original desert TARGET course. Steve: "make more challenging courses where you need these type of
+      // swings". Fairway islands, a creek (a wide pool at each elbow stops the drive short of the corner), and buttes 45 m tall on the corners,
+      // placed by /tmp/arr tools so the straight line from the lay-up is blocked: the efficient route needs a hook or a slice.
+      // palmRows: palms along the creek banks (off the fairway).
+      { // 1 — lay up short of the creek, hook the approach round the butte
+        name: 'Cholla Gate', par: 4, blurb: 'Lay up short of the creek, then hook the approach round the butte.', seed: 5101, theme: 'desert', arroyo: 1, tee: [0, 0, 0], teeElev: 3,
+        route: [[0, 20, 9], [0, 130, 15], [0, 215, 16], [-4, 272, 13], [-50, 280, 12], [-100, 286, 11], [-115, 288, 9]],
+        green: { c: [-130, 290], rx: 14, ry: 12, rot: 0.1, tilt: [0.01, 0.008], und: 0.1, elev: 0.6 },
+        pins: [[-128, 291], [-136, 287], [-124, 295]],
+        bunkers: [[-114, 305, 4.5, 7, 0.4, 1], [-150, 290, 4, 7, 0, 1], [20, 200, 7, 4.5, 0.2, 1]],
+        waste: [[-28, 140, 8, 30, 0.1], [0, 95, 24, 6, 0]],
+        water: { shapes: [[0, 244, 26, 17, 0]], depth: 1.2 }, palmsAt: [[-31,  234],  [-31,  244],  [-31,  254],  [31,  234],  [31,  244],  [31,  254]],
+        path: [[20, 8], [28, 120], [34, 220], [30, 300], [-40, 306], [-100, 310]],
+        trees: { n: 40, mix: { mesq: 1 }, keep: [], rows: [], palmRows: [[[-26, 220], [26, 220]], [[-26, 268], [26, 268]]] },
+        walls: [16, 16],
+        mesas: [[-64, 241.5, 20, 20, 0, 45], [0, -14, 22, 26, 0, 3]],
+        ob: 58,
+        elev: { a: 1.5, trend: 0 }
+      },
+      { // 2 — lay up short of the creek, cut the approach round the butte
+        name: 'Hanging Wash', par: 4, blurb: 'Lay up short of the creek, then cut the approach round the butte.', seed: 5202, theme: 'desert', arroyo: 1, tee: [0, 0, 0], teeElev: 3,
+        route: [[0, 20, 9], [2, 130, 15], [4, 205, 16], [8, 262, 13], [50, 270, 12], [90, 276, 11], [105, 278, 9]],
+        green: { c: [118, 280], rx: 14, ry: 12, rot: -0.1, tilt: [-0.01, 0.008], und: 0.1, elev: 0.6 },
+        pins: [[120, 282], [112, 276], [126, 285]],
+        bunkers: [[104, 264, 4.5, 7, -0.3, 1], [136, 288, 4, 7, 0.2, 1], [-16, 190, 7, 4.5, -0.2, 1]],
+        waste: [[100, 306, 34, 6, 0.05], [26, 110, 8, 26, -0.1]],
+        water: { shapes: [[4, 234, 26, 17, 0]], depth: 1.2 }, palmsAt: [[35,  224],  [35,  234],  [35,  244]],
+        path: [[-18, 8], [-26, 120], [-30, 220], [-24, 290], [50, 296], [100, 300]],
+        trees: { n: 40, mix: { mesq: 1 }, keep: [], rows: [], palmRows: [[[-22, 210], [30, 210]], [[-22, 258], [30, 258]]] },
+        walls: [16, 16],
+        mesas: [[59.3, 234.5, 20, 20, 0, 45], [0, -14, 22, 26, 0, 3]],
+        ob: 58,
+        elev: { a: 1.5, trend: 1 }
+      },
+      { // 3 — par 3, the green hidden behind a butte: draw it round
+        name: 'Hidden Tank', par: 3, blurb: 'The green hides behind the rock. Start it right and draw it home.', seed: 5303, theme: 'desert', arroyo: 1, tee: [0, 0, 0], teeElev: 2, fairStart: 112,
+        route: [[0, 10, 7], [16, 60, 6], [6, 118, 9], [-20, 136, 11]],
+        green: { c: [-32, 150], rx: 13, ry: 11, rot: 0.2, tilt: [0.008, 0.01], und: 0.08, elev: 0.6 },
+        pins: [[-32, 151], [-38, 147], [-27, 155]],
+        bunkers: [[-50, 155, 4, 7, 0.1, 1], [-20, 166, 4.5, 6, -0.2, 1]],
+        waste: [[-24, 128, 20, 5, 0.3]],
+        water: null,
+        path: [[16, 6], [32, 60], [26, 120], [6, 170]],
+        trees: { n: 30, mix: { mesq: 1 }, keep: [], rows: [] },
+        walls: [12, 12],
+        mesas: [[-22.5, 86.2, 12, 12, 0, 45]],
+        ob: 50,
+        elev: { a: 1, trend: 0 }
+      },
+      { // 4 — par 5 S-bend: slice round the first butte, draw round the second
+        name: 'Twin Buttes', par: 5, blurb: 'Over the creek, slice round the first butte, draw round the second.', seed: 5404, theme: 'desert', arroyo: 1, tee: [0, 0, 0], teeElev: 3,
+        route: [[0, 20, 9], [0, 130, 15], [0, 210, 16], [6, 262, 13], [50, 276, 13], [95, 300, 13], [110, 350, 12], [100, 410, 12], [82, 444, 11], [74, 458, 9]],
+        green: { c: [64, 474], rx: 15, ry: 12, rot: 0.3, tilt: [0.008, 0.012], und: 0.12, elev: 0.8 },
+        pins: [[66, 476], [58, 470], [72, 480]],
+        bunkers: [[84, 484, 4.5, 7, -0.2, 1], [48, 488, 4, 6, 0.3, 1], [134, 330, 7, 4.5, 0.3, 1]],
+        waste: [[-24, 150, 8, 30, 0]],
+        water: { shapes: [[0, 238, 26, 17, 0], [30, 470, 8, 14, 0.2]], depth: 1.2 }, palmsAt: [[-31,  228],  [-31,  238],  [-31,  248],  [31,  228],  [31,  238],  [31,  248],  [17,  462],  [17,  470],  [17,  478],  [43,  462],  [43,  470],  [43,  478]],
+        path: [[-18, 8], [-26, 120], [-34, 230], [-30, 300], [40, 302], [76, 330], [48, 380], [44, 440]],
+        trees: { n: 50, mix: { mesq: 1 }, keep: [], rows: [], palmRows: [[[-26, 214], [26, 214]], [[22, 449], [38, 449]], [[-26, 262], [26, 262]], [[22, 491], [38, 491]]] },
+        walls: [16, 16],
+        mesas: [[49.9, 260, 18, 18, 0, 45], [75.5, 409.2, 16, 16, 0, 45], [0, -14, 22, 26, 0, 1.5]],
+        ob: 60,
+        elev: { a: 2, trend: -1.5 }
+      },
+      { // 5 — lay up short of the creek, fade round the butte; creek right of the green
+        name: 'Creek Bend', par: 4, blurb: 'Lay up short of the creek, fade it round the butte. Too much and the creek again.', seed: 5505, theme: 'desert', arroyo: 1, tee: [0, 0, 0], teeElev: 3,
+        route: [[0, 20, 9], [-2, 130, 15], [-2, 210, 16], [2, 264, 13], [46, 276, 12], [80, 290, 10]],
+        green: { c: [94, 300], rx: 14, ry: 12, rot: -0.2, tilt: [-0.008, 0.01], und: 0.1, elev: 0.6 },
+        pins: [[95, 302], [88, 296], [100, 306]],
+        bunkers: [[78, 314, 4.5, 7, 0.3, 1], [14, 176, 7, 4.5, 0.2, 1]],
+        waste: [[-30, 120, 8, 26, 0.05]],
+        water: { shapes: [[-2, 240, 26, 17, 0], [122, 300, 6, 22, 0.15]], depth: 1.2 }, palmsAt: [[-33,  230],  [-33,  240],  [-33,  250],  [29,  230],  [29,  240],  [29,  250],  [111,  287],  [111,  300],  [111,  313],  [133,  287],  [133,  300],  [133,  313]],
+        path: [[-18, 8], [-26, 120], [-36, 215], [-36, 275], [-20, 296], [40, 300], [60, 316]],
+        trees: { n: 40, mix: { mesq: 1 }, keep: [], rows: [], palmRows: [[[-28, 216], [24, 216]], [[116, 271], [128, 271]], [[-28, 264], [24, 264]], [[116, 329], [128, 329]]] },
+        walls: [16, 22],
+        mesas: [[44.4, 251, 20, 20, 0, 45], [0, -14, 22, 26, 0, 3]],
+        ob: 58,
+        elev: { a: 1.5, trend: -1 }
+      },
+      { // 6 — par 3, the green right of a butte: fade it in
+        name: 'Rattlesnake', par: 3, blurb: 'Rock on the line, green to the right of it. Fade it in.', seed: 5606, theme: 'desert', arroyo: 1, tee: [0, 0, 0], teeElev: 2, fairStart: 122,
+        route: [[0, 10, 7], [-14, 60, 6], [-4, 128, 9], [22, 150, 11]],
+        green: { c: [34, 166], rx: 13, ry: 11, rot: -0.2, tilt: [-0.008, 0.01], und: 0.08, elev: 0.6 },
+        pins: [[34, 167], [28, 162], [40, 171]],
+        bunkers: [[52, 172, 4, 7, -0.2, 1], [22, 182, 4.5, 6, 0.3, 1]],
+        waste: [[26, 140, 20, 5, -0.3]],
+        water: null,
+        path: [[-16, 6], [-32, 60], [-26, 130], [0, 186]],
+        trees: { n: 30, mix: { mesq: 1 }, keep: [], rows: [] },
+        walls: [12, 12],
+        mesas: [[23.6, 95.5, 12, 12, 0, 45]],
+        ob: 50,
+        elev: { a: 1, trend: 0 }
+      },
+      { // 7 — carry the wash, then bend one round the butte and over the creek
+        name: 'Island Hop', par: 4, blurb: 'Carry the wash to the island, then bend one round the butte and over the creek.', seed: 5707, theme: 'desert', arroyo: 1, tee: [0, 0, 0], teeElev: 4,
+        route: [[0, 20, 9], [2, 140, 14], [0, 220, 15], [-4, 300, 13], [-6, 340, 10]],
+        green: { c: [-8, 356], rx: 14, ry: 12, rot: 0, tilt: [0.008, 0.01], und: 0.1, elev: 0.6 },
+        pins: [[-8, 358], [-14, 352], [-2, 362]],
+        bunkers: [[-26, 350, 4.5, 7, 0.1, 1], [10, 366, 4.5, 6, -0.2, 1]],
+        waste: [[0, 112, 30, 9, 0]],
+        water: { shapes: [[-4, 262, 28, 5, 0.05]], depth: 1.2 }, palmsAt: [[-37,  259],  [-37,  262],  [-37,  265],  [29,  259],  [29,  262],  [29,  265]],
+        path: [[18, 8], [30, 120], [32, 220], [30, 300], [20, 360]],
+        trees: { n: 40, mix: { mesq: 1 }, keep: [], rows: [], palmRows: [[[-32, 250], [24, 250]], [[-32, 274], [24, 274]]] },
+        walls: [12, 12],
+        mesas: [[-5.5, 288.9, 15, 15, 0, 45], [0, -14, 22, 26, 0, 2]],
+        ob: 52,
+        elev: { a: 1.5, trend: -1.5 }
+      },
+      { // 8 — par 5: hook round the first butte, fade round the second
+        name: 'Long Arroyo', par: 5, blurb: 'Lay up short of the creek, hook round the first butte, fade round the second.', seed: 5808, theme: 'desert', arroyo: 1, tee: [0, 0, 0], teeElev: 3,
+        route: [[0, 20, 9], [4, 140, 15], [2, 215, 16], [-4, 270, 13], [-50, 284, 13], [-90, 330, 12], [-100, 400, 12], [-102, 440, 10]],
+        green: { c: [-104, 458], rx: 15, ry: 12, rot: 0.2, tilt: [0.01, 0.01], und: 0.12, elev: 0.8 },
+        pins: [[-102, 460], [-110, 454], [-100, 465]],
+        bunkers: [[-86, 470, 4.5, 7, 0.2, 1], [-124, 452, 4, 7, 0, 1], [-14, 188, 7, 4.5, 0.2, 1]],
+        waste: [[30, 140, 8, 28, 0]],
+        water: { shapes: [[2, 244, 26, 17, 0]], depth: 1.2 }, palmsAt: [[-29,  234],  [-29,  244],  [-29,  254],  [33,  234],  [33,  244],  [33,  254]],
+        path: [[18, 8], [26, 140], [30, 230], [26, 300], [-30, 320], [-66, 400], [-76, 450]],
+        trees: { n: 50, mix: { mesq: 1 }, keep: [], rows: [], palmRows: [[[-24, 220], [28, 220]], [[-24, 268], [28, 268]]] },
+        walls: [16, 16],
+        mesas: [[-36.4, 255.5, 18, 18, 0, 45], [-85.1, 385.1, 14, 14, 0, 45], [0, -14, 22, 26, 0, 1.5]],
+        ob: 60,
+        elev: { a: 2, trend: -1.5 }
+      },
+      { // 9 — lay up short of the creek, fade round the last butte; water short of the green
+        name: 'Last Bend', par: 4, blurb: 'Lay up short of the creek, fade round the last butte. Water waits short of the green.', seed: 5909, theme: 'desert', arroyo: 1, tee: [0, 0, 0], teeElev: 3,
+        route: [[0, 20, 9], [0, 130, 15], [0, 212, 16], [6, 266, 13], [50, 278, 12], [88, 288, 10]],
+        green: { c: [104, 296], rx: 14, ry: 12, rot: -0.1, tilt: [-0.01, 0.01], und: 0.1, elev: 0.6 },
+        pins: [[106, 298], [98, 292], [110, 300]],
+        bunkers: [[120, 308, 4.5, 7, -0.2, 1], [88, 312, 4, 6, 0.2, 1]],
+        waste: [[-26, 130, 8, 26, 0]],
+        water: { shapes: [[0, 240, 26, 17, 0], [108, 270, 12, 5, 0.1]], depth: 1.2 }, palmsAt: [[-31,  230],  [-31,  240],  [-31,  250],  [31,  230],  [31,  240],  [31,  250],  [91,  267],  [91,  270],  [91,  273],  [125,  267],  [125,  270],  [125,  273]],
+        path: [[-18, 8], [-26, 120], [-28, 225], [-24, 296], [50, 302], [80, 318]],
+        trees: { n: 40, mix: { mesq: 1 }, keep: [], rows: [], palmRows: [[[-26, 216], [26, 216]], [[96, 258], [120, 258]], [[-26, 264], [26, 264]], [[96, 282], [120, 282]]] },
+        walls: [16, 16],
+        mesas: [[51.3, 247.1, 20, 20, 0, 45], [0, -14, 22, 26, 0, 3]],
+        ob: 58,
+        elev: { a: 1.5, trend: 0 }
       }
     ]
   };
@@ -622,7 +761,9 @@
     bluffs: { key: 'bluffs', name: 'Bluebonnet Bluffs', short: 'BLUEBONNET BLUFFS', holes: [27, 28, 29, 30, 31, 32, 33, 34, 35], level: 'Hills', blurb: 'Hill Country: a clear river, limestone bluffs, big live oaks and bluebonnets in the long grass.' },
     west18: { key: 'west18', name: 'Mesa & Bluffs 18', short: 'MESA & BLUFFS 18', holes: [18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35], level: 'Both', blurb: 'Mesa Roja out, Bluebonnet Bluffs home: all eighteen.' },
     // Dec 8 2026: Piedra Alta (holes 36-44), an original quarry course inspired by Hill Country resort golf
-    piedra: { key: 'piedra', name: 'Piedra Alta', short: 'PIEDRA ALTA', holes: [36, 37, 38, 39, 40, 41, 42, 43, 44], level: 'Quarry', blurb: 'An old limestone quarry in the Hill Country: big drops from high tees, short risk-reward holes, roller coasters on the skyline.' }
+    piedra: { key: 'piedra', name: 'Piedra Alta', short: 'PIEDRA ALTA', holes: [36, 37, 38, 39, 40, 41, 42, 43, 44], level: 'Quarry', blurb: 'An old limestone quarry in the Hill Country: big drops from high tees, short risk-reward holes, roller coasters on the skyline.' },
+    // Dec 8 2026: Arroyo Seco (holes 45-53), an original desert target course where the buttes on the corners make you shape shots
+    arroyo: { key: 'arroyo', name: 'Arroyo Seco', short: 'ARROYO SECO', holes: [45, 46, 47, 48, 49, 50, 51, 52, 53], level: 'Target', blurb: 'Desert target golf: fairway islands, dry washes and a creek, and buttes on the corners. Hooks and slices required.' }
   };
   function mcourseKey(c) { return Object.prototype.hasOwnProperty.call(MCOURSES, c) ? c : null; }
   // what to call a lie on this hole: off the grass on a desert hole it is desert, not deep rough (it plays the same)
@@ -1125,6 +1266,7 @@
     if (gq < 1) return 'green';
     var bk = o === 'nobunker' ? null : bunkerAt(H, x, y);
     if (bk && bk.q < 1) return 'sand';
+    if (D.arroyo && D.mesas) for (var mi = 0; mi < D.mesas.length; mi++) { var M = D.mesas[mi]; if (M[5] >= 10 && ell([M[0], M[1], M[2] + 3, M[3] + 3, M[4]], x, y) < 1) return 'deep'; } // Arroyo Seco: the fairway wraps round a butte (none on its sides or top)
     if (gq < 1 + 1.6 / H.gMin) return 'fringe';
     var tdx = x - H.tee.x, tdy = y - H.tee.y, ch = Math.cos(H.teeHead), sh = Math.sin(H.teeHead);
     if (Math.abs(tdx * ch - tdy * sh) < 5 && Math.abs(tdx * sh + tdy * ch - 2) < 6) return 'tee';
@@ -1159,7 +1301,7 @@
       return true;
     }
     function pick() { var u = r(), a = 0; for (var k in T.mix) { a += T.mix[k]; if (u < a) return k; } return 'mesq'; }
-    (D.palmsAt || []).forEach(function (p) { out.push(mkTree('palm', p[0], p[1], 0.9 + r() * 0.3)); });
+    (D.palmsAt || []).forEach(function (p) { var sc = 0.9 + r() * 0.3; if (D.arroyo) { var pg = gradAt(H, p[0], p[1]), ps = surfaceAt(H, p[0], p[1]); if (pg[0] * pg[0] + pg[1] * pg[1] > 0.2 || ps === 'water' || ps === 'path' || ps === 'fairway') return; } out.push(mkTree('palm', p[0], p[1], sc)); }); // Arroyo Seco: no palm on a steep bank or in play
     (T.palmRows || []).forEach(function (row) { for (var i = 0; i < row.length - 1; i++) { var a = row[i], c = row[i + 1], L = Math.hypot(c[0] - a[0], c[1] - a[1]); for (var d = 0; d < L; d += 13) { var t = d / L, x = lerp(a[0], c[0], t) + gauss(r) * 0.8, y = lerp(a[1], c[1], t) + gauss(r) * 0.8; if (ok(x, y, 6)) out.push(mkTree('palm', x, y, 0.95 + r() * 0.25)); } } }); // round 13: a planted row of palms
     (T.rows || []).forEach(function (row) { for (var i = 0; i < row.length - 1; i++) { var a = row[i], c = row[i + 1], L = Math.hypot(c[0] - a[0], c[1] - a[1]); for (var d = 0; d < L; d += 8) { var t = d / L, x = lerp(a[0], c[0], t) + gauss(r) * 2.5, y = lerp(a[1], c[1], t) + gauss(r) * 3; if (ok(x, y)) out.push(mkTree(r() < 0.6 ? 'oak' : 'mesq', x, y, 0.85 + r() * 0.35)); } } });
     // tree lines framing the hole: both sides of the route, beyond the rough (links holes have none: dunes frame them)
