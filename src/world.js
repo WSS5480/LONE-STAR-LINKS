@@ -54,6 +54,12 @@ function drawnPear() { const c = document.createElement('canvas'); c.width = 280
   P.sort((a, b2) => a[1] - b2[1]).forEach(q => pad(q[0], q[1], q[2], q[3], q[4]));
   P.slice(0, 7).forEach(q => { x.fillStyle = R() < 0.6 ? '#b3386a' : '#e8c23a'; x.beginPath(); x.arc(q[0] + (R() - 0.5) * 12, q[1] - q[3] * 0.92, 4.2, 0, 6.283); x.fill(); });
   return c; }
+// Dec 8 2026 (realism stage 2): a clump of reeds / cattails for the water's edge
+function drawnReeds() { const c = document.createElement('canvas'); c.width = 220; c.height = 260; const x = c.getContext('2d'), R = rnd(5821); x.lineCap = 'round';
+  for (let i = 0; i < 150; i++) { const x0 = 110 + (R() - 0.5) * 150, len = 90 + R() * 160, bend = (R() - 0.5) * 60, y0 = 258; x.strokeStyle = ['#5b7a34', '#6f8f3e', '#4b6a2c', '#87a24c', '#7a8f45', '#a0ae5e'][(R() * 6) | 0]; x.lineWidth = 1.6 + R() * 2.4;
+    x.beginPath(); x.moveTo(x0, y0); x.quadraticCurveTo(x0 + bend * 0.3, y0 - len * 0.6, x0 + bend, y0 - len); x.stroke();
+    if (R() < 0.12) { x.strokeStyle = '#5a3d22'; x.lineWidth = 6; x.beginPath(); x.moveTo(x0 + bend * 0.92, y0 - len * 0.92); x.lineTo(x0 + bend * 0.97, y0 - len * 0.78); x.stroke(); } }
+  return c; }
 // round 12 (main course): a fine 0.25 m mesh round every bunker. Coarse cells that touch a bunker (sand, face or lip) are split into
 // S x S sub-cells on the exact engine height; where a split cell meets a plain one, the edge points lie on the plain cell's straight
 // edge, so the meshes meet with no crack. Shared corner/edge vertices are reused (smooth normals). Every vertex also carries the bunker
@@ -180,7 +186,7 @@ export function createWorld(renderer, T) {
       skyU.skyLow.value.copy(low); skyU.skyTop.value.copy(top); skyU.skyGnd.value.copy(low.clone().lerp(new THREE.Color('#7d7a58'), 0.5));
       scene.fog.color.copy(low.clone().lerp(mid, 0.55).lerp(new THREE.Color('#9fc4e8'), 0.6)); skyU.skyLow.value.lerp(new THREE.Color('#9fc4e8'), 0.5); hemi.color.copy(mid.clone().lerp(top, 0.3));
     }
-    pack({ oak: oak || drawnTree('oak'), mesq: mesq || drawnTree('mesq'), palm: palm || drawnTree('palm'), yucca: drawnYucca(), pear: drawnPear() });
+    pack({ oak: oak || drawnTree('oak'), mesq: mesq || drawnTree('mesq'), palm: palm || drawnTree('palm'), yucca: drawnYucca(), pear: drawnPear(), reeds: drawnReeds() });
     W.photoTrees = !!(oak && mesq && palm);
   };
   W.applyArt = () => { if (W.terrainMat) W.terrainMat.needsUpdate = true; };
@@ -401,7 +407,7 @@ export function createWorld(renderer, T) {
           float drift = smoothstep(0.52 - ovBias, 0.6 - ovBias, mac2.r) * smoothstep(0.4 - ovBias, 0.52 - ovBias, mac.g), clump = texture2D(tMacro, wp / 9.7).r, spk = mac2.b;
           ovK = drift * mix(0.3, 0.8, smoothstep(0.38, 0.62, clump)) * mix(0.75, 1.0, spk);
           ovC = mix(ovCol, ovCol2, smoothstep(0.5, 1.0, spk) * 0.7) * mix(0.9, 1.1, mac2.g);
-          float pb = smoothstep(0.68, 0.74, mac2.g) * drift; ovC = mix(ovC, vec3(0.72, 0.1, 0.03), pb);
+          float pb = smoothstep(0.7, 0.74, mac2.g) * drift * step(0.62, texture2D(tMacro, wp / 2.1).g) * 0.7; ovC = mix(ovC, vec3(0.66, 0.16, 0.06), pb);
         } else if (ovMode > 1.5) ovK = smoothstep(0.58, 0.64, texture2D(tMacro, wp / 19.).r) * 0.8;
         cD = mix(cD, ovC, ovK);
         vec3 cS = pSand * dl(tSand, wp, 3.0, 9.0, 0.3);
@@ -419,8 +425,12 @@ export function createWorld(renderer, T) {
         col = mix(col, farRough > 0.5 ? cR : farC, far);
         if (rockOn > 0.5) {
           float upN = dot(normalize(vNormal), normalize(viewMatrix[1].xyz)), steep = 1.0 - smoothstep(0.7, 0.9, upN);
-          float band = sin(vWy * 1.9 + mac2.r * 2.5 + mac.g * 4.0) * 0.5 + 0.5;
-          vec3 rk3 = mix(rockA, rockB, smoothstep(0.3, 0.7, band)) * mix(0.88, 1.08, mac2.g) * dl(tSand, wp, 3.0, 9.0, 0.5);
+          // rock textured from the side (projected along the face, not from above, so it does not smear down a cliff): fractured, thin strata
+          vec3 nWd = (vec4(normalize(vNormal), 0.) * viewMatrix).xyz; float axw = abs(nWd.x), azw = abs(nWd.z), bw2 = axw / (axw + azw + 1e-3);
+          vec2 uA = vec2(wp.y, vWy), uB = vec2(wp.x, vWy);
+          float tx1 = mix(texture2D(tMacro, uB / 23.).r, texture2D(tMacro, uA / 23.).r, bw2), tx2 = mix(texture2D(tMacro, uB / 6.1).g, texture2D(tMacro, uA / 6.1).g, bw2), tx3 = mix(texture2D(tMacro, uB / 1.7).b, texture2D(tMacro, uA / 1.7).b, bw2);
+          float band = sin(vWy * 1.15 + tx1 * 7.0 + tx2 * 2.0) * 0.5 + 0.5, crack = smoothstep(0.4, 0.33, tx2) * (ovMode > 0.5 && ovMode < 1.5 ? 0.35 : 0.8);
+          vec3 rk3 = mix(rockA, rockB, smoothstep(0.25, 0.85, band) * 0.45) * (0.72 + 0.5 * tx1) * mix(1.0, 0.6, crack) * mix(0.9, 1.08, tx3);
           #if NUM_DIR_LIGHTS > 0
           rk3 *= mix(1.9, 1.0, clamp(dot(normalize(vNormal), directionalLights[0].direction) * 2.0, 0.0, 1.0));
           #endif
@@ -463,18 +473,30 @@ export function createWorld(renderer, T) {
     const terrain = new THREE.Mesh(tg, tm); terrain.receiveShadow = true; terrain.name = 'terrain'; holeGroup.add(terrain); W.terrain = terrain;
     // -- billboards (trees, brush, reeds, tufts, far ridges): one instanced draw from the atlas
     const BB = { pos: [], size: [], uv: [], tint: [], ph: [], n: 0, groups: {} };
-    const addBB = (slot, x, y, z, h, tint, flip) => { const S = SLOT[slot]; if (!S) return; const w = h * S.aspect; BB.pos.push(x, z, -y); BB.size.push(w, h); if (flip) BB.uv.push(S.u + S.w, S.v, -S.w, S.h); else BB.uv.push(S.u, S.v, S.w, S.h); BB.tint.push(tint[0], tint[1], tint[2]); BB.ph.push(x * 0.37 + y * 0.21); BB.n++; };
+    const addBB = (slot, x, y, z, h, tint, flip) => { const S = SLOT[slot]; if (!S) return; if (BB.clear && HOUSES.some(q => Math.hypot(x - q.x, y - q.y) < BB.clear)) return; const w = h * S.aspect; BB.pos.push(x, z, -y); BB.size.push(w, h); if (flip) BB.uv.push(S.u + S.w, S.v, -S.w, S.h); else BB.uv.push(S.u, S.v, S.w, S.h); BB.tint.push(tint[0], tint[1], tint[2]); BB.ph.push(x * 0.37 + y * 0.21); BB.n++; };
     const group = (k, fn) => { const n0 = BB.n; fn(); BB.groups[k] = [n0, BB.n]; };
     const tintOf = (k) => { const v = 0.96 + r() * 0.18; return k === 'mesq' ? [v * 1.0, v * 1.04, v * 0.82] : k === 'palm' ? [v, v * 1.02, v * 0.9] : [v * 0.94, v * 1.06, v * 0.86]; };
     group('trees', () => H.trees.forEach(t => { const k = t.type === 'mesq' ? 'mesq' : t.type, ht = (t.cz + t.Rz) * (k === 'palm' ? 1.0 : 1.04); addBB(k, t.x, t.y, hAt(t.x, t.y) - 0.15, ht, tintOf(k), r() < 0.5); }));
+    // Dec 8 2026 realism stage 2: house spots in the woods beyond out of bounds (parkland and hills), and points along the water's edge
+    const HOUSES = [], WEDGE = []; W.houses = HOUSES;
+    if (!links && TH !== 'desert' && H.kind !== 'putt') { const rh = rnd(H.seed + 717), R = D.route; let acc = 0, sd = rh() < 0.5 ? -1 : 1;
+      for (let i = 0; i < R.length - 1 && HOUSES.length < 3; i++) { const a = R[i], c2 = R[i + 1], Lr = Math.hypot(c2[0] - a[0], c2[1] - a[1]), tx = (c2[0] - a[0]) / Lr, ty = (c2[1] - a[1]) / Lr;
+        for (let st = 0; st < Lr && HOUSES.length < 3; st += 10) { acc += 10; if (acc < 90) continue; const px = a[0] + tx * st, py = a[1] + ty * st;
+          for (const sgn of [sd, -sd]) { const off = D.ob + 15 + rh() * 6, x = px - ty * off * sgn, y = py + tx * off * sgn; if (Math.hypot(x - H.tee.x, y - H.tee.y) < 60 || Math.hypot(x - D.green.c[0], y - D.green.c[1]) < 55) continue;
+            const sf = G.surfaceAt(H, x, y), gr = G.gradAt(H, x, y); if (sf === 'water' || sf === 'path' || gr[0] * gr[0] + gr[1] * gr[1] > 0.02 || (D.water && G.waterQ(H, x, y) < 2) || G.corr(H, x, y).d < D.ob + 8) continue;
+            if (H.trees.filter(t => { const vx = x - px, vy = y - py, L2 = vx * vx + vy * vy, u = Math.max(0, Math.min(1, ((t.x - px) * vx + (t.y - py) * vy) / L2)); return Math.hypot(px + vx * u - t.x, py + vy * u - t.y) < (t.R || 3) * 0.7; }).length > 1) continue;
+            HOUSES.push({ x, y, face: Math.atan2(px - x, -(py - y)), w: 11 + rh() * 4, d: 9 + rh() * 3, c: rh() }); acc = 0; sd = -sgn; break; } } } }
+    if (D.water && H.kind !== 'putt' && TH !== 'desert') D.water.shapes.forEach(sh => { const n = Math.round((sh[2] + sh[3]) * 2.2); for (let k = 0; k < n; k++) { const a = k / n * 6.283; let r0 = 0; for (; r0 < 120; r0 += 0.4) { const x = sh[0] + Math.cos(a) * r0, y = sh[1] + Math.sin(a) * r0; if (G.waterQ(H, x, y) >= 1.0) { WEDGE.push([x, y, Math.cos(a), Math.sin(a)]); break; } } } });
     // reeds round the water and a dark wet edge (in the splat)
     // tidy pass (Dec 6 2026): no reeds, brush or grass tufts near play (the reference look is clean turf); groups stay as empty ranges
-    group('reeds', () => {});
+    group('reeds', () => { if (links) return; const rr = rnd(H.seed + 53); WEDGE.forEach(([x, y, ux, uy]) => { if (rr() > 0.35) return; const cc = G.corr(H, x, y); if (cc.d < cc.w + 5 || Math.hypot(x - D.green.c[0], y - D.green.c[1]) < H.gMin + 14 || Math.hypot(x - H.tee.x, y - H.tee.y) < 20) return;
+      const n = 1 + Math.floor(rr() * 3); for (let k = 0; k < n; k++) { const xx = x - ux * (0.4 + rr() * 1.2) + (rr() - 0.5) * 2, yy = y - uy * (0.4 + rr() * 1.2) + (rr() - 0.5) * 2; addBB('reeds', xx, yy, Math.max(H.waterLevel - 0.1, hAt(xx, yy) - 0.1), 1.3 + rr() * 0.9, [0.95 + rr() * 0.1, 1, 0.9], rr() < 0.5); } }); });
     group('bush', () => { if (TH !== 'desert') return; const rd = rnd(H.seed + 77); let n = 0; // desert: yucca and prickly pear out in the scrub
       for (let k = 0; k < 3000 && n < 170; k++) { const x = b.x0 + 6 + rd() * (Wd - 12), y = b.y0 + 6 + rd() * (Ld - 12), sf = G.surfaceAt(H, x, y); if (sf !== 'deep' && sf !== 'ob') continue;
         const cc = G.corr(H, x, y); if (cc.d < cc.w + 13 || cc.d > D.ob + 30 || G.segInfo([[H.tee.x, H.tee.y], D.route[0]], x, y).d < 16) continue; const gr = G.gradAt(H, x, y); if (gr[0] * gr[0] + gr[1] * gr[1] > 0.16) continue;
         const yu = rd() < 0.4; addBB(yu ? 'yucca' : 'pear', x, y, hAt(x, y) - 0.05, yu ? 2.3 + rd() * 1.5 : 0.9 + rd() * 0.6, [0.94 + rd() * 0.1, 0.96 + rd() * 0.08, 0.9 + rd() * 0.08], rd() < 0.5); n++; } });
     // dense tree lines just outside the course, layered out to ~260 m
+    BB.clear = 24;
     group('frame', () => { const rb2 = rnd(H.seed + 99);
       if (H.kind === 'putt') { // venue planting (round 11): palms along the paths between the holes and across the back, big trees well beyond the site
         lay.palms.forEach((p, k) => D.site === 'texas' && k % 2 ? addBB('mesq', p[0], p[1], hAt(p[0], p[1]) - 0.1, p[2] * 0.75, tintOf('mesq'), rb2() < 0.5) : addBB('palm', p[0], p[1], hAt(p[0], p[1]) - 0.1, p[2], tintOf('palm'), rb2() < 0.5)); // Texas Nine: palms and mesquite
@@ -490,9 +512,10 @@ export function createWorld(renderer, T) {
     group('woods', () => { if (links || TH === 'desert' || H.kind === 'putt') return; const rw = rnd(H.seed + 313), R = D.route, gC = D.green.c;
       const pts = []; for (let i = 0; i < R.length - 1; i++) { const a = R[i], c2 = R[i + 1], L = Math.hypot(c2[0] - a[0], c2[1] - a[1]); for (let s = 0; s < L; s += 5.5) pts.push([a[0] + (c2[0] - a[0]) * s / L, a[1] + (c2[1] - a[1]) * s / L, (c2[0] - a[0]) / L, (c2[1] - a[1]) / L]); }
       const e = R[R.length - 1], e0 = R[R.length - 2], eL = Math.hypot(e[0] - e0[0], e[1] - e0[1]); for (let s = 0; s < 70; s += 5.5) pts.push([gC[0] + (e[0] - e0[0]) / eL * s, gC[1] + (e[1] - e0[1]) / eL * s, (e[0] - e0[0]) / eL, (e[1] - e0[1]) / eL]);
-      const put = (x, y, hgt) => { const sf = G.surfaceAt(H, x, y); if (sf === 'water' || sf === 'green' || sf === 'sand' || sf === 'path' || sf === 'tee' || sf === 'fairway') return; const cc = G.corr(H, x, y); if (cc.d < D.ob + 2) return; if (Math.hypot(x - H.tee.x, y - H.tee.y) < 22 || Math.hypot(x - gC[0], y - gC[1]) < 48) return; const gr = G.gradAt(H, x, y); if (gr[0] * gr[0] + gr[1] * gr[1] > 0.3) return; const tp = TH === 'hills' ? (rw() < 0.9 ? 'oak' : 'mesq') : rw() < 0.86 ? 'oak' : rw() < 0.6 ? 'mesq' : 'palm'; addBB(tp, x, y, hAt(x, y) - 0.3, hgt * (tp === 'palm' ? 1.1 : 1), tintOf(tp).map(v => v * (0.86 + rw() * 0.12)), rw() < 0.5); };
+      const put = (x, y, hgt) => { const sf = G.surfaceAt(H, x, y); if (sf === 'water' || sf === 'green' || sf === 'sand' || sf === 'path' || sf === 'tee' || sf === 'fairway') return; const cc = G.corr(H, x, y); if (cc.d < D.ob + 2) return; if (Math.hypot(x - H.tee.x, y - H.tee.y) < 22 || Math.hypot(x - gC[0], y - gC[1]) < 48 || false) return; const gr = G.gradAt(H, x, y); if (gr[0] * gr[0] + gr[1] * gr[1] > 0.3) return; const tp = TH === 'hills' ? (rw() < 0.9 ? 'oak' : 'mesq') : rw() < 0.86 ? 'oak' : rw() < 0.6 ? 'mesq' : 'palm'; addBB(tp, x, y, hAt(x, y) - 0.3, hgt * (tp === 'palm' ? 1.1 : 1), tintOf(tp).map(v => v * (0.86 + rw() * 0.12)), rw() < 0.5); };
       pts.forEach(([x, y, tx, ty]) => [-1, 1].forEach(sd => { for (let row = 0; row < 3; row++) { if (rw() < 0.12) continue; const off = D.ob + 6 + row * 9 + rw() * 6, jx = (rw() - 0.5) * 4; put(x - ty * off * sd + tx * jx, y + tx * off * sd + ty * jx, 12 + rw() * 7 + row * 1.5); } }));
       for (let k = 0; k < 40; k++) { const a = Math.atan2(e[0] - e0[0], e[1] - e0[1]) + (rw() - 0.5) * 2.4, d = 60 + rw() * 40; put(gC[0] + Math.sin(a) * d, gC[1] + Math.cos(a) * d, 13 + rw() * 7); } });
+    BB.clear = 0;
     // far ridges: rings of hills with trees along the crests, hazier with distance
     const cxh = (b.x0 + b.x1) / 2, cyh = (b.y0 + b.y1) / 2, R0 = Math.max(Wd, Ld) * 0.5 + 330, rings = [R0, R0 + 420, R0 + 1100], hn = 160;
     const crest = TH === 'desert' ? (j, a) => (j === 0 ? 20 : j === 1 ? 50 : 100) * (0.2 + 0.8 * sstep(0.47, 0.53, 0.5 + 0.5 * G.fbm(Math.cos(a) * 2.6 + j * 9, Math.sin(a) * 2.6, 5, 3))) + 6 // flat-topped mesas
@@ -561,7 +584,7 @@ export function createWorld(renderer, T) {
             float sp = pow(max(dot(R, sunDir), 0.), 140.) * 1.4 + pow(max(dot(R, sunDir), 0.), 18.) * .06;
             float dd = smoothstep(0., 1.6, vD);
             vec3 base = mix(vec3(.06, .16, .16), vec3(.02, .07, .08), dd); // Dec 8 2026: dark green-teal pond water, like a real course
-            sk = mix(vec3(.05, .11, .05), sk, smoothstep(.04, .2, R.y)); // the tree line round the pond shows in the low reflection
+            sk = mix(vec3(.05, .11, .05), sk, smoothstep(.06, .34, R.y)); // the tree line round the pond shows in the low reflection
             vec3 col = mix(base, sk * 0.78, clamp(fr * 1.05 + 0.04, 0., .62)) + vec3(1., .9, .75) * sp;
             col = mix(col, vec3(.13, .24, .17), (1. - smoothstep(0., .22, vD)) * 0.5);
             float qw = fwidth(vQ) + 1e-3; gl_FragColor = vec4(col, smoothstep(-.02, .12, vD) * clamp((1.02 - vQ) / qw + 0.5, 0., 1.));
@@ -594,6 +617,29 @@ export function createWorld(renderer, T) {
       const beam = new THREE.Group(); beam.position.set(0, 3.65, 0); beam.add(box(5.4, 0.34, 0.3, red, 0.2, 0, 0)); beam.add(box(0.55, 1.5, 0.36, red, 2.95, -0.45, 0)); beam.add(box(0.95, 0.95, 0.55, blk, -2.35, -0.5, 0));
       g.add(beam); g.add(box(0.07, 3.3, 0.07, stl, 3.3, 1.7, 0)); g.add(box(1.2, 1.0, 0.9, stl, -1.9, 0.75, 0));
       g.position.copy(V3(D.jack[0], D.jack[1], hAt(D.jack[0], D.jack[1]) - 0.1)); g.rotation.y = D.jack[2] || 0.6; g.scale.setScalar(1.3); holeGroup.add(g); W.jack = beam; }
+    // Dec 8 2026 realism stage 2: houses in the woods along the hole, rock edging where water meets play and on some bunkers
+    if (HOUSES.length) { const mkTex = (wall, trim) => { const c = document.createElement('canvas'); c.width = 512; c.height = 256; const x = c.getContext('2d'); x.fillStyle = wall; x.fillRect(0, 0, 512, 256);
+        x.strokeStyle = 'rgba(0,0,0,0.08)'; x.lineWidth = 2; for (let yy = 6; yy < 256; yy += 9) { x.beginPath(); x.moveTo(0, yy); x.lineTo(512, yy); x.stroke(); }
+        const win = (wx, wy, ww, wh) => { x.fillStyle = trim; x.fillRect(wx - 5, wy - 5, ww + 10, wh + 10); const g2 = x.createLinearGradient(wx, wy, wx + ww, wy + wh); g2.addColorStop(0, '#3a4a5c'); g2.addColorStop(0.6, '#5d7086'); g2.addColorStop(1, '#2b3745'); x.fillStyle = g2; x.fillRect(wx, wy, ww, wh); x.fillStyle = trim; x.fillRect(wx + ww / 2 - 2, wy, 4, wh); x.fillRect(wx, wy + wh / 2 - 2, ww, 4); };
+        win(40, 60, 70, 80); win(150, 60, 70, 80); win(300, 60, 70, 80); win(410, 60, 70, 80); x.fillStyle = '#5b4632'; x.fillRect(232, 110, 48, 146); x.fillStyle = trim; x.fillRect(226, 104, 60, 6); x.fillRect(0, 238, 512, 18);
+        const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; };
+      const walls = [['#cdbfa6', '#f2eee6'], ['#a9a49a', '#ecebe6'], ['#d9d2c2', '#ffffff'], ['#b99f86', '#efe8dc']], roofM = L(0x4a4d52), roofM2 = L(0x5b4d43);
+      HOUSES.forEach((q, i) => { const g = new THREE.Group(), wc = walls[Math.floor(q.c * walls.length)], hh = 5.6, w = q.w, d = q.d, rh = 3.4;
+        const htx = mkTex(wc[0], wc[1]), bm = new THREE.MeshLambertMaterial({ map: htx, emissiveMap: htx, emissive: 0xffffff, emissiveIntensity: 0.3 }), body = new THREE.Mesh(new THREE.BoxGeometry(w, hh, d), bm); body.position.y = hh / 2; body.castShadow = body.receiveShadow = true; g.add(body);
+        const W2 = w / 2 + 0.5, D2 = d / 2 + 0.7, P = [-W2, 0, -D2, W2, 0, -D2, W2, rh, 0, -W2, 0, -D2, W2, rh, 0, -W2, rh, 0, -W2, 0, D2, -W2, rh, 0, W2, rh, 0, -W2, 0, D2, W2, rh, 0, W2, 0, D2, -W2, 0, -D2, -W2, rh, 0, -W2, 0, D2, W2, 0, -D2, W2, 0, D2, W2, rh, 0];
+        const rg = new THREE.BufferGeometry(); rg.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); rg.computeVertexNormals(); const roof = new THREE.Mesh(rg, q.c < 0.5 ? roofM : roofM2); roof.material.side = THREE.DoubleSide; roof.position.y = hh; roof.castShadow = true; g.add(roof);
+        if (q.c > 0.3) { const ch = box(1.1, 3.2, 1.1, L(0x8a6a55), w * 0.28, hh + 2.2, -d * 0.15); g.add(ch); }
+        if (q.c > 0.5) { const gw = w * 0.55, gar = new THREE.Mesh(new THREE.BoxGeometry(gw, hh * 0.75, d * 0.8), bm); gar.position.set(-(w / 2 + gw / 2) + 0.2, hh * 0.375, d * 0.1); gar.castShadow = true; g.add(gar); }
+        let lo = 1e9; for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1], [0, 0]]) lo = Math.min(lo, hAt(q.x + sx * w / 2, q.y + sy * d / 2));
+        g.position.copy(V3(q.x, q.y, lo - 0.2)); g.rotation.y = q.face; holeGroup.add(g);
+        const hed = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.9, 1), L(0x3f6a2c), 6), m4 = new THREE.Matrix4(); for (let k = 0; k < 6; k++) { const ax = -w / 2 + 1 + k * (w - 2) / 5, v = new THREE.Vector3(ax, 0.6, d / 2 + 1.1).applyAxisAngle(new THREE.Vector3(0, 1, 0), q.face).add(g.position); m4.compose(v, new THREE.Quaternion(), new THREE.Vector3(1.1, 0.85, 0.9)); hed.setMatrixAt(k, m4); } holeGroup.add(hed); }); }
+    if (!links && TH !== 'desert' && H.kind !== 'putt') { const RK = [], rk = rnd(H.seed + 91);
+      WEDGE.forEach(([x, y, ux, uy]) => { const cc = G.corr(H, x, y), nearG = Math.hypot(x - D.green.c[0], y - D.green.c[1]) < H.gMin + 22; if (!(nearG || cc.d < cc.w + 3)) return; for (let k = 0; k < 2; k++) { const xx = x + (rk() - 0.5) * 1.2 - ux * 0.3, yy = y + (rk() - 0.5) * 1.2 - uy * 0.3; RK.push([xx, yy, 0.28 + rk() * 0.3, H.waterLevel + 0.02]); } });
+      G.bunkersOf(H).forEach((B, bi) => { if (bi % 3 !== 1) return; const a0 = Math.atan2(H.tee.y - B.y, H.tee.x - B.x); for (let a = a0 - 0.9; a < a0 + 0.9; a += 0.09) { let r0 = 0, x = B.x, y = B.y; for (; r0 < 30; r0 += 0.15) { x = B.x + Math.cos(a) * r0; y = B.y + Math.sin(a) * r0; const e = G.bunkerAt(H, x, y); if (!e || e.b !== B || !(e.sd > 0)) break; } RK.push([x + Math.cos(a) * 0.2, y + Math.sin(a) * 0.2, 0.22 + rk() * 0.2, null]); } });
+      if (RK.length) { const im = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1, 0), new THREE.MeshLambertMaterial({ color: 0xffffff }), RK.length), m4 = new THREE.Matrix4(), q4 = new THREE.Quaternion(), e4 = new THREE.Euler(), col = new THREE.Color();
+        const pal = ['#9a8a74', '#b39c7c', '#7f7466', '#a58c6a', '#8d8578', '#c0a37a'];
+        RK.forEach(([x, y, r0, lv], i) => { const z = Math.max(hAt(x, y), lv == null ? -1e9 : lv) - r0 * 0.35; m4.compose(V3(x, y, z), q4.setFromEuler(e4.set(rk() * 3, rk() * 3, rk() * 3)), new THREE.Vector3(r0 * (1 + rk() * 0.6), r0 * 0.7, r0 * (1 + rk() * 0.4))); im.setMatrixAt(i, m4); im.setColorAt(i, col.set(pal[(rk() * pal.length) | 0])); });
+        im.castShadow = true; im.receiveShadow = true; holeGroup.add(im); } }
     // water tower silhouette far off down the line
     if (D.lighthouse) { const g = new THREE.Group(), wht = L(0xf4f2ec), red = L(0xc23a2e), dk = L(0x2b2f33); // round 13: white tower, red band, lantern room, gallery
       const tw = cyl(2.3, 1.5, 20, wht, 18); tw.position.y = 10; g.add(tw); const bd = cyl(1.92, 1.78, 3, red, 18); bd.position.y = 11; g.add(bd); const gal = cyl(2.1, 2.1, 0.3, dk, 18); gal.position.y = 20.2; g.add(gal);
