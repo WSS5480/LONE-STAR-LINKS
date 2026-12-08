@@ -568,7 +568,7 @@ export function createWorld(renderer, T) {
     const th = H.teeHead, tmG = new THREE.SphereGeometry(0.13, 12, 8);
     if (H.kind === 'putt') { const mat = new THREE.Mesh(new THREE.PlaneGeometry(0.84, 0.6), new THREE.MeshLambertMaterial({ color: 0x2f7a3a, polygonOffset: true, polygonOffsetFactor: -2 })); mat.rotation.x = -Math.PI / 2; mat.rotation.z = -th; mat.position.copy(V3(H.tee.x, H.tee.y, G.heightAt(H, H.tee.x, H.tee.y) + 0.004)); mat.receiveShadow = true; mat.userData.thin = true; holeGroup.add(mat); }
     else [-1, 1].forEach(sd => { const x = H.tee.x + Math.cos(th) * 3.2 * sd + Math.sin(th) * 2.5, y = H.tee.y - Math.sin(th) * 3.2 * sd + Math.cos(th) * 2.5; const m = new THREE.Mesh(tmG, new THREE.MeshStandardMaterial({ color: 0xb3262b, roughness: 0.45 })); m.position.copy(V3(x, y, G.heightAt(H, x, y) + 0.1)); m.castShadow = true; holeGroup.add(m); });
-    const flagG = new THREE.Group(); holeGroup.add(flagG); W.flagG = flagG;
+    const flagG = new THREE.Group(); holeGroup.add(flagG); W.flagG = flagG; W.flagPull = null;
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 2.3, 8), new THREE.MeshLambertMaterial({ map: pinTex() })); pole.position.y = 1.15; pole.castShadow = true; pole.userData.thin = true; flagG.add(pole);
     const fg = new THREE.PlaneGeometry(0.62, 0.4, 12, 4); fg.translate(0.31, 0, 0);
     const flagTex = T.flag(num); W.holeTex.push(flagTex); const flag = new THREE.Mesh(fg, new THREE.MeshLambertMaterial({ map: flagTex, side: THREE.DoubleSide })); flag.position.y = 2.08; flag.castShadow = true; flagG.add(flag); W.flag = flag; W.flagBase = fg.attributes.position.array.slice();
@@ -580,10 +580,14 @@ export function createWorld(renderer, T) {
   };
   W.setPin = (pin) => {
     const H = W.hole, z = G.heightAt(H, pin.x, pin.y), n = G.normalAt(H, pin.x, pin.y);
-    W.pin = pin; W.flagG.position.copy(V3(pin.x, pin.y, z)); W.flagG.scale.setScalar(H.kind === 'putt' ? 0.5 : 1); // putting course: a short flag that never hides the ball from the high camera
+    W.pin = pin; W.flagG.position.copy(V3(pin.x, pin.y, z)); W.flagY0 = W.flagG.position.y; W.flagG.scale.setScalar(H.kind === 'putt' ? 0.5 : 1); // putting course: a short flag that never hides the ball from the high camera
     W.cupG.position.copy(V3(pin.x, pin.y, z + 0.004)); W.cupG.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), new THREE.Vector3(n[0], n[2], -n[1]));
     if (W.gridG) W.buildGreenGrid();
   };
+  // the flag is pulled before the ball gets to the hole (Steve, Dec 7): it lifts out of the cup, tips over and fades, then stays out until the next turn
+  W.pullFlag = () => { if (!W.flagG || W.flagPull != null) return; W.flagPull = 0; W.flagX0 = W.flagG.position.x; W.flagZ0 = W.flagG.position.z; W.flagG.traverse(o => { if (o.material) { o.material.transparent = true; o.material.depthWrite = false; o.material.needsUpdate = true; } }); };
+  W.resetFlag = () => { if (!W.flagG || W.flagPull == null) return; W.flagPull = null; W.flagG.visible = true; W.flagG.position.y = W.flagY0; if (W.flagX0 != null) { W.flagG.position.x = W.flagX0; W.flagG.position.z = W.flagZ0; } W.flagG.rotation.z = 0;
+    W.flagG.traverse(o => { if (o.material) { o.material.opacity = 1; o.material.transparent = false; o.material.depthWrite = true; o.material.needsUpdate = true; } }); };
   W.buildGreenGrid = () => {
     const H = W.hole; if (!H) return;
     if (W.gridG) { W.gridG.parent && W.gridG.parent.remove(W.gridG); }
@@ -659,6 +663,9 @@ export function createWorld(renderer, T) {
     sky.position.copy(cam.position);
     // shadow box follows the camera's focus
     if (W.focus) { sun.target.position.copy(W.focus); sun.position.copy(W.focus).addScaledVector(SUN3, 150); }
+    if (W.flagPull != null && W.flagG && W.flagG.visible) { W.flagPull += dt; const u = Math.min(1, W.flagPull / 0.55), e = 1 - Math.pow(1 - u, 3), a = u < 0.45 ? 1 : 1 - (u - 0.45) / 0.55;
+      const sc = W.flagG.scale.x, ry = W.flagG.rotation.y; // lifted clear of the cup, then carried off to the side as it tips
+      W.flagG.position.y = W.flagY0 + 1.0 * sc * e; W.flagG.position.x = W.flagX0 - Math.cos(ry) * 0.7 * sc * e * e; W.flagG.position.z = W.flagZ0 + Math.sin(ry) * 0.7 * sc * e * e; W.flagG.rotation.z = -0.5 * e; W.flagG.traverse(o => { if (o.material) o.material.opacity = a; }); if (u >= 1) W.flagG.visible = false; }
     // flag waves downwind
     if (W.flag) { const ws = wind ? wind.speed : 3; if (wind) W.flagG.rotation.y = Math.atan2(wind.y, wind.x);
       const pa = W.flag.geometry.attributes.position, b0 = W.flagBase, amp = 0.03 + ws * 0.012, fr = 6 + ws * 0.9;

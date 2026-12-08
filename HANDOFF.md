@@ -271,3 +271,9 @@ Round 13 (Dec 7 2026): the full-swing game is now two nines — **Resaca Ranch**
 - Reverb is now a generated outdoor impulse response in a ConvolverNode (tree-line reflections + 1.2 s tail) instead of two delay taps.
 - `SFX.ready()` returns how many of the 10 buffers exist (debug probe). Check: blank page renders all 10 in ~0.34 s with a worst frame of 40 ms (was 90 ms in-page); in the game page, 10/10 with no page errors.
 - Decision (Dec 7 2026): keep synthesis rather than download recorded samples, because the workspace can't fetch audio sites; real CC0 recordings would be more realistic if Steve approves a download on his PC.
+
+## 2026-12-07 — Auto flag pull (Steve: "Auto pull flag before the ball hits the hole.")
+- main.js `flagPullTime(sim, h)` (set as `A.pb.pullT` at impact): the first moment the ball, under 0.4 m above the turf, is within 0.7 m of the cup, minus 0.5 s of sim time. `flagTick(pb)` fires `world.pullFlag()` + `SFX.flagPull()` in playback and in the replay; `aimStart()` and the replay start call `world.resetFlag()`.
+- world.js: the flag group lifts 1.0 m (x scale), is carried 0.7 m aside and tips 0.5 rad over 0.55 s, fading from 45%, then hides; flagFade skips while pulled.
+- Decision (Dec 7 2026): no physics change (golf.js and the server untouched). When the engine plays a ball off the flagstick (a 'pin' event, airborne only), the flag stays in, because it was in when the ball struck it.
+- `__golf.shoot(inp)` capture hook. tools/flag-check.js: 11 cases (main-course chips and putts, putting course, two pin strikes) + next-turn reset → 0 fails; holed balls always find the flag gone as they drop; it starts out about 0.9–1.7 m before the cup. Stills shots/flag-*.png.

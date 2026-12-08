@@ -212,7 +212,7 @@ function endFlyby() { const f = A.fb; if (!f) return; cam.pos.copy(f.pos); cam.t
 window.addEventListener('pointerdown', e => { if (A.mode === 'flyby' && e.target !== flyBtn) { e.stopPropagation(); e.preventDefault(); endFlyby(); } }, true); // any tap skips straight back
 function puttHud() { const pc = A.s && A.s.cid === 'putt'; ['clubBox', 'wind', 'typeBtn'].forEach(id => { const e = document.getElementById(id); if (e) e.style.visibility = pc ? 'hidden' : ''; }); mapBtn.style.display = pc ? 'block' : 'none'; }
 function aimStart() {
-  A.mode = 'aim'; A.lastP = A.s.turn; U.show(null); U.hud.classList.remove('hide'); U.announce(null);
+  A.mode = 'aim'; A.lastP = A.s.turn; U.show(null); U.hud.classList.remove('hide'); U.announce(null); world.resetFlag();
   placeForTurn(); A.read = false; world.showGrid(false); if (typeof wheelZones === 'function') wheelZones(null, null); puttHud();
   refreshAim(true); setAimCam(!(H().kind === 'putt' && A.s.shotNo > 0 && A.solo)); if (H().kind === 'putt' && A.s.shotNo > 0 && A.solo) { cam.k = 2.5; cam.kl = 2.5; } // putting course: glide back to the aim view after the roll, no cut
   const putt = A.club === 'PT', first = A.s.shotNo === 0 || A.practice;
@@ -568,11 +568,20 @@ function impact() {
   }
   A.mode = 'flight'; A.pb = { t: 0, ei: 0, n: sim.samples.length / 3, dur: (sim.samples.length / 3 - 1) / 60, cut: false, landT: null, apexT: null };
   const evs = sim.events; evs.forEach(e => { if (e.type === 'apex') A.pb.apexT = e.t; if (e.type === 'land' && A.pb.landT == null) A.pb.landT = e.t; if (e.type === 'splash' && A.pb.landT == null) A.pb.landT = e.t; });
-  A.pb.long = sim.carry > 70 && inp.club !== 'PT';
+  A.pb.long = sim.carry > 70 && inp.club !== 'PT'; A.pb.pullT = flagPullTime(sim, h);
   world.marker.visible = false; world.arc.visible = false; world.trailPush(false); world.showGrid(false); AP.hide();
   U.hud.classList.add('hide'); U.tip(null);
   U.shotInfo(null);
 }
+// the flag comes out before the ball gets to the hole (Steve, Dec 7): when the ball, low over the turf, first comes within 0.7 m of the cup, pulled 0.5 s
+// (sim time) ahead of it. Not when the engine plays the ball off the flagstick (a 'pin' event): then it was in, and it stays in.
+function flagPullTime(sim, h) {
+  if (sim.events.some(e => e.type === 'pin')) return null;
+  const S = sim.samples, n = S.length / 3;
+  for (let i = 0; i < n; i++) { const x = S[i * 3], y = S[i * 3 + 1], dx = x - h.pin.x, dy = y - h.pin.y; if (dx * dx + dy * dy < 0.49 && S[i * 3 + 2] - G.heightAt(h, x, y) < 0.4) return Math.max(0, i / 60 - 0.5); }
+  return null;
+}
+function flagTick(pb) { if (pb.pullT != null && !pb.pulled && pb.t >= pb.pullT) { pb.pulled = true; world.pullFlag(); SFX.flagPull(); } }
 function playback(dt) {
   const pb = A.pb, res = A.res, sim = res.sim, S = sim.samples;
   pb.t += dt * A.slow;
@@ -582,6 +591,7 @@ function playback(dt) {
   const flying = pb.landT == null || pb.t < pb.landT; world.ballPx = flying && A.inp.club !== 'PT' ? 3.4 : groundPx(); world.setGlow(flying && A.inp.club !== 'PT' ? 0.55 * sstep(9, 30, camera.position.distanceTo(world.ball.position)) : 0); /* round 12: the flight glow only once the ball is away from the camera (no white blob on a splash) */ world.trailPush(A.inp.club !== 'PT' && flying && pb.t > 0.02); if (!flying && world.trailPts.length) world.trailPts.shift();
   // events
   while (pb.ei < sim.events.length && sim.events[pb.ei].t <= pb.t) onEvent(sim.events[pb.ei++]);
+  flagTick(pb);
   // slow motion for a putt about to drop / near-miss
   if (A.inp.club === 'PT' || res.holed) { const h = H(), dc = Math.hypot(h.pin.x - x, h.pin.y - y); const want = dc < 1.2 && pb.t < pb.dur - 0.05 ? 0.55 : 1; A.slow += (want - A.slow) * (1 - Math.exp(-dt * 8)); } else A.slow = 1; // eased, no speed snap
   flightCam(x, y, z, dt);
@@ -703,7 +713,7 @@ function afterShot() {
 function startReplay() {
   U.replayBtn(null); U.announce('REPLAY', '', 0); SFX.click();
   const sim = A.res.sim; A.mode = 'replay';
-  A.pb = Object.assign({}, A.pb, { t: 0, ei: sim.events.length, rp: true });
+  A.pb = Object.assign({}, A.pb, { t: 0, ei: sim.events.length, rp: true, pulled: false }); world.resetFlag();
   const h = H(), S = sim.samples, n = S.length / 3, a = V3(S[0], S[1], S[2]), e = V3(S[(n - 1) * 3], S[(n - 1) * 3 + 1], S[(n - 1) * 3 + 2]);
   const mid = a.clone().lerp(e, 0.55), d = e.clone().sub(a); d.y = 0; const L = Math.max(4, d.length()); d.normalize(); const side = new THREE.Vector3().crossVectors(d, UP);
   const cp = a.clone().addScaledVector(d, -Math.min(14, 4 + L * 0.05)).addScaledVector(side, 2.5).add(new THREE.Vector3(0, Math.min(9, 2 + L * 0.03), 0)); // tower cam down the line
@@ -715,7 +725,7 @@ function replayTick(dt) {
   const pb = A.pb, sim = A.res.sim, S = sim.samples; pb.t += dt * (pb.t > pb.dur - 1.2 ? 0.5 : 0.8);
   const f = Math.min(pb.t * 60, pb.n - 1), i = Math.floor(f), k = f - i, j = Math.min(i + 1, pb.n - 1);
   const x = lerp(S[i * 3], S[j * 3], k), y = lerp(S[i * 3 + 1], S[j * 3 + 1], k), z = lerp(S[i * 3 + 2], S[j * 3 + 2], k);
-  world.setBall(x, y, z, camera); const fl = pb.landT == null || pb.t < pb.landT; world.trailPush(fl && A.res.club !== 'PT'); world.setGlow(fl && A.res.club !== 'PT' ? 0.55 : 0);
+  world.setBall(x, y, z, camera); flagTick(pb); const fl = pb.landT == null || pb.t < pb.landT; world.trailPush(fl && A.res.club !== 'PT'); world.setGlow(fl && A.res.club !== 'PT' ? 0.55 : 0);
   cam.tLook.copy(V3(x, y, z)); world.focus = cam.tLook.clone();
   if (pb.t >= pb.dur + 0.8) { world.setGlow(0); U.announce(null); afterShot(); }
 }
@@ -883,7 +893,7 @@ function golferFade(dt) {
 // the flag never hides the ball either: when the cloth is between the camera and the ball it turns see-through (round 11)
 let _fFade = 1;
 function flagFade(dt) {
-  const f = world.flag; if (!f) return; let want = 1;
+  const f = world.flag; if (!f || world.flagPull != null) return; let want = 1;
   if (A.s && ['aim', 'swing', 'downswing', 'flight', 'settle'].includes(A.mode)) { camera.updateMatrixWorld(); f.updateMatrixWorld(); const bp = world.ball.position, dir = bp.clone().sub(camera.position), dist = dir.length(); dir.normalize(); _gr.set(camera.position, dir); _gr.near = 0; _gr.far = dist; if (_gr.intersectObject(f, false).length) want = 0.3; }
   _fFade = want < _fFade ? want : _fFade + (want - _fFade) * (1 - Math.exp(-dt * 6)); if (Math.abs(_fFade - want) < 0.01) _fFade = want;
   const m = f.material, tr = _fFade < 0.99; if (m.transparent !== tr) { m.transparent = tr; m.depthWrite = !tr; m.needsUpdate = true; } m.opacity = tr ? _fFade : 1;
@@ -943,5 +953,6 @@ window.__golf = {
   place(x, y, lie) { const b = A.s.balls[A.s.turn]; b.x = x; b.y = y; b.lie = lie || G.surfaceAt(H(), x, y); b.strokes = Math.max(1, b.strokes); aimStart(); }, // captures (round 12): put the ball anywhere and address it
   q: () => A.q, fps: () => fpsAcc.v, start: cfg => startMatch(cfg), // captures: start a match directly (cfg.holes = a subset)
   q: () => A.q, fps: () => fpsAcc.v,
+  shoot: inp => shoot(Object.assign({}, inp)), // captures: fire a planned shot straight into the real impact/playback path
   check(on) { A.checkOn = on; A.checkLog = A.checkLog || []; }, checkLog: () => ({ n: A.checkN || 0, max: A.checkMax || 0, fails: A.checkLog || [], addrN: A.addrN || 0, addrMin: A.addrMin == null ? null : A.addrMin, canN: A.canN || 0 })
 };

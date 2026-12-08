@@ -183,6 +183,7 @@
     splash: function () { if (!AC) return; noise(0.5, 1800, 0.45, 'lowpass', { f1: 400 }); noise(0.9, 4500, 0.12, 'highpass', { at: 0.05 }); for (var i = 0; i < 6; i++) tone(500 + Math.random() * 700, 900 + Math.random() * 900, 0.06, 0.05, 'sine', { at: 0.1 + Math.random() * 0.5 }); },
     leaves: function () { if (!AC) return; for (var i = 0; i < 9; i++) noise(0.09, 3500 + Math.random() * 2000, 0.09, 'bandpass', { at: i * 0.05 + Math.random() * 0.04, q: 1.5 }); noise(0.6, 1800, 0.08, 'highpass'); },
     trunk: function () { if (!AC) return; tone(380, 260, 0.12, 0.4, 'triangle', { bp: 420, q: 5 }); noise(0.05, 1500, 0.2, 'bandpass'); },
+    flagPull: function () { if (!AC) return; noise(0.16, 2400, 0.03, 'bandpass', { q: 2, f1: 3600 }); tone(1250, 1700, 0.1, 0.02, 'triangle', { bp: 1500, q: 4, at: 0.03 }); },
     pin: function () { if (!AC) return; tone(2100, 2000, 0.4, 0.15, 'sine', { wet: 0.4 }); tone(3300, 3250, 0.25, 0.06, 'sine'); },
     cup: function () { if (!AC) return; if (play(BUF.cupB, 0.7, { rate: rnd(0.96, 1.04), wet: 0.15 })) return; tone(700, 500, 0.06, 0.3, 'triangle', { bp: 800 }); tone(1900, 1500, 0.08, 0.12, 'sine', { at: 0.07 }); tone(600, 420, 0.07, 0.25, 'triangle', { at: 0.13, bp: 700 }); noise(0.05, 2500, 0.1, 'bandpass', { at: 0.2 }); },
     lipout: function () { if (!AC) return; tone(1500, 900, 0.12, 0.18, 'triangle'); tone(800, 600, 0.06, 0.15, 'triangle', { at: 0.08 }); },
