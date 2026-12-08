@@ -356,12 +356,12 @@ export function createWorld(renderer, T) {
     tu.farRough = { value: H.kind === 'putt' ? 1 : 0 }; // venue lawn carries on past the hole's own texture with the same grain, no seam
     tu.bkOn = { value: H.kind === 'putt' ? 0 : 1 }; tu.pSandB = { value: new THREE.Color('#f3dcac') }; // round 12: main-course bunkers drawn from the mesh's bunker field (bright warm sand)
     tu.farCol = { value: new THREE.Color(H.kind === 'putt' ? '#5fae3a' : links ? '#a7a765' : TH === 'desert' ? '#c2966a' : TH === 'hills' ? '#39802c' : '#3c8628') }; // putting holes: the ground round them is light mown grass, not dark deep rough; links: dune grass
-    tu.rockOn = { value: TH ? 1 : 0 }; tu.rockA = { value: new THREE.Color(TH === 'hills' ? '#e0dac8' : '#b0603c') }; tu.rockB = { value: new THREE.Color(TH === 'hills' ? '#b7b09c' : '#d38a5c') }; // steep ground is bare rock: red sandstone / pale limestone, in level bands
+    tu.rockOn = { value: TH ? 1 : 0 }; tu.rockA = { value: new THREE.Color(TH === 'hills' ? '#e0dac8' : '#b0603c') }; tu.rockB = { value: new THREE.Color(TH === 'hills' ? '#cbc4ae' : '#d38a5c') }; // steep ground is bare rock: red sandstone / pale limestone, in level bands
     tu.ovMode = { value: TH === 'hills' ? 1 : TH === 'desert' ? 2 : 0 }; tu.ovCol = { value: new THREE.Color(TH === 'hills' ? '#4353c9' : '#75804a') }; tu.ovCol2 = { value: new THREE.Color('#857fe8') }; tu.ovBias = { value: D.flowers ? 0.09 : 0.03 }; // long grass: drifts of bluebonnets / desert floor: clumps of scrub
     if (TH) tu.pSandB.value.set(TH === 'hills' ? '#f4efe0' : '#f6e7c6');
     tu.seaOn = { value: links && D.sea ? D.sea : 0 }; tu.seaX = { value: seaX }; tu.pBeach = { value: new THREE.Color('#eadcb4') }; // links: the beach toward the Gulf
-    Object.entries(Object.assign({ pFairL: '#84cc46', pFairD: '#70bc3a', pCut: '#5ca934', pRough: '#4c9a2e', pDeep: '#3c8628', pGreenL: '#98d94e', pGreenD: '#8ed247', pCollar: '#6fbb42', pSand: '#f6ebcc', pPath: '#cdc8bb' }, links ? { pFairL: '#9fd257', pFairD: '#8dc24b', pCut: '#86b84c', pRough: '#84b04b', pDeep: '#9aaa5c', pCollar: '#7cbf48', pSand: '#efe0b8', pPath: '#e8e2d2' } : {},
-      TH === 'desert' ? { pFairL: '#86cf4a', pFairD: '#72bf3e', pCut: '#7fae45', pRough: '#a9a25c', pDeep: '#c79a6c', pCollar: '#74bd45', pSand: '#f4e6c4', pPath: '#dccdb2' } : TH === 'hills' ? { pFairL: '#7fd04a', pFairD: '#6ac03e', pCut: '#54a836', pRough: '#429431', pDeep: '#37822e', pSand: '#f5f2e8', pPath: '#e6e2d6' } : {}, H.kind === 'putt' ? { pDeep: '#cdc5b1', pPath: '#e6dfcf', pCollar: '#74c043', pRough: '#5fae3a', pFairL: '#86cf48', pFairD: '#74bf3c' } : {}, H.kind === 'putt' && D.site === 'texas' ? { pPath: '#f2ead7', pDeep: '#d8cdb3' } : {})).forEach(([k, v]) => { tu[k] = { value: new THREE.Color(v) }; });
+    Object.entries(Object.assign({ pFairL: '#93c250', pFairD: '#7fae43', pCut: '#6a9a3a', pRough: '#5a8a33', pDeep: '#4a782c', pGreenL: '#a6cc5c', pGreenD: '#9ac355', pCollar: '#78ab46', pSand: '#f6ebcc', pPath: '#cdc8bb' }, links ? { pFairL: '#9fd257', pFairD: '#8dc24b', pCut: '#86b84c', pRough: '#84b04b', pDeep: '#9aaa5c', pCollar: '#7cbf48', pSand: '#efe0b8', pPath: '#e8e2d2' } : {},
+      TH === 'desert' ? { pFairL: '#86cf4a', pFairD: '#72bf3e', pCut: '#7fae45', pRough: '#a9a25c', pDeep: '#c79a6c', pCollar: '#74bd45', pSand: '#f4e6c4', pPath: '#dccdb2' } : TH === 'hills' ? { pFairL: '#8fc24c', pFairD: '#79ad40', pCut: '#629637', pRough: '#528530', pDeep: '#44742a', pSand: '#f5f2e8', pPath: '#e6e2d6' } : {}, H.kind === 'putt' ? { pDeep: '#cdc5b1', pPath: '#e6dfcf', pCollar: '#74c043', pRough: '#5fae3a', pFairL: '#86cf48', pFairD: '#74bf3c' } : {}, H.kind === 'putt' && D.site === 'texas' ? { pPath: '#f2ead7', pDeep: '#d8cdb3' } : {})).forEach(([k, v]) => { tu[k] = { value: new THREE.Color(v) }; });
     const tm = new THREE.MeshLambertMaterial({ map: sA });
     tm.onBeforeCompile = shd => {
       Object.assign(shd.uniforms, tu);
@@ -456,6 +456,7 @@ export function createWorld(renderer, T) {
         }
         col *= mix(0.55, 1.0, sc.g);
         col = max(mix(vec3(dot(col, vec3(0.3, 0.59, 0.11))), col, 1.3), 0.0); // saturated, sunny turf (ACES would otherwise grey it)
+        float lu = dot(col, vec3(0.299, 0.587, 0.114)); col = mix(vec3(lu), col, 0.84) * vec3(1.03, 1.0, 0.9); // natural, slightly warm grass (Dec 8 2026 realism pass)
         diffuseColor.rgb = col;`);
     };
     W.terrainMat = tm;
@@ -484,6 +485,14 @@ export function createWorld(renderer, T) {
       for (let c = 0; c < 150; c++) { const band = (H.kind === 'putt' ? 32 : 14) + Math.pow(rb2(), 1.4) * 240, side = rb2(); let cx, cy; if (side < 0.5) { cx = rb2() < 0.5 ? b.x0 - band : b.x1 + band; cy = b.y0 - 120 + rb2() * (Ld + 240); } else { cy = rb2() < 0.5 ? b.y0 - band : b.y1 + band; cx = b.x0 - 120 + rb2() * (Wd + 240); }
       // tidy clusters: one species per clump (oaks, a stand of palms, or mesquite), 5-11 trees in a 7-15 m blob
       const tp = TH === 'desert' ? 'mesq' : TH === 'hills' ? (rb2() < 0.92 ? 'oak' : 'mesq') : rb2() < 0.8 ? 'oak' : rb2() < 0.5 ? 'palm' : 'mesq', n = TH === 'desert' ? 1 + Math.floor(rb2() * 3) : 5 + Math.floor(rb2() * 7), rad = 7 + rb2() * 8; for (let k = 0; k < n; k++) { const a = rb2() * 6.283, d = Math.sqrt(rb2()) * rad, x = cx + Math.cos(a) * d, y = cy + Math.sin(a) * d; addBB(tp, x, y, hAt(x, y) - 0.2, (tp === 'palm' ? 12 : tp === 'oak' ? 8.5 : 7) * (0.85 + rb2() * 0.4), tintOf(tp).map(v => v * 0.95), rb2() < 0.5); } } });
+    // Dec 8 2026 realism pass: tree walls. Three staggered rows of big trees just beyond out of bounds, both sides of the hole and behind the
+    // green, so every hole is framed by woods like a real parkland course (decoration only: the ball is out of bounds there anyway)
+    group('woods', () => { if (links || TH === 'desert' || H.kind === 'putt') return; const rw = rnd(H.seed + 313), R = D.route, gC = D.green.c;
+      const pts = []; for (let i = 0; i < R.length - 1; i++) { const a = R[i], c2 = R[i + 1], L = Math.hypot(c2[0] - a[0], c2[1] - a[1]); for (let s = 0; s < L; s += 5.5) pts.push([a[0] + (c2[0] - a[0]) * s / L, a[1] + (c2[1] - a[1]) * s / L, (c2[0] - a[0]) / L, (c2[1] - a[1]) / L]); }
+      const e = R[R.length - 1], e0 = R[R.length - 2], eL = Math.hypot(e[0] - e0[0], e[1] - e0[1]); for (let s = 0; s < 70; s += 5.5) pts.push([gC[0] + (e[0] - e0[0]) / eL * s, gC[1] + (e[1] - e0[1]) / eL * s, (e[0] - e0[0]) / eL, (e[1] - e0[1]) / eL]);
+      const put = (x, y, hgt) => { const sf = G.surfaceAt(H, x, y); if (sf === 'water' || sf === 'green' || sf === 'sand' || sf === 'path' || sf === 'tee' || sf === 'fairway') return; const cc = G.corr(H, x, y); if (cc.d < D.ob + 2) return; if (Math.hypot(x - H.tee.x, y - H.tee.y) < 22 || Math.hypot(x - gC[0], y - gC[1]) < 48) return; const gr = G.gradAt(H, x, y); if (gr[0] * gr[0] + gr[1] * gr[1] > 0.3) return; const tp = TH === 'hills' ? (rw() < 0.9 ? 'oak' : 'mesq') : rw() < 0.86 ? 'oak' : rw() < 0.6 ? 'mesq' : 'palm'; addBB(tp, x, y, hAt(x, y) - 0.3, hgt * (tp === 'palm' ? 1.1 : 1), tintOf(tp).map(v => v * (0.86 + rw() * 0.12)), rw() < 0.5); };
+      pts.forEach(([x, y, tx, ty]) => [-1, 1].forEach(sd => { for (let row = 0; row < 3; row++) { if (rw() < 0.12) continue; const off = D.ob + 6 + row * 9 + rw() * 6, jx = (rw() - 0.5) * 4; put(x - ty * off * sd + tx * jx, y + tx * off * sd + ty * jx, 12 + rw() * 7 + row * 1.5); } }));
+      for (let k = 0; k < 40; k++) { const a = Math.atan2(e[0] - e0[0], e[1] - e0[1]) + (rw() - 0.5) * 2.4, d = 60 + rw() * 40; put(gC[0] + Math.sin(a) * d, gC[1] + Math.cos(a) * d, 13 + rw() * 7); } });
     // far ridges: rings of hills with trees along the crests, hazier with distance
     const cxh = (b.x0 + b.x1) / 2, cyh = (b.y0 + b.y1) / 2, R0 = Math.max(Wd, Ld) * 0.5 + 330, rings = [R0, R0 + 420, R0 + 1100], hn = 160;
     const crest = TH === 'desert' ? (j, a) => (j === 0 ? 20 : j === 1 ? 50 : 100) * (0.2 + 0.8 * sstep(0.47, 0.53, 0.5 + 0.5 * G.fbm(Math.cos(a) * 2.6 + j * 9, Math.sin(a) * 2.6, 5, 3))) + 6 // flat-topped mesas
@@ -551,9 +560,10 @@ export function createWorld(renderer, T) {
             vec3 R = reflect(-V, n); R.y = abs(R.y); vec3 sk = skyCol(R);
             float sp = pow(max(dot(R, sunDir), 0.), 140.) * 1.4 + pow(max(dot(R, sunDir), 0.), 18.) * .06;
             float dd = smoothstep(0., 1.6, vD);
-            vec3 base = mix(vec3(.07, .24, .36), vec3(.018, .085, .24), dd);
-            vec3 col = mix(base, sk * 0.82, clamp(fr * 1.1 + 0.05, 0., .72)) + vec3(1., .9, .75) * sp;
-            col = mix(col, vec3(.16, .34, .38), (1. - smoothstep(0., .22, vD)) * 0.45);
+            vec3 base = mix(vec3(.06, .16, .16), vec3(.02, .07, .08), dd); // Dec 8 2026: dark green-teal pond water, like a real course
+            sk = mix(vec3(.05, .11, .05), sk, smoothstep(.04, .2, R.y)); // the tree line round the pond shows in the low reflection
+            vec3 col = mix(base, sk * 0.78, clamp(fr * 1.05 + 0.04, 0., .62)) + vec3(1., .9, .75) * sp;
+            col = mix(col, vec3(.13, .24, .17), (1. - smoothstep(0., .22, vD)) * 0.5);
             float qw = fwidth(vQ) + 1e-3; gl_FragColor = vec4(col, smoothstep(-.02, .12, vD) * clamp((1.02 - vQ) / qw + 0.5, 0., 1.));
             #include <fog_fragment>
             #include <tonemapping_fragment>

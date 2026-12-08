@@ -357,3 +357,9 @@ Found with the new `tools/swing-check.js` (real trackball strokes through the ga
 - Verified: swing-check all patterns: putter 0 issues; full swings only a fast (continuous) left-elbow turn just after impact, flagged on 33 ms frames. Backswing fine-step check smooth for DR/7I/SW. Game-camera before/after sheet: address, impact, finish and putter unchanged; the top is now a real top. tbs-check 21, e2e 54, course-cap mesa (2 holes) OK, putt-cap OK. Engine untouched (client-only commit, `[skip render]`).
 - NOT verified on a real phone.
 
+## 2026-12-08 ~1:35 PM — Realism pass, stage 1 (Steve sent 4 screenshots of a commercial golf game: "Need this level of realization.")
+- Screenshots are a QUALITY TARGET only. No art, names or layouts from any other game (standing rule: never Golden Tee, Rampart or PopStroke names, logos or art).
+- Stage 1 (renderer only, `src/world.js`): natural, less neon grass (new parkland and hills palette, plus a slight desaturate and warm tint at the end of the ground shader); "woods" billboard group = three staggered rows of big trees (12-22 m) just beyond out of bounds on both sides and behind the green on parkland and hills holes (not links, desert or putting); pond water is dark green-teal with the tree line in its low reflection; hills limestone banding softened.
+- Perf (course-cap resaca): 72-78 draw calls, 144k-213k triangles.
+- Planned next stages: houses along out of bounds, rock edging on bunkers and water, reeds, bigger trees near the fairways, wooden cart bridge, softer sky haze.
+
