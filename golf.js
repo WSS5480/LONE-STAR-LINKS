@@ -505,6 +505,110 @@
         walls: [0, 6], mesas: [[-8, 424, 52, 14, 0, 8]],
         ob: 56, elev: { a: 3, trend: 7 }
       }
+      ,
+      // ---------------- PIEDRA ALTA 1-9 (Dec 8 2026; original Hill Country quarry course, inspired by the feel of San Antonio's quarry
+      // resort golf: an old limestone quarry, big drops from high tees, firm fairways, short risk-reward holes, a theme park on the skyline.
+      // Not a copy of any real course: own routing, holes and names.) theme 'hills' + quarry: pale limestone, oaks, few bluebonnets
+      { // 1 — off the quarry rim
+        name: 'Quarry Gate', par: 4, blurb: 'Off the old quarry rim and down between the limestone walls.', seed: 4101, theme: 'hills', quarry: 1, tee: [0, 0, 0], teeElev: 14,
+        route: [[0, 34, 9], [2, 110, 17], [6, 200, 18], [12, 280, 16], [14, 330, 13], [12, 350, 11]], fairStart: 70,
+        green: { c: [10, 366], rx: 15, ry: 13, rot: 0.1, tilt: [0.008, 0.01], und: 0.12, elev: 0.6 }, pins: [[12, 369], [5, 361], [15, 372]],
+        bunkers: [[-10, 360, 4.5, 7.5, 0.2, 1], [30, 372, 4.5, 7, -0.2, 1], [-12, 236, 5, 8, 0.1, 1]],
+        water: null,
+        path: [[16, 62], [27, 120], [34, 200], [34, 280], [32, 330], [30, 356]],
+        trees: { n: 140, lines: 1, mix: { oak: 0.85, mesq: 0.15 }, keep: [], rows: [] },
+        walls: [16, 16], mesas: [[0, -16, 34, 38, 0, 7]],
+        ob: 56, elev: { a: 2, trend: -2 }
+      },
+      { // 2 — risk-reward par 5: a creek crosses short of the green
+        name: 'Caliche Creek', par: 5, blurb: 'Reachable in two if you carry the creek. Lay up short and it is an easy five.', seed: 4202, theme: 'hills', quarry: 1, tee: [0, 0, 0], teeElev: 4,
+        route: [[0, 18, 9], [-4, 110, 17], [-14, 210, 18], [-10, 300, 17], [4, 380, 16], [14, 446, 13], [16, 466, 10]],
+        green: { c: [18, 482], rx: 15, ry: 13, rot: 0.15, tilt: [0.008, 0.01], und: 0.12, elev: 0.8 }, pins: [[20, 485], [13, 478], [24, 489]],
+        bunkers: [[-2, 476, 4.5, 7.5, 0.2, 1], [38, 486, 4.5, 7, -0.2, 1], [-30, 250, 5, 8, 0.1, 1]],
+        water: { shapes: [[-2, 420, 44, 7, 0.12], [40, 426, 30, 7, -0.1]], depth: 1.2 },
+        path: [[14, 8], [14, 110], [6, 210], [10, 300], [26, 370]],
+        trees: { n: 160, lines: 1, mix: { oak: 0.85, mesq: 0.15 }, keep: [], rows: [] },
+        walls: [6, 6],
+        ob: 56, elev: { a: 2.5, trend: 0 }
+      },
+      { // 3 — the signature: a short par 4 from a high tee, roller coasters on the skyline behind the green
+        name: 'Midway', par: 4, blurb: 'Short and straight downhill toward the roller coasters. Big hitters can drive the green.', seed: 4303, theme: 'hills', quarry: 1, tee: [0, 0, 0], teeElev: 20,
+        route: [[0, 32, 9], [0, 110, 16], [4, 190, 16], [8, 248, 13], [8, 266, 11]], fairStart: 84,
+        green: { c: [8, 282], rx: 14, ry: 14, rot: 0, tilt: [0.006, 0.01], und: 0.12, elev: 0.6 }, pins: [[10, 285], [3, 278], [13, 290]],
+        bunkers: [[-10, 270, 4.5, 7, 0.1, 1], [30, 278, 4.5, 6.5, -0.1, 1], [8, 302, 7, 4, 0, 1], [22, 196, 6, 4.5, 0.2, 1]],
+        water: { shapes: [[-34, 262, 12, 18, 0.1]], depth: 1.3 },
+        path: [[16, 62], [30, 120], [36, 200], [34, 262]],
+        trees: { n: 120, lines: 1, mix: { oak: 0.85, mesq: 0.15 }, keep: [], rows: [] },
+        walls: [8, 8], mesas: [[0, -18, 34, 42, 0, 12]], coaster: [20, 470, 0.2],
+        ob: 54, elev: { a: 1.5, trend: -2 }
+      },
+      { // 4 — par 3 over a quarry pit
+        name: 'The Pit', par: 3, blurb: 'All carry over the old quarry pit. Short is gone.', seed: 4404, theme: 'hills', quarry: 1, tee: [0, 0, 0], teeElev: 6,
+        route: [[0, 10, 7], [0, 60, 5], [0, 128, 8], [2, 138, 11]], fairStart: 128,
+        green: { c: [2, 153], rx: 14, ry: 12, rot: 0.1, tilt: [0.006, 0.012], und: 0.1, elev: 0.8 }, pins: [[4, 156], [-3, 150], [7, 158]],
+        bunkers: [[-20, 156, 4.5, 7, 0.1, 1], [24, 150, 4.5, 6.5, -0.1, 1]],
+        waste: [[0, 84, 30, 24, 0]], mounds: [[0, 84, 30, 24, 0, -5]],
+        water: { shapes: [[2, 82, 10, 8, 0.3]], depth: 1.0 },
+        path: [[14, 4], [42, 60], [46, 120], [34, 170]],
+        trees: { n: 110, lines: 1, mix: { oak: 0.85, mesq: 0.15 }, keep: [], rows: [] },
+        walls: [10, 10], mesas: [[0, -14, 26, 28, 0, 4.6]],
+        ob: 54, elev: { a: 1.5, trend: 0 }
+      },
+      { // 5 — long par 4 up the ridge
+        name: 'Ridgeback', par: 4, blurb: 'Long and uphill along the ridge. The ground falls away on both sides.', seed: 4505, theme: 'hills', quarry: 1, tee: [0, 0, 0], teeElev: 2,
+        route: [[0, 18, 9], [2, 100, 16], [6, 190, 16], [4, 280, 15], [0, 340, 13], [-2, 360, 11]],
+        green: { c: [-4, 376], rx: 15, ry: 13, rot: -0.1, tilt: [0.006, 0.014], und: 0.13, elev: 1.6 }, pins: [[-2, 379], [-10, 372], [1, 381]],
+        bunkers: [[-24, 370, 4.5, 7.5, 0.1, 1], [16, 382, 4.5, 7, -0.1, 1], [-14, 240, 5, 8, 0.1, 1]],
+        water: null,
+        path: [[14, 8], [22, 100], [28, 190], [26, 280], [20, 340], [18, 370]],
+        trees: { n: 130, lines: 1, mix: { oak: 0.85, mesq: 0.15 }, keep: [], rows: [] },
+        walls: [-12, -12],
+        ob: 56, elev: { a: 2.5, trend: 9 }
+      },
+      { // 6 — downhill par 3 to a green held up by a rock wall over a pond
+        name: 'Spillway', par: 3, blurb: 'Downhill to a green on a rock wall above the pond. Right is wet.', seed: 4606, theme: 'hills', quarry: 1, tee: [0, 0, 0], teeElev: 11,
+        route: [[0, 10, 7], [0, 60, 5], [0, 118, 8], [0, 128, 11]], fairStart: 118,
+        green: { c: [0, 143], rx: 15, ry: 12, rot: -0.15, tilt: [-0.008, 0.008], und: 0.1, elev: 0.6 }, pins: [[-2, 146], [-8, 140], [4, 148]],
+        bunkers: [[-20, 146, 4.5, 7, 0.1, 1], [-2, 162, 7, 4, 0, 1]],
+        water: { shapes: [[32, 130, 11, 15, 0.2], [18, 106, 14, 10, 0.4]], depth: 1.4 },
+        path: [[-12, 4], [-34, 60], [-38, 120], [-26, 158]],
+        trees: { n: 110, lines: 1, mix: { oak: 0.85, mesq: 0.15 }, keep: [], rows: [] },
+        walls: [8, 8], mesas: [[0, -16, 26, 30, 0, 8.8]],
+        ob: 54, elev: { a: 1.5, trend: -2 }
+      },
+      { // 7 — dogleg left along the quarry wall
+        name: 'The Ledges', par: 4, blurb: 'Dogleg left along the quarry wall. Cut the corner over the ledges if you dare.', seed: 4707, theme: 'hills', quarry: 1, tee: [0, 0, 0], teeElev: 4,
+        route: [[0, 18, 9], [4, 100, 16], [0, 180, 17], [-24, 236, 16], [-56, 274, 13], [-68, 286, 10]],
+        green: { c: [-80, 298], rx: 14, ry: 13, rot: -0.6, tilt: [-0.01, 0.008], und: 0.12, elev: 0.8 }, pins: [[-82, 301], [-75, 293], [-87, 304]],
+        bunkers: [[-58, 312, 4.5, 7, -0.5, 1], [-96, 286, 4.5, 7, -0.6, 1], [-22, 200, 5, 8, 0.1, 1]],
+        water: null,
+        path: [[14, 8], [24, 100], [24, 180], [6, 250], [-30, 296], [-50, 330]],
+        trees: { n: 130, lines: 1, mix: { oak: 0.85, mesq: 0.15 }, keep: [], rows: [] },
+        walls: [18, 4],
+        ob: 56, elev: { a: 2, trend: 0.5 }
+      },
+      { // 8 — wide downhill par 5 into the valley
+        name: 'Hill Country', par: 5, blurb: 'A big downhill par 5 with the whole valley in view. Wide open: let it rip.', seed: 4808, theme: 'hills', quarry: 1, tee: [0, 0, 0], teeElev: 12,
+        route: [[0, 30, 9], [4, 110, 19], [10, 210, 20], [12, 300, 19], [20, 380, 17], [30, 440, 15], [34, 474, 12], [34, 490, 10]], fairStart: 72,
+        green: { c: [34, 506], rx: 16, ry: 13, rot: 0.1, tilt: [0.01, 0.008], und: 0.13, elev: 0.6 }, pins: [[36, 509], [29, 502], [41, 512]],
+        bunkers: [[14, 500, 4.5, 7.5, 0.1, 1], [58, 512, 4.5, 7, -0.1, 1], [28, 300, 6, 4.5, 0.2, 1], [-7, 326, 5, 8, 0, 1], [18, 446, 6, 4, -0.2, 1]],
+        water: null,
+        path: [[16, 60], [30, 120], [36, 210], [40, 300], [46, 380], [54, 440], [56, 490]],
+        trees: { n: 170, lines: 1, mix: { oak: 0.85, mesq: 0.15 }, keep: [], rows: [] },
+        walls: [10, 10], mesas: [[0, -16, 32, 38, 0, 6.4]],
+        ob: 60, elev: { a: 2.5, trend: -7 }
+      },
+      { // 9 — uphill home with a pond left of the green
+        name: 'Homestead', par: 4, blurb: 'Uphill home. The pond left of the green catches anything pulled.', seed: 4909, theme: 'hills', quarry: 1, tee: [0, 0, 0], teeElev: 2,
+        route: [[0, 18, 9], [2, 100, 16], [8, 190, 16], [6, 270, 15], [-2, 330, 13], [-6, 350, 11]],
+        green: { c: [-8, 366], rx: 16, ry: 13.5, rot: -0.15, tilt: [0.01, 0.012], und: 0.13, elev: 1.5 }, pins: [[-6, 369], [-15, 362], [0, 372]],
+        bunkers: [[15, 372, 4.5, 7, -0.1, 1], [-6, 389, 7, 4, 0, 1], [25, 230, 8, 4.5, 0.2, 1]],
+        water: { shapes: [[-48, 340, 15, 22, 0.2]], depth: 1.3 },
+        path: [[14, 8], [24, 100], [34, 180], [40, 232], [32, 280], [22, 330], [22, 360]],
+        trees: { n: 140, lines: 1, mix: { oak: 0.85, mesq: 0.15 }, keep: [], rows: [] },
+        walls: [0, 6],
+        ob: 56, elev: { a: 3, trend: 7 }
+      }
     ]
   };
   // full-swing courses (round 13). 'main' = the original 3-hole slice: rooms and saved matches from rounds 1-12 keep playing it exactly.
@@ -516,7 +620,9 @@
     // Dec 8 2026: two more nines (holes 18-26 and 27-35)
     mesa: { key: 'mesa', name: 'Mesa Roja', short: 'MESA ROJA', holes: [18, 19, 20, 21, 22, 23, 24, 25, 26], level: 'Canyon', blurb: 'Red rock canyon country: tees on top of the mesas, dry washes, and firm fairways that run forever.' },
     bluffs: { key: 'bluffs', name: 'Bluebonnet Bluffs', short: 'BLUEBONNET BLUFFS', holes: [27, 28, 29, 30, 31, 32, 33, 34, 35], level: 'Hills', blurb: 'Hill Country: a clear river, limestone bluffs, big live oaks and bluebonnets in the long grass.' },
-    west18: { key: 'west18', name: 'Mesa & Bluffs 18', short: 'MESA & BLUFFS 18', holes: [18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35], level: 'Both', blurb: 'Mesa Roja out, Bluebonnet Bluffs home: all eighteen.' }
+    west18: { key: 'west18', name: 'Mesa & Bluffs 18', short: 'MESA & BLUFFS 18', holes: [18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35], level: 'Both', blurb: 'Mesa Roja out, Bluebonnet Bluffs home: all eighteen.' },
+    // Dec 8 2026: Piedra Alta (holes 36-44), an original quarry course inspired by Hill Country resort golf
+    piedra: { key: 'piedra', name: 'Piedra Alta', short: 'PIEDRA ALTA', holes: [36, 37, 38, 39, 40, 41, 42, 43, 44], level: 'Quarry', blurb: 'An old limestone quarry in the Hill Country: big drops from high tees, short risk-reward holes, roller coasters on the skyline.' }
   };
   function mcourseKey(c) { return Object.prototype.hasOwnProperty.call(MCOURSES, c) ? c : null; }
   // what to call a lie on this hole: off the grass on a desert hole it is desert, not deep rough (it plays the same)

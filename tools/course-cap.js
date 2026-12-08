@@ -24,7 +24,7 @@ const PLAN = fs.readFileSync(path.join(__dirname, 'main-plan.js'), 'utf8').repla
   await tap('.ccard[data-c=' + COURSE + ']'); await adv(6);
   let mism = 0, shots = 0, fbFails = 0, fbFrames = 0; const seen = {}, perf = [], hn = n => 'h' + String(n + 1).padStart(2, '0');
   // bunker scenarios: hole index in the round -> which kind of bunker to drop the ball in after the tee shot
-  const SAND = { padre: { 0: 'pot', 4: 'pot', 7: 'pot' }, resaca: { 0: 'green', 2: 'fair', 3: 'green', 6: 'fair', 8: 'green' }, mesa: { 0: 'green', 2: 'fair', 7: 'fair', 8: 'green' }, bluffs: { 0: 'green', 1: 'fair', 6: 'green', 8: 'fair' }, west18: { 0: 'green', 2: 'fair', 9: 'green', 10: 'fair' } }[COURSE] || { 0: 'green', 2: 'fair', 3: 'green', 9: 'pot', 13: 'pot' };
+  const SAND = { padre: { 0: 'pot', 4: 'pot', 7: 'pot' }, resaca: { 0: 'green', 2: 'fair', 3: 'green', 6: 'fair', 8: 'green' }, mesa: { 0: 'green', 2: 'fair', 7: 'fair', 8: 'green' }, bluffs: { 0: 'green', 1: 'fair', 6: 'green', 8: 'fair' }, piedra: { 0: 'green', 2: 'green', 4: 'fair' }, west18: { 0: 'green', 2: 'fair', 9: 'green', 10: 'fair' } }[COURSE] || { 0: 'green', 2: 'fair', 3: 'green', 9: 'pot', 13: 'pot' };
   for (let guard = 0; guard < 2000; guard++) {
     const m = await M();
     if (m === 'final') break;
