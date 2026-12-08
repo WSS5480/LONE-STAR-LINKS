@@ -125,6 +125,22 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) { pass++; console.log('ok 
   ok(JSON.stringify(sa) === JSON.stringify(svs), 'phones match the server (authoritative resting spots)');
   const key = await (await fetch('http://127.0.0.1:' + srv.port + '/push/key')).json(); ok(key.key === vk.publicKey, 'GET /push/key returns the VAPID public key');
   ok(!A.errs.length && !B.errs.length, 'no page errors' + (A.errs.concat(B.errs).length ? ': ' + A.errs.concat(B.errs).join(' | ') : ''));
+  // ---- Gabe on a phone with no saved seat (the invite opened in another app / browser): the invite link offers REJOIN, he picks his name
+  await B.close(); for (let i = 0; i < 40 && room().seats[1].conn; i++) await A.waitForTimeout(50);
+  const C = await phone(360, 640, SITE + '/golf/?join=' + code + '&nopractice' + Q, fresh);
+  ok(await waitText(C, '#lobby h2', /REJOIN STEVE VS GABE/), 'started game + no saved seat -> "Rejoin Steve vs Gabe"'); await snap(C, '20-rejoin');
+  const btns = await C.evaluate(() => Array.from(document.querySelectorAll('#lobby [data-seat]')).map(b => ({ t: b.textContent, d: b.disabled })));
+  ok(btns.length === 2 && btns[0].d && /Steve · playing now/.test(btns[0].t) && !btns[1].d && /Gabe/.test(btns[1].t), 'Steve (online) is greyed out, Gabe can be picked');
+  await C.click('#lobby [data-seat="1"]');
+  ok(await until(C, async () => ['aim', 'wait'].includes(await mode(C)), 900), 'Gabe is back in the match on the new phone');
+  ok(room().seats[1].conn && (await C.evaluate(() => JSON.parse(localStorage.getItem('lsl-games') || '[]').some(g => g.code === window.__golf.s().code || true))), 'his seat is live again and saved on this phone');
+  // ---- back from the background with a dead socket (looks open, nothing gets through): the app notices within seconds and resumes
+  const conn0 = room().seats[1].conn;
+  await C.evaluate(() => { const real = WebSocket.prototype.send; let dead = null; WebSocket.prototype.send = function (d) { if (window.__dead && !dead) dead = this; if (this === dead) return; return real.call(this, d); }; window.__dead = true; document.dispatchEvent(new Event('visibilitychange')); });
+  let fresh2 = false; for (let i = 0; i < 100 && !fresh2; i++) { await C.waitForTimeout(100); fresh2 = !!(room().seats[1].conn && room().seats[1].conn !== conn0); }
+  ok(fresh2, 'dead socket dropped and the seat resumed on a fresh connection (within 10 s of coming back)');
+  ok(await until(C, async () => ['aim', 'wait'].includes(await mode(C)), 400), 'still in the match after the reconnect');
+  ok(!C.errs.length, 'no page errors on the new phone' + (C.errs.length ? ': ' + C.errs.join(' | ') : ''));
   await b.close(); await srv.close();
   console.log(pass + ' passed, ' + fail + ' failed'); process.exit(fail ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });

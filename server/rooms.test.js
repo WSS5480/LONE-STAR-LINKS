@@ -39,6 +39,14 @@ const inp = (s, x) => Object.assign({ club: G.suggestClub(s), aim: G.aimAtPin(s)
     await R.start(a, { opts: { skins: true } }); const st = c.last('start');
     ok(st && st.state.players.length === 3 && st.state.turn === 0, 'start broadcasts the match to all, seat 0 tees off');
     const e2 = conn(); await R.join(e2, { code, name: 'Late' }); ok(e2.last('error').code === 'started', 'no joining after start');
+    // rejoin from a phone that lost its token: peek lists the seats with who's online; a seat open elsewhere can't be taken; an offline one can
+    const pk2 = conn(); await R.peek(pk2, { id: 9, code }); const sv = pk2.last('peek').seats; ok(sv && sv.length === 3 && sv[2].name === 'C' && sv[2].online === true, 'peek lists seats and who is online');
+    const rc = conn(); await R.reclaim(rc, { code, seat: 2 }); ok(rc.last('error').code === 'taken', 'cannot take a seat that is open on another phone');
+    await R.reclaim(rc, { code, seat: 7 }); ok(rc.last('error').code === 'nope', 'no such seat');
+    R.disconnect(c); await R.reclaim(rc, { code, seat: 2 }); const rj = rc.last('joined');
+    ok(rj && rj.seat === 2 && rj.resumed && rc.last('sync') && rc.last('sync').state.players.length === 3, 'an offline seat is taken back with a full sync');
+    ok(rj.token === R.live.get(code).seats[2].token, 'the reclaimed seat keeps its token (My Games on the new phone works from now on)');
+    await R.resume(c, { code, token: rj.token }); ok(c.last('joined') && c.last('joined').seat === 2, 'the old phone can still resume (and takes the seat back)');
     const s0 = st.state;
     await R.shot(b, { n: 0, input: inp(s0) }); ok(b.last('error').code === 'turn', 'out-of-turn shot rejected');
     await R.shot(a, { n: 5, input: inp(s0) }); ok(a.last('error').code === 'stale' && a.last('sync'), 'wrong shot number -> resync');

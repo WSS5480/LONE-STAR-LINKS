@@ -9,6 +9,7 @@
 // client -> server  {t:'create', name, color, title, mode} | {t:'join', code, name, color} | {t:'resume', code, token}
 //                   {t:'start', opts} (host) | {t:'shot', n, input} | {t:'leave'} (LEAVE GAME) | {t:'ping'}
 //                   {t:'status', id, games:[{code, token}]} | {t:'peek', id, code} | {t:'push', sub} | {t:'unpush', endpoint}
+//                   {t:'reclaim', code, seat}  (back into a started game from a phone that lost its token: only a seat nobody has open)
 // server -> client  {t:'joined', code, seat, token, room} | {t:'room', room} | {t:'start', o, state, room}
 //                   {t:'shot', seat, n, input, auto, state, room} | {t:'sync', o, state, room} | {t:'error', code, msg}
 //                   {t:'status', id, games:[...]} | {t:'peek', id, ...} | {t:'left'} | {t:'pong'}
@@ -152,6 +153,17 @@ function createRooms(cfg) {
     if (room.phase !== 'lobby') send(conn, { t: 'sync', o: room.o, state: room.state, room: view(room) });
     presence(room); return room;
   }
+  // a player who lost their token (another browser, cleared storage, the invite opened in a different app) takes their seat back by name;
+  // only when that seat isn't open on any screen right now, and never a seat that left the game
+  async function reclaim(conn, m) {
+    const room = await getRoom(m.code);
+    if (!room) return err(conn, 'gone', 'That game has closed.');
+    const seat = Number(m.seat), s = room.seats[seat];
+    if (!Number.isInteger(seat) || !s) return err(conn, 'nope', 'No such player in that game.');
+    if (s.left) return err(conn, 'left', s.name + ' left that game.');
+    if (s.conn && s.conn !== conn) return err(conn, 'taken', s.name + ' is in the game on another phone right now.');
+    return resume(conn, { code: room.code, token: s.token });
+  }
   async function start(conn, m) {
     const at = seatOf(conn); if (!at) return err(conn, 'nope', 'You are not in a game.');
     const { room, seat } = at;
@@ -259,7 +271,8 @@ function createRooms(cfg) {
   async function peek(conn, m) {
     let d = null; try { d = await peekRoom(m.code); } catch (e) {}
     if (!d) return send(conn, { t: 'peek', id: m.id, ok: false, code: normCode(m.code) });
-    send(conn, { t: 'peek', id: m.id, ok: true, code: d.code, title: d.title || 'Game ' + d.code, phase: d.phase, players: d.seats.map(s => s.name), max: MAX_PLAYERS });
+    send(conn, { t: 'peek', id: m.id, ok: true, code: d.code, title: d.title || 'Game ' + d.code, phase: d.phase, players: d.seats.map(s => s.name), max: MAX_PLAYERS,
+      seats: d.seats.map((s, i) => ({ seat: i, name: s.name, online: !!s.conn, left: !!s.left })) });
   }
   async function pushSub(conn, m) {
     const at = seatOf(conn); if (!at) return err(conn, 'nope', 'You are not in a game.');
@@ -286,6 +299,7 @@ function createRooms(cfg) {
         case 'create': return await create(conn, m);
         case 'join': return await join(conn, m);
         case 'resume': return await resume(conn, m);
+        case 'reclaim': return await reclaim(conn, m);
         case 'start': return await start(conn, m);
         case 'shot': return await shot(conn, m);
         case 'leave': return await leave(conn);
@@ -298,6 +312,6 @@ function createRooms(cfg) {
       }
     } catch (e) { console.error('room error', e); err(conn, 'server', 'Server error.'); }
   }
-  return { handle, create, join, resume, start, shot, leave, disconnect, status, peek, tick, flush: () => chain, live, T, view, getRoom, stats: () => ({ rooms: live.size, players: Array.from(live.values()).reduce((a, r) => a + r.seats.filter(s => s.conn).length, 0) }) };
+  return { handle, create, join, resume, reclaim, start, shot, leave, disconnect, status, peek, tick, flush: () => chain, live, T, view, getRoom, stats: () => ({ rooms: live.size, players: Array.from(live.values()).reduce((a, r) => a + r.seats.filter(s => s.conn).length, 0) }) };
 }
 module.exports = { createRooms, GAME, MAX_PLAYERS };

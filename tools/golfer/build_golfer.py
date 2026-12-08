@@ -36,6 +36,9 @@ def reduce_name(n):
 def rotm(axis, ang):
     a = axis / np.linalg.norm(axis); c, s = np.cos(ang), np.sin(ang); x, y, z = a
     return np.array([[c + x * x * (1 - c), x * y * (1 - c) - z * s, x * z * (1 - c) + y * s], [y * x * (1 - c) + z * s, c + y * y * (1 - c), y * z * (1 - c) - x * s], [z * x * (1 - c) - y * s, z * y * (1 - c) + x * s, c + z * z * (1 - c)]])
+def minrot_(a, b):
+    a = a / np.linalg.norm(a); b = b / np.linalg.norm(b); v = np.cross(a, b); c = np.dot(a, b)
+    vx = np.array([[0, -v[2], v[1]], [v[2], 0, -v[0]], [-v[1], v[0], 0]]); return np.eye(3) + vx + vx @ vx / (1 + c)
 def M4(R, about):  # rotation R about point 'about'
     m = np.eye(4); m[:3, :3] = R; m[:3, 3] = about - R @ about; return m
 
@@ -46,21 +49,36 @@ def main():
     Wf = [dict() for _ in range(nV)]
     for b, lst in M['W'].items():
         for vi, w in lst: Wf[vi][b] = Wf[vi].get(b, 0) + w
-    # ---- golf grip baked into the fingers (curl toward the palm), thumb along the shaft
-    Mb = {}
+    # ---- golf grip baked into the fingers: a firm, slightly open fist (fingers hooked round a grip), thumb along the shaft; the grip axis is
+    # the line through the centres of the curled fingers (fitted below), so the shaft runs through the fist
+    Mb = {}; GRIP = {}
+    ap4 = lambda m, x: m[:3, :3] @ x + m[:3, 3]
+    def circ(P):  # centre of the circle through 3+ points (least squares in their plane)
+        P = np.array(P); c0 = P.mean(0); u, s_, vt = np.linalg.svd(P - c0); e1, e2 = vt[0], vt[1]; Q = np.stack([(P - c0) @ e1, (P - c0) @ e2], 1)
+        A_ = np.c_[2 * Q, np.ones(len(Q))]; b_ = (Q ** 2).sum(1); x = np.linalg.lstsq(A_, b_, rcond=None)[0]; return c0 + e1 * x[0] + e2 * x[1], np.sqrt(x[2] + x[0] ** 2 + x[1] ** 2)
     for s in 'LR':
-        wr = B['wrist.' + s]; idx0 = B['finger2-1.' + s]['head']; pk0 = B['finger5-1.' + s]['head']; fdir = B['finger3-1.' + s]['tail'] - B['finger3-1.' + s]['head']; fdir /= np.linalg.norm(fdir)
+        idx0 = B['finger2-1.' + s]['head']; pk0 = B['finger5-1.' + s]['head']; fdir = B['finger3-1.' + s]['tail'] - B['finger3-1.' + s]['head']; fdir /= np.linalg.norm(fdir)
         across = pk0 - idx0; n = np.cross(fdir, across); n /= np.linalg.norm(n)
         th = B['finger1-3.' + s]['tail']; pc = (idx0 + pk0) / 2
         if np.dot(th - pc, n) < 0: n = -n
-        for f, curls in ((2, (1.05, 1.35, 0.85)), (3, (1.15, 1.4, 0.9)), (4, (1.2, 1.45, 0.9)), (5, (1.25, 1.5, 0.95))):
-            m = M4(np.eye(3), np.zeros(3))
-            mc = 'metacarpal%d.%s' % (f - 1, s); d = B[mc]['tail'] - B[mc]['head']; m = m @ M4(rotm(np.cross(d, n), 0.06 * (f - 2)), B[mc]['head']); Mb[mc] = m
+        cen = []
+        for f, curls in ((2, (0.95, 1.2, 0.75)), (3, (1.0, 1.25, 0.8)), (4, (1.05, 1.3, 0.8)), (5, (1.1, 1.35, 0.85))):
+            mc = 'metacarpal%d.%s' % (f - 1, s); d = B[mc]['tail'] - B[mc]['head']; m = M4(rotm(np.cross(d, n), 0.05 * (f - 2)), B[mc]['head']); Mb[mc] = m; pts = [ap4(m, B['finger%d-1.%s' % (f, s)]['head'])]
             for k in range(3):
-                bn = 'finger%d-%d.%s' % (f, k + 1, s); d = B[bn]['tail'] - B[bn]['head']; m = m @ M4(rotm(np.cross(d, n), curls[k]), B[bn]['head']); Mb[bn] = m
-        m = np.eye(4)
-        for k, a in enumerate((0.55, 0.7, 0.45)):
-            bn = 'finger1-%d.%s' % (k + 1, s); d = B[bn]['tail'] - B[bn]['head']; m = m @ M4(rotm(np.cross(d, n), a), B[bn]['head']); Mb[bn] = m
+                bn = 'finger%d-%d.%s' % (f, k + 1, s); d = B[bn]['tail'] - B[bn]['head']; m = m @ M4(rotm(np.cross(d, n), curls[k]), B[bn]['head']); Mb[bn] = m; pts.append(ap4(m, B[bn]['tail']))
+            cen.append(circ(pts)[0])
+        cen = np.array(cen); c0 = cen.mean(0); g = np.linalg.svd(cen - c0)[2][0]
+        if np.dot(g, pk0 - idx0) < 0: g = -g  # index -> pinky
+        # a golf grip runs the shaft diagonally (heel pad -> base of the index finger): tip the axis back toward the wrist, 40 deg in the
+        # lead hand, 25 deg in the trail hand (more in the fingers)
+        hk = idx0 + across * 0.5 - B['wrist.' + s]['head']; hk -= g * np.dot(hk, g); hk /= np.linalg.norm(hk); th_ = 0.7 if s == 'L' else 0.44
+        g = g * np.cos(th_) - hk * np.sin(th_); g /= np.linalg.norm(g)
+        GRIP[s] = dict(c=c0, g=g, n=n)
+        # thumb laid down the shaft (toward the club head = the index side of the grip axis), lightly bent at the tip
+        t0 = B['finger1-1.' + s]['head']; td = B['finger1-3.' + s]['tail'] - t0; want = -g * 0.9 + n * 0.42
+        R0 = minrot_(td, want); m = M4(R0, t0); Mb['finger1-1.' + s] = m
+        for k, ang in ((2, 0.15), (3, 0.2)):
+            bn = 'finger1-%d.%s' % (k, s); d = B[bn]['tail'] - B[bn]['head']; m = m @ M4(rotm(np.cross(d, n), ang), B[bn]['head']); Mb[bn] = m
     Vg = V.copy()
     for vi in range(nV):
         ws = Wf[vi]
@@ -96,7 +114,9 @@ def main():
         n = np.cross(fdir, pk0 - idx0); n /= np.linalg.norm(n); th = B['finger1-3.' + s]['tail']
         if np.dot(th - (idx0 + pk0) / 2, n) < 0: n = -n
         n = n - a * np.dot(n, a); n /= np.linalg.norm(n)
-        hands[s] = dict(c=(c - B['wrist.' + s]['head']).tolist(), a=a.tolist(), n=n.tolist())
+        h = K.mean(0) - B['wrist.' + s]['head']; h -= a * np.dot(h, a); h /= np.linalg.norm(h)  # wrist -> knuckles, across the tunnel
+        gg = GRIP[s]; nn = gg['n'] - gg['g'] * np.dot(gg['n'], gg['g']); nn /= np.linalg.norm(nn)
+        hands[s] = dict(c=(gg['c'] - B['wrist.' + s]['head']).tolist(), a=gg['g'].tolist(), n=nn.tolist(), h=h.tolist(), axis=True)
     handDir = {s: B['finger3-1.' + s]['head'] - B['wrist.' + s]['head'] for s in 'LR'}; thumbDir = {s: B['finger1-1.' + s]['head'] - B['wrist.' + s]['head'] for s in 'LR'}
     out = dict(Vg=Vg, SI=SI, SW=SW, J=J, keep=keep, M=M, Wf=Wf, RB=RB, handDir=handDir, thumbDir=thumbDir, Mb=Mb, hands=hands)
     return out

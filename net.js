@@ -62,15 +62,21 @@
   function ws(base, o) {
     o = o || {}; var WS = o.WebSocket || (root && root.WebSocket) || (typeof WebSocket !== 'undefined' ? WebSocket : null), url = wsUrl(base, o.game);
     var sock = null, closed = false, wait = null, tries = 0, pingT = null, calls = {}, callN = 0, leftFn = null, H = { shot: [], presence: [], room: [], start: [], sync: [], error: [], status: [] };
-    var info = { code: null, seat: null, token: null, room: null };
+    var info = { code: null, seat: null, token: null, room: null }, lastRx = Date.now(), probe = null;
+    // a phone that was in the background (or lost signal) can hold a socket that looks open but is dead: nothing arrives and nothing it sends
+    // gets through. Drop it ourselves and reconnect + resume (the server answers with a full sync) instead of waiting for TCP to give up.
+    function stale() { var s = sock; if (!s) return; sock = null; clearInterval(pingT); try { s.close(); } catch (e) {} if (!closed && info.token) { emit('status', 'reconnecting'); tries = 0; reconnect(); } }
+    function check(ms) { if (!sock || probe) return; var at = Date.now(); tx({ t: 'ping' }); probe = setTimeout(function () { probe = null; if (lastRx < at) stale(); }, ms || 4000); }
+    if (root && root.document && root.document.addEventListener) root.document.addEventListener('visibilitychange', function () { if (!root.document.hidden) check(4000); });
+    if (root && root.addEventListener) root.addEventListener('online', function () { check(3000); });
     function emit(k, v) { H[k].forEach(function (f) { try { f(v); } catch (e) { console.error(e); } }); }
     function open() {
       return new Promise(function (ok, bad) {
         var s, done = false, to = setTimeout(function () { if (done) return; done = true; try { s.close(); } catch (e) {} bad(new Error('timeout')); }, o.timeout || 8000);
         try { s = new WS(url); } catch (e) { clearTimeout(to); return bad(e); }
-        s.onopen = function () { if (done) return; done = true; clearTimeout(to); sock = s; tries = 0; clearInterval(pingT); pingT = setInterval(function () { tx({ t: 'ping' }); }, 25000); ok(); };
+        s.onopen = function () { if (done) return; done = true; clearTimeout(to); sock = s; tries = 0; lastRx = Date.now(); clearInterval(pingT); pingT = setInterval(function () { if (Date.now() - lastRx > 55000) return stale(); tx({ t: 'ping' }); }, 25000); ok(); };
         s.onerror = function () { if (done) return; done = true; clearTimeout(to); bad(new Error('unreachable')); };
-        s.onmessage = function (e) { var m; try { m = JSON.parse(e.data); } catch (x) { return; } rx(m); };
+        s.onmessage = function (e) { if (sock === s) lastRx = Date.now(); var m; try { m = JSON.parse(e.data); } catch (x) { return; } rx(m); };
         s.onclose = function () { if (sock === s) { sock = null; clearInterval(pingT); if (!closed && info.token) { emit('status', 'reconnecting'); setTimeout(reconnect, Math.min(10000, 800 * Math.pow(2, tries++))); } } };
       });
     }
@@ -106,6 +112,7 @@
       leaveGame: function () { return new Promise(function (ok) { leftFn = ok; if (!tx({ t: 'leave' })) ok(); setTimeout(function () { if (leftFn === ok) { leftFn = null; ok(); } }, 3000); }).then(function () { info.code = null; info.seat = null; info.token = null; info.room = null; }); },
       join: function (code, me) { closed = false; if (!code) return api.create(me); return ask({ t: 'join', code: String(code).toUpperCase(), name: me && me.name, color: me && me.color }); },
       resume: function (code, token) { closed = false; info.code = code; info.token = token; return ask({ t: 'resume', code: code, token: token }); },
+      reclaim: function (code, seat) { closed = false; return ask({ t: 'reclaim', code: String(code).toUpperCase(), seat: seat }); },
       start: function (opts) { return tx({ t: 'start', opts: opts || {} }) ? Promise.resolve() : Promise.reject(new Error('offline')); },
       sendShot: function (input) { var inp = Object.assign({}, input), n = inp.n; delete inp.n; return tx({ t: 'shot', n: n, input: inp }) ? Promise.resolve() : Promise.reject(new Error('offline')); },
       // close the socket but KEEP the seat (the game stays in My Games; resume with the token later)

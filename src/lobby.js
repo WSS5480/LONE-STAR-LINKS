@@ -15,6 +15,7 @@ const css = `
 #lobby .lbl { font-size:12px; font-weight:800; color:#b9c9b0; margin:10px 2px 4px; }
 #lobby .msg { min-height:18px; text-align:center; color:#ffb199; font-weight:800; font-size:13px; margin:6px 0; }
 #lobby .btn { width:100%; }
+#lobby .rj .btn { margin-top:8px; }
 #lobby .btn.sm { height:40px; font-size:13px; margin-top:10px; opacity:0.85; }
 #lobby .tag { font-size:11px; font-weight:900; color:var(--ink); background:var(--gold); border-radius:6px; padding:1px 6px; margin-left:6px; vertical-align:middle; font-style:normal; }
 #lobby .note { font-size:12.5px; color:#b9c9b0; font-weight:700; text-align:center; margin-top:8px; }
@@ -136,7 +137,7 @@ export function createLobby(o) {
   }
   function joinCode(code, onErr) {
     if (entry(code)) return enterGame(code); // already in it on this phone
-    connect(() => L.net.join(code, me).then(m => joined(m, true), e => onErr(e.message)));
+    connect(() => L.net.join(code, me).then(m => joined(m, true), e => { if (e.code === 'started') return L.net.peek(code).then(p => p.ok ? rejoinScreen(code, p) : onErr(e.message), () => onErr(e.message)); onErr(e.message); }));
   }
   // invite link (?join=CODE): straight to "Join <game name>"
   function inviteScreen(code) {
@@ -144,13 +145,23 @@ export function createLobby(o) {
     if (entry(code)) return enterGame(code);
     connect(() => L.net.peek(code).then(p => {
       if (!p.ok) return myGames('That invite link has expired or the game has closed');
-      if (p.phase !== 'lobby') return myGames('"' + p.title + '" has already started');
+      if (p.phase !== 'lobby') return rejoinScreen(code, p);
       L.stage = 'invite';
       const el = sheet(`<h2>JOIN ${esc(p.title.toUpperCase())}</h2><div class="tip1">${me.name ? 'Tap JOIN to play' : 'Pick your name'}</div><div class="note" style="margin:-4px 0 8px">${esc(p.players.join(' · '))} · ${p.players.length} of ${p.max} players</div>${nameRow()}<div class="msg"></div><button class="btn" data-a="go">JOIN</button>`, () => myGames());
       const take = bindName(el);
       el.querySelector('[data-a=go]').onclick = () => { if (take()) joinCode(code, m => myGames(m)); };
     }, () => offScreen("Couldn't reach the game server. Try again in a minute.", () => inviteScreen(code))));
   }
+  // a started game this phone has no seat token for (the invite was opened in another app / browser, or storage was cleared):
+  // pick who you are from the players who aren't in the game right now and take that seat back
+  function rejoinScreen(code, p) {
+    L.stage = 'rejoin'; const seats = (p.seats || []).filter(s => !s.left);
+    const rows = seats.map(s => `<button class="btn ${s.online ? 'alt' : ''}" data-seat="${s.seat}" ${s.online ? 'disabled' : ''}>${esc(s.name)}${s.online ? ' · playing now' : ''}</button>`).join('');
+    const el = sheet(`<h2>REJOIN ${esc(p.title.toUpperCase())}</h2><div class="tip1">This game has started. Which player are you?</div><div class="rj">${rows || '<div class="note">No seats to take back</div>'}</div><div class="msg"></div>`, () => myGames());
+    el.querySelectorAll('[data-seat]').forEach(b => { b.onclick = () => { if (b.disabled) return; el.querySelectorAll('[data-seat]').forEach(x => { x.disabled = true; }); el.querySelector('.msg').textContent = 'Rejoining…';
+      connect(() => L.net.reclaim(code, +b.dataset.seat).then(m => afterResume(m), e => { el.querySelector('.msg').textContent = e.message; el.querySelectorAll('[data-seat]').forEach(x => { x.disabled = x.classList.contains('alt'); }); })); }; });
+  }
+  function afterResume(m) { remember(); autoPush(); if (!m.room || m.room.phase === 'lobby') { L.room = m.room; lobbyScreen(); } else busy('Opening ' + (m.room.title || 'your game') + '…'); }
   function enterGame(code) {
     const g = entry(code); if (!g) return myGames();
     connect(() => L.net.resume(g.code, g.token).then(m => { remember(); autoPush(); if (!m.room || m.room.phase === 'lobby') { L.room = m.room; lobbyScreen(); } else busy('Opening ' + (m.room.title || 'your game') + '…'); },
