@@ -132,19 +132,19 @@ export function createWorld(renderer, T) {
   sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); const sc = sun.shadow.camera; sc.left = -18; sc.right = 18; sc.top = 18; sc.bottom = -18; sc.near = 1; sc.far = 400; sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.04; sun.shadow.radius = 4; if ('intensity' in sun.shadow) sun.shadow.intensity = 0.72;
   W.sun = sun; W.hemi = hemi; W.SUN = SUN; W.SUN3 = SUN3;
   // ---------------------------------------------------------------- billboard atlas: photo tree cut-outs (oak, tidy mesquite, palm)
-  const atlasC = document.createElement('canvas'); atlasC.width = 2048; atlasC.height = 1024;
+  const atlasC = document.createElement('canvas'); atlasC.width = 2048; atlasC.height = 2048;
   const atlas = new THREE.CanvasTexture(atlasC); atlas.colorSpace = THREE.SRGBColorSpace; atlas.anisotropy = 4; atlas.minFilter = THREE.LinearMipmapLinearFilter;
   const SLOT = {};
   function pack(imgs) {
-    const x = atlasC.getContext('2d', { willReadFrequently: true }); x.clearRect(0, 0, 2048, 1024);
+    const x = atlasC.getContext('2d', { willReadFrequently: true }); x.clearRect(0, 0, 2048, 2048);
     let cx = 4, cy = 4, rowH = 0;
-    Object.keys(imgs).forEach(k => { const im = imgs[k]; let w = im.width, h = im.height; const sc2 = Math.min(1, 640 / h); w = Math.round(w * sc2); h = Math.round(h * sc2);
+    Object.keys(imgs).forEach(k => { const im = imgs[k]; let w = im.width, h = im.height; const sc2 = Math.min(1, 512 / h); w = Math.round(w * sc2); h = Math.round(h * sc2);
       if (cx + w > 2044) { cx = 4; cy += rowH + 8; rowH = 0; }
       x.drawImage(im, cx, cy, w, h);
       // trim to the drawn alpha so trunks sit on the ground: find the lowest opaque row
       const d = x.getImageData(cx, cy, w, h).data; let bot = h - 1; outer: for (let yy = h - 1; yy >= 0; yy--) for (let xx = 0; xx < w; xx += 2) if (d[(yy * w + xx) * 4 + 3] > 128) { bot = yy; break outer; }
       let base = 0.5, cnt = 0, sum = 0; for (let xx = 0; xx < w; xx++) if (d[(bot * w + xx) * 4 + 3] > 128) { sum += xx; cnt++; } if (cnt) base = sum / cnt / w;
-      SLOT[k] = { u: cx / 2048, v: 1 - (cy + bot + 1) / 1024, w: w / 2048, h: (bot + 1) / 1024, aspect: w / (bot + 1), base };
+      SLOT[k] = { u: cx / 2048, v: 1 - (cy + bot + 1) / 2048, w: w / 2048, h: (bot + 1) / 2048, aspect: w / (bot + 1), base };
       cx += w + 8; rowH = Math.max(rowH, h); });
     atlas.needsUpdate = true;
   }
@@ -180,13 +180,15 @@ export function createWorld(renderer, T) {
     const A = window.ART || {}, tex = A.tex || {}, trees = A.trees || {};
     // mesquite uses the tidy canopy cut-out (art/trees/mesq_tidy.webp) when present: the photo mesquite read as noisy twigs
     const [skyImg, oak, mesq, palm] = await Promise.all([loadImg(tex.sky), loadImg(trees.oak), loadImg(trees.mesq_tidy || trees.mesquite), loadImg(trees.palm)]);
+    // Dec 8 2026 realism: AI-made cut-outs (Scenario, Steve's account): hardwoods for the woods, a forest edge, two houses, pond reeds
+    const XN = ['oakb', 'maple', 'poplar', 'young', 'forest', 'housea', 'houseb', 'reedsp'], XI = await Promise.all(XN.map(k => loadImg(trees[k]))), EX = {}; XN.forEach((k, i) => { if (XI[i]) EX[k] = XI[i]; });
     const st = new THREE.Texture(skyImg || skyFallback()); st.colorSpace = THREE.SRGBColorSpace; st.minFilter = THREE.LinearFilter; st.generateMipmaps = false; st.needsUpdate = true; skyU.skyTex.value = st;
     if (skyImg) { // fog, horizon and ambient colours taken from the photo itself
       const low = avgRows(skyImg, 0.9, 1.0), top = avgRows(skyImg, 0.0, 0.08), mid = avgRows(skyImg, 0.55, 0.75);
       skyU.skyLow.value.copy(low); skyU.skyTop.value.copy(top); skyU.skyGnd.value.copy(low.clone().lerp(new THREE.Color('#7d7a58'), 0.5));
       scene.fog.color.copy(low.clone().lerp(mid, 0.55).lerp(new THREE.Color('#9fc4e8'), 0.6)); skyU.skyLow.value.lerp(new THREE.Color('#9fc4e8'), 0.5); hemi.color.copy(mid.clone().lerp(top, 0.3));
     }
-    pack({ oak: oak || drawnTree('oak'), mesq: mesq || drawnTree('mesq'), palm: palm || drawnTree('palm'), yucca: drawnYucca(), pear: drawnPear(), reeds: drawnReeds() });
+    pack(Object.assign({ oak: oak || drawnTree('oak'), mesq: mesq || drawnTree('mesq'), palm: palm || drawnTree('palm'), yucca: drawnYucca(), pear: drawnPear(), reeds: drawnReeds() }, EX));
     W.photoTrees = !!(oak && mesq && palm);
   };
   W.applyArt = () => { if (W.terrainMat) W.terrainMat.needsUpdate = true; };
@@ -476,7 +478,7 @@ export function createWorld(renderer, T) {
     const addBB = (slot, x, y, z, h, tint, flip) => { const S = SLOT[slot]; if (!S) return; if (BB.clear && HOUSES.some(q => Math.hypot(x - q.x, y - q.y) < BB.clear)) return; const w = h * S.aspect; BB.pos.push(x, z, -y); BB.size.push(w, h); if (flip) BB.uv.push(S.u + S.w, S.v, -S.w, S.h); else BB.uv.push(S.u, S.v, S.w, S.h); BB.tint.push(tint[0], tint[1], tint[2]); BB.ph.push(x * 0.37 + y * 0.21); BB.n++; };
     const group = (k, fn) => { const n0 = BB.n; fn(); BB.groups[k] = [n0, BB.n]; };
     const tintOf = (k) => { const v = 0.96 + r() * 0.18; return k === 'mesq' ? [v * 1.0, v * 1.04, v * 0.82] : k === 'palm' ? [v, v * 1.02, v * 0.9] : [v * 0.94, v * 1.06, v * 0.86]; };
-    group('trees', () => H.trees.forEach(t => { const k = t.type === 'mesq' ? 'mesq' : t.type, ht = (t.cz + t.Rz) * (k === 'palm' ? 1.0 : 1.04); addBB(k, t.x, t.y, hAt(t.x, t.y) - 0.15, ht, tintOf(k), r() < 0.5); }));
+    group('trees', () => H.trees.forEach(t => { const k = t.type === 'mesq' ? 'mesq' : t.type === 'oak' && SLOT.oakb && !links && TH !== 'desert' && ((t.x * 7.3 + t.y * 3.1) % 2 + 2) % 2 < 0.8 ? 'oakb' : t.type, ht = (t.cz + t.Rz) * (k === 'palm' ? 1.0 : 1.04); addBB(k, t.x, t.y, hAt(t.x, t.y) - 0.15, ht, tintOf(k), r() < 0.5); }));
     // Dec 8 2026 realism stage 2: house spots in the woods beyond out of bounds (parkland and hills), and points along the water's edge
     const HOUSES = [], WEDGE = []; W.houses = HOUSES;
     if (!links && TH !== 'desert' && H.kind !== 'putt') { const rh = rnd(H.seed + 717), R = D.route; let acc = 0, sd = rh() < 0.5 ? -1 : 1;
@@ -489,8 +491,9 @@ export function createWorld(renderer, T) {
     if (D.water && H.kind !== 'putt' && TH !== 'desert') D.water.shapes.forEach(sh => { const n = Math.round((sh[2] + sh[3]) * 2.2); for (let k = 0; k < n; k++) { const a = k / n * 6.283; let r0 = 0; for (; r0 < 120; r0 += 0.4) { const x = sh[0] + Math.cos(a) * r0, y = sh[1] + Math.sin(a) * r0; if (G.waterQ(H, x, y) >= 1.0) { WEDGE.push([x, y, Math.cos(a), Math.sin(a)]); break; } } } });
     // reeds round the water and a dark wet edge (in the splat)
     // tidy pass (Dec 6 2026): no reeds, brush or grass tufts near play (the reference look is clean turf); groups stay as empty ranges
+    group('houses', () => { if (!SLOT.housea) return; HOUSES.forEach((q, i) => addBB(q.c < 0.5 ? 'housea' : 'houseb', q.x, q.y, hAt(q.x, q.y) - 0.3, 10.5, [1, 1, 1], false)); });
     group('reeds', () => { if (links) return; const rr = rnd(H.seed + 53); WEDGE.forEach(([x, y, ux, uy]) => { if (rr() > 0.35) return; const cc = G.corr(H, x, y); if (cc.d < cc.w + 5 || Math.hypot(x - D.green.c[0], y - D.green.c[1]) < H.gMin + 14 || Math.hypot(x - H.tee.x, y - H.tee.y) < 20) return;
-      const n = 1 + Math.floor(rr() * 3); for (let k = 0; k < n; k++) { const xx = x - ux * (0.4 + rr() * 1.2) + (rr() - 0.5) * 2, yy = y - uy * (0.4 + rr() * 1.2) + (rr() - 0.5) * 2; addBB('reeds', xx, yy, Math.max(H.waterLevel - 0.1, hAt(xx, yy) - 0.1), 1.3 + rr() * 0.9, [0.95 + rr() * 0.1, 1, 0.9], rr() < 0.5); } }); });
+      const n = 1 + Math.floor(rr() * 3); for (let k = 0; k < n; k++) { const xx = x - ux * (0.4 + rr() * 1.2) + (rr() - 0.5) * 2, yy = y - uy * (0.4 + rr() * 1.2) + (rr() - 0.5) * 2; addBB(SLOT.reedsp ? 'reedsp' : 'reeds', xx, yy, Math.max(H.waterLevel - 0.1, hAt(xx, yy) - 0.1), 1.3 + rr() * 0.9, [0.95 + rr() * 0.1, 1, 0.9], rr() < 0.5); } }); });
     group('bush', () => { if (TH !== 'desert') return; const rd = rnd(H.seed + 77); let n = 0; // desert: yucca and prickly pear out in the scrub
       for (let k = 0; k < 3000 && n < 170; k++) { const x = b.x0 + 6 + rd() * (Wd - 12), y = b.y0 + 6 + rd() * (Ld - 12), sf = G.surfaceAt(H, x, y); if (sf !== 'deep' && sf !== 'ob') continue;
         const cc = G.corr(H, x, y); if (cc.d < cc.w + 13 || cc.d > D.ob + 30 || G.segInfo([[H.tee.x, H.tee.y], D.route[0]], x, y).d < 16) continue; const gr = G.gradAt(H, x, y); if (gr[0] * gr[0] + gr[1] * gr[1] > 0.16) continue;
@@ -512,9 +515,10 @@ export function createWorld(renderer, T) {
     group('woods', () => { if (links || TH === 'desert' || H.kind === 'putt') return; const rw = rnd(H.seed + 313), R = D.route, gC = D.green.c;
       const pts = []; for (let i = 0; i < R.length - 1; i++) { const a = R[i], c2 = R[i + 1], L = Math.hypot(c2[0] - a[0], c2[1] - a[1]); for (let s = 0; s < L; s += 5.5) pts.push([a[0] + (c2[0] - a[0]) * s / L, a[1] + (c2[1] - a[1]) * s / L, (c2[0] - a[0]) / L, (c2[1] - a[1]) / L]); }
       const e = R[R.length - 1], e0 = R[R.length - 2], eL = Math.hypot(e[0] - e0[0], e[1] - e0[1]); for (let s = 0; s < 70; s += 5.5) pts.push([gC[0] + (e[0] - e0[0]) / eL * s, gC[1] + (e[1] - e0[1]) / eL * s, (e[0] - e0[0]) / eL, (e[1] - e0[1]) / eL]);
-      const put = (x, y, hgt) => { const sf = G.surfaceAt(H, x, y); if (sf === 'water' || sf === 'green' || sf === 'sand' || sf === 'path' || sf === 'tee' || sf === 'fairway') return; const cc = G.corr(H, x, y); if (cc.d < D.ob + 2) return; if (Math.hypot(x - H.tee.x, y - H.tee.y) < 22 || Math.hypot(x - gC[0], y - gC[1]) < 48 || false) return; const gr = G.gradAt(H, x, y); if (gr[0] * gr[0] + gr[1] * gr[1] > 0.3) return; const tp = TH === 'hills' ? (rw() < 0.9 ? 'oak' : 'mesq') : rw() < 0.86 ? 'oak' : rw() < 0.6 ? 'mesq' : 'palm'; addBB(tp, x, y, hAt(x, y) - 0.3, hgt * (tp === 'palm' ? 1.1 : 1), tintOf(tp).map(v => v * (0.86 + rw() * 0.12)), rw() < 0.5); };
+      const put = (x, y, hgt) => { const sf = G.surfaceAt(H, x, y); if (sf === 'water' || sf === 'green' || sf === 'sand' || sf === 'path' || sf === 'tee' || sf === 'fairway') return; const cc = G.corr(H, x, y); if (cc.d < D.ob + 2) return; if (Math.hypot(x - H.tee.x, y - H.tee.y) < 22 || Math.hypot(x - gC[0], y - gC[1]) < 48 || false) return; const gr = G.gradAt(H, x, y); if (gr[0] * gr[0] + gr[1] * gr[1] > 0.3) return; const hw = rw(), tp = !SLOT.oakb ? (TH === 'hills' ? 'oak' : rw() < 0.86 ? 'oak' : 'mesq') : hw < 0.3 ? 'oakb' : hw < 0.52 ? 'maple' : hw < 0.68 ? 'poplar' : hw < 0.73 ? 'young' : TH === 'hills' ? 'oak' : hw < 0.93 ? 'oak' : 'palm'; const dk = { young: 0.76, maple: 0.84, poplar: 0.88, oakb: 0.93 }[tp] || 1; addBB(tp, x, y, hAt(x, y) - 0.3, hgt * (tp === 'palm' ? 1.1 : tp === 'young' ? 0.8 : 1), tintOf(tp).map((v, j) => v * dk * (j === 1 ? 0.97 : 1) * (0.86 + rw() * 0.12)), rw() < 0.5); };
       pts.forEach(([x, y, tx, ty]) => [-1, 1].forEach(sd => { for (let row = 0; row < 3; row++) { if (rw() < 0.12) continue; const off = D.ob + 6 + row * 9 + rw() * 6, jx = (rw() - 0.5) * 4; put(x - ty * off * sd + tx * jx, y + tx * off * sd + ty * jx, 12 + rw() * 7 + row * 1.5); } }));
-      for (let k = 0; k < 40; k++) { const a = Math.atan2(e[0] - e0[0], e[1] - e0[1]) + (rw() - 0.5) * 2.4, d = 60 + rw() * 40; put(gC[0] + Math.sin(a) * d, gC[1] + Math.cos(a) * d, 13 + rw() * 7); } });
+      for (let k = 0; k < 40; k++) { const a = Math.atan2(e[0] - e0[0], e[1] - e0[1]) + (rw() - 0.5) * 2.4, d = 60 + rw() * 40; put(gC[0] + Math.sin(a) * d, gC[1] + Math.cos(a) * d, 13 + rw() * 7); }
+      if (SLOT.forest) pts.forEach(([x, y, tx, ty], i) => { if (i % 4) return; [-1, 1].forEach(sd => { const off = D.ob + 36 + rw() * 10, fx = x - ty * off * sd, fy = y + tx * off * sd; if (G.corr(H, fx, fy).d < D.ob + 25 || (D.water && G.waterQ(H, fx, fy) < 1.3)) return; addBB('forest', fx, fy, hAt(fx, fy) - 0.5, 17 + rw() * 6, [0.86 + rw() * 0.1, 0.92 + rw() * 0.08, 0.84], rw() < 0.5); }); }); });
     BB.clear = 0;
     // far ridges: rings of hills with trees along the crests, hazier with distance
     const cxh = (b.x0 + b.x1) / 2, cyh = (b.y0 + b.y1) / 2, R0 = Math.max(Wd, Ld) * 0.5 + 330, rings = [R0, R0 + 420, R0 + 1100], hn = 160;
@@ -618,7 +622,7 @@ export function createWorld(renderer, T) {
       g.add(beam); g.add(box(0.07, 3.3, 0.07, stl, 3.3, 1.7, 0)); g.add(box(1.2, 1.0, 0.9, stl, -1.9, 0.75, 0));
       g.position.copy(V3(D.jack[0], D.jack[1], hAt(D.jack[0], D.jack[1]) - 0.1)); g.rotation.y = D.jack[2] || 0.6; g.scale.setScalar(1.3); holeGroup.add(g); W.jack = beam; }
     // Dec 8 2026 realism stage 2: houses in the woods along the hole, rock edging where water meets play and on some bunkers
-    if (HOUSES.length) { const mkTex = (wall, trim) => { const c = document.createElement('canvas'); c.width = 512; c.height = 256; const x = c.getContext('2d'); x.fillStyle = wall; x.fillRect(0, 0, 512, 256);
+    if (HOUSES.length && !SLOT.housea) { const mkTex = (wall, trim) => { const c = document.createElement('canvas'); c.width = 512; c.height = 256; const x = c.getContext('2d'); x.fillStyle = wall; x.fillRect(0, 0, 512, 256);
         x.strokeStyle = 'rgba(0,0,0,0.08)'; x.lineWidth = 2; for (let yy = 6; yy < 256; yy += 9) { x.beginPath(); x.moveTo(0, yy); x.lineTo(512, yy); x.stroke(); }
         const win = (wx, wy, ww, wh) => { x.fillStyle = trim; x.fillRect(wx - 5, wy - 5, ww + 10, wh + 10); const g2 = x.createLinearGradient(wx, wy, wx + ww, wy + wh); g2.addColorStop(0, '#3a4a5c'); g2.addColorStop(0.6, '#5d7086'); g2.addColorStop(1, '#2b3745'); x.fillStyle = g2; x.fillRect(wx, wy, ww, wh); x.fillStyle = trim; x.fillRect(wx + ww / 2 - 2, wy, 4, wh); x.fillRect(wx, wy + wh / 2 - 2, ww, 4); };
         win(40, 60, 70, 80); win(150, 60, 70, 80); win(300, 60, 70, 80); win(410, 60, 70, 80); x.fillStyle = '#5b4632'; x.fillRect(232, 110, 48, 146); x.fillStyle = trim; x.fillRect(226, 104, 60, 6); x.fillRect(0, 238, 512, 18);

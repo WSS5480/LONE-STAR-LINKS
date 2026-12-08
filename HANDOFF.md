@@ -363,9 +363,15 @@ Found with the new `tools/swing-check.js` (real trackball strokes through the ga
 - Perf (course-cap resaca): 72-78 draw calls, 144k-213k triangles.
 - Planned next stages: houses along out of bounds, rock edging on bunkers and water, reeds, bigger trees near the fairways, wooden cart bridge, softer sky haze.
 
-## 2026-12-08 ~2:30 PM — Realism stage 2
+## 2026-12-08 1:40 PM — Realism stage 2
 - `src/world.js`: houses (up to 3 per parkland/hills hole, in the woods 15-21 m beyond out of bounds, facing the fairway, only where at most one in-play tree blocks the view from the route; walls are a canvas texture with siding and windows, gable roof, some with chimney and garage, a hedge in front; a 24 m lawn is kept clear of frame and woods trees round each; `W.houses`). Rock edging (instanced dodecahedrons) where water meets play (near the green or within 3 m of the fairway edge) and on the tee-facing lip of every third bunker. Reeds (new drawn `reeds` atlas slot) in clumps at the water's edge away from play: this reverses the Dec 6 "no reeds" tidy pass because Steve's new reference pictures show reeds. Cliff rock is now textured from the side (no smear down cliffs), with strata and cracks. Pond reflections show the tree line up to a higher angle. Red paintbrush flowers toned down.
 - Trap hit again: a `//` comment inside the one-line `addBB` swallowed the rest of the line and the page never loaded. Always `node --check` the built file.
 - Perf: bluffs 79 draw calls, 164-186k triangles. spot-look 15 OK, course-cap bluffs (2 holes) OK, putt-cap OK.
 - Offered Steve: AI-generated art (trees, houses, rocks) through his Scenario account, run from his PC without showing the key; waiting for "use scenario".
+
+## 2026-12-08 ~2:00 PM — Realism stage 3: AI art (Steve: "Use scenario")
+- Made with Steve's Scenario account from his PC (`C:\Users\steve\Documents\Rio Showdown Art\golf2.ps1`, which calls the existing `gen.ps1`; the key is read from `scenario-key.txt` there and never printed). Model `model_openai-gpt-image-2`. Eight images: three hardwoods (oak, maple, tulip poplar), a young tree, a forest edge, two houses, pond reeds. White backgrounds keyed out in Python (trees and reeds: global white key with colour decontamination; houses: flood fill from the border so white trim stays), cropped, saved as webp in `art/trees/`: `oakb maple poplar young forest housea houseb reedsp`.
+- TRAP: build.js lists art files with the pattern `^[a-z_]+\.(webp|png)$`, so a digit in the name (oak2, house1) is silently skipped. Name art files with letters and underscores only.
+- `src/world.js`: tree atlas is now 2048x2048 and images are packed at up to 512 px tall (was 640). Woods use a hardwood mix (darkened per species so the light greens do not pop) plus `forest` edge billboards further out; about 40% of in-play oaks on parkland and hills are drawn with `oakb`; houses are photo billboards (`housea`/`houseb`, 10.5 m tall; the box houses remain only as a fallback if the art is missing); reeds use the photo.
+- Perf (course-cap resaca): 73-79 draw calls, 145-219k triangles. course-cap resaca (2 holes) OK, putt-cap OK.
 
