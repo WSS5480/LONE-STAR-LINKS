@@ -28,6 +28,7 @@ const VW = +process.argv[2] || 390, VH = +process.argv[3] || 844, COURSE = proce
   for (let guard = 0; guard < 900; guard++) {
     const m = await M();
     if (m === 'final') break;
+    if (process.env.HOLES && (await G(() => __golf.A.s.h)) >= +process.env.HOLES) break; // quick check: the first N holes only
     const hn = n => 'h' + String(n + 1).padStart(2, '0');
     if (m === 'flyover') { const h = await G(() => __golf.A.s.h); if (!seenIntro[h]) { seenIntro[h] = 1; await adv(60); await shot(hn(h) + '-a-intro'); } await tap('#skip'); await adv(4); continue; }
     if (m === 'handoff') { await tap('#handoff .btn'); await adv(3); continue; }

@@ -28,6 +28,7 @@ const PLAN = fs.readFileSync(path.join(__dirname, 'main-plan.js'), 'utf8').repla
   for (let guard = 0; guard < 2000; guard++) {
     const m = await M();
     if (m === 'final') break;
+    if (process.env.HOLES && (await G(() => __golf.A.s.h)) >= +process.env.HOLES) break; // quick check: the first N holes only
     if (m === 'flyover') { const h = await G(() => __golf.A.s.h); if (!seen['i' + h]) { seen['i' + h] = 1; await adv(50); await shot(hn(h) + '-a-intro'); } await tap('#skip'); await adv(4); continue; }
     if (m === 'holecard') { await adv(6); await tap('.btns .btn'); await adv(4); continue; }
     if (m === 'drop') { await adv(10); continue; }

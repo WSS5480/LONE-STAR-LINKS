@@ -48,7 +48,7 @@ function renderFrame() {
 const T = makeTextures();
 const world = createWorld(renderer, T);
 loadArt(T, (got) => { if (got.length) { world.applyArt(); console.log('painted textures:', got.join(', ')); } });
-const golfer = new Golfer(T); world.scene.add(golfer.group);
+const golfer = new Golfer(T); world.scene.add(golfer.group); golfer.onSwap = () => { _gMeshes = null; }; // the realistic golfer arrives after art/golfer.bin loads
 if (window.ART && window.ART.golfer && window.ART.golfer.src) { const gi = new Image(); gi.onload = () => { golfer.useSheet(gi, window.ART.golfer.sheet || {}); console.log('painted golfer sheet in use'); }; gi.src = window.ART.golfer.src; }
 
 // ------------------------------------------------------------------ app state
@@ -550,7 +550,7 @@ function shoot(inp, back) {
   if (A.practice) { const h = H(), b = s.balls[0], w = G.windFor(s, 0); const sim = G.simulate(h, { x: b.x, y: b.y, lie: b.lie }, inp, [w.x, w.y], G.rng(inp.seed)); r = { state: s, result: { sim, player: 0, out: sim.out, club: inp.club, shape: inp.club === 'PT' ? 'Putt' : G.pathShape(inp.path), startD: G.distToPin(s, 0), endD: 0, lie: sim.rest.lie, startLie: b.lie, announce: '', holed: sim.out === 'cup', why: [] } }; r.result.announce = sim.out === 'water' ? 'In the drink!' : sim.rest.lie === 'fairway' ? 'Down the middle!' : ''; }
   else r = G.applyShot(s, inp);
   A.inp = inp; A.res = r.result; A.nextS = r.state; A.back = back;
-  A.mode = 'downswing'; A.dsT = 0; A.dsFrom = golfer.u; SFX.whoosh(inp.power);
+  A.mode = 'downswing'; A.dsT = 0; A.dsFrom = golfer.u; golfer.startDown(); SFX.whoosh(inp.power);
   ev('shots');
 }
 function impact() {
@@ -880,15 +880,15 @@ function at(x, y) { return document.elementFromPoint(x, y) || canvas; }
 function pe(type, x, y, el) { (el || at(x, y)).dispatchEvent(new PointerEvent(type, { clientX: x, clientY: y, pointerId: 7, pointerType: 'touch', isPrimary: true, bubbles: true, cancelable: true })); }
 let downEl = null;
 // the golfer never hides the ball: when it stands between the camera and the ball it fades to a ghost
-const _gr = new THREE.Raycaster(); let _gMeshes = null, _gFade = 1;
+const _gr = new THREE.Raycaster(); var _gMeshes = null, _gFade = 1;
 function golferFade(dt) {
-  if (!_gMeshes) { _gMeshes = []; golfer.group.traverse(o => { if (o.isMesh && o.material && !o.material.transparent) _gMeshes.push(o); }); _gMeshes.forEach(o => { o.userData.baseOpacity = o.material.opacity; }); }
+  if (!_gMeshes) { _gMeshes = []; golfer.group.traverse(o => { if (o.isMesh && o.material && ![].concat(o.material)[0].transparent) _gMeshes.push(o); }); _gMeshes.forEach(o => { o.userData.baseOpacity = o.material.opacity; }); }
   let want = 1;
   if (golfer.group.visible && A.s && ['aim', 'swing', 'downswing', 'flight', 'settle'].includes(A.mode)) { camera.updateMatrixWorld(); const bp = world.ball.position, dir = bp.clone().sub(camera.position), dist = dir.length(); dir.normalize(); _gr.set(camera.position, dir); _gr.near = 0; _gr.far = dist; _gr.camera = camera;
-    if (_gr.intersectObjects(_gMeshes.filter(o => !o.userData.thin), false).length) want = 0.3;
+    if (golfer.occludes ? golfer.occludes(camera.position, dir, dist) : _gr.intersectObjects(_gMeshes.filter(o => !o.userData.thin), false).length) want = 0.3;
     if (H().kind === 'putt' && (A.mode === 'flight' || A.mode === 'settle') && camera.position.distanceTo(golfer.group.position.clone().add(new THREE.Vector3(0, 1, 0))) < 3.2) want = 0.3; } // the follow cam passes close to the golfer: ghost him rather than fill the screen with a sleeve
-  _gFade += (want - _gFade) * (1 - Math.exp(-dt * 10)); if (Math.abs(_gFade - want) < 0.01) _gFade = want;
-  const tr = _gFade < 0.99; _gMeshes.forEach(o => { const m = o.material; if (m.transparent !== tr) { m.transparent = tr; m.depthWrite = !tr; m.needsUpdate = true; } m.opacity = tr ? _gFade : 1; });
+  _gFade += (want - _gFade) * (1 - Math.exp(-dt * (want < _gFade ? 60 : 10))); if (Math.abs(_gFade - want) < 0.01) _gFade = want; // ghost at once when he'd cover the ball, come back gently
+  const tr = _gFade < 0.99; _gMeshes.forEach(o => [].concat(o.material).forEach(m => { if (m.transparent !== tr) { m.transparent = tr; m.depthWrite = !tr; m.needsUpdate = true; } m.opacity = tr ? _gFade : 1; }));
 }
 // the flag never hides the ball either: when the cloth is between the camera and the ball it turns see-through (round 11)
 let _fFade = 1;
@@ -924,9 +924,11 @@ function ballCheck() {
   if (Math.abs(ndc.x) > 1 || Math.abs(ndc.y) > 1 || ndc.z > 1 || dist < camera.near + 0.05) fail('offscreen', [+ndc.x.toFixed(2), +ndc.y.toFixed(2), +dist.toFixed(2)]);
   if (h.kind === 'putt' && world.hAt) { const gz = world.hAt(camera.position.x, -camera.position.z); if (camera.position.y < gz + 0.5) fail('camLow', +(camera.position.y - gz).toFixed(2)); if (terrainBlocks(camera.position, B.position.clone().add(new THREE.Vector3(0, 0.03, 0)))) fail('terrainBlocks', 1); }
   // 3) not occluded (at address and on putts): the first opaque thing on the camera->ball ray is the ball
-  if (atAddr || (rolling && A.res.club === 'PT' && A.pb.t > 0.3) || resting) { world.scene.updateMatrixWorld(); const dir = B.position.clone().sub(camera.position).normalize(); /* (frame-stepped captures skip renders: bring every matrix up to date first) */ _rc.set(camera.position, dir); _rc.near = camera.near; _rc.far = dist + 1;
-    const cands = []; world.scene.traverseVisible(ob => { const mt = ob.material; if (!ob.isMesh || ob === B || ob === world.blob || ob.userData.thin || (ob.geometry && ob.geometry.isInstancedBufferGeometry)) return; if (mt && (mt.transparent || mt.depthWrite === false)) return; cands.push(ob); }); _rc.camera = camera;
+  if (atAddr || (rolling && A.res.club === 'PT' && A.pb.t > 0.3) || resting) { world.scene.updateMatrixWorld(); world.scene.traverse(o => { if (o.isSkinnedMesh) o.skeleton.update(); }); const dir = B.position.clone().sub(camera.position).normalize(); /* (frame-stepped captures skip renders: bring every matrix, skin bones included, up to date first, as a render would) */ _rc.set(camera.position, dir); _rc.near = camera.near; _rc.far = dist + 1;
+    const gBox = !!golfer.occludes; // the realistic golfer is tested against his posed bone boxes (the CPU skinned-mesh raycast can disagree with what the GPU draws)
+    const cands = []; world.scene.traverseVisible(ob => { const mt = ob.material && [].concat(ob.material)[0]; if (!ob.isMesh || ob === B || ob === world.blob || ob.userData.thin || (ob.geometry && ob.geometry.isInstancedBufferGeometry) || (gBox && ob.isSkinnedMesh)) return; if (mt && (mt.transparent || mt.depthWrite === false)) return; cands.push(ob); }); _rc.camera = camera;
     const hits = _rc.intersectObjects(cands, false);
+    if (gBox && golfer.group.visible && _gFade > 0.5 && golfer.occludes(camera.position, dir, dist - G.BALL_R * sc * 1.2, 0)) fail('occluded', 'golfer-boxes');
     if (hits.length && hits[0].distance < dist - G.BALL_R * sc * 1.2) fail('occluded', (hits[0].object.name || ((() => { let p = hits[0].object; while (p) { if (p === golfer.group) return 'golfer-' + hits[0].object.geometry.type; p = p.parent; } return ''; })()) || hits[0].object.type + ':' + hits[0].object.geometry.type + ':' + hits[0].object.material.type + ':' + (hits[0].object.material.color ? hits[0].object.material.color.getHexString() : '')) + '/' + ((hits[0].object.parent && hits[0].object.parent.name) || '') + '@' + hits[0].distance.toFixed(2) + '/' + dist.toFixed(2) + ' at ' + hits[0].point.toArray().map(v => v.toFixed(2)).join(',')); }
   // 3b) round 12b (main course): at address the ball reads by the clubface — sample 7 points across its on-screen disk; at least 4 must
   // not be covered by the golfer, his club or the aim preview (a ghosted golfer doesn't count)
