@@ -20,7 +20,10 @@ let DPR = Math.min(window.devicePixelRatio || 1, 2); renderer.setPixelRatio(DPR)
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.1; renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 const camera = new THREE.PerspectiveCamera(58, 1, 0.05, 9000);
-function resize() { const w = window.innerWidth, h = window.innerHeight; renderer.setSize(w, h, false); if (typeof post !== 'undefined' && post) { post.rt.dispose(); post = null; } camera.aspect = w / h; camera.fov = w / h < 0.7 ? 60 : 48; camera.updateProjectionMatrix(); }
+// Dec 8 2026: a pixel budget. A computer window drew 2-6x the pixels of a phone and ran choppy (Steve: 'on the computer ... the mouse drags'),
+// so the drawing resolution is capped at about a phone's pixel count; the browser scales it up to the window.
+const PIX_BUDGET = 2.0e6;
+function resize() { const w = window.innerWidth, h = window.innerHeight; renderer.setPixelRatio(Math.max(0.5, Math.min(DPR, Math.sqrt(PIX_BUDGET / Math.max(1, w * h))))); renderer.setSize(w, h, false); if (typeof post !== 'undefined' && post) { post.rt.dispose(); post = null; } camera.aspect = w / h; camera.fov = w / h < 0.7 ? 60 : 48; camera.updateProjectionMatrix(); }
 window.addEventListener('resize', resize); resize();
 // post: scene -> HDR target (MSAA) -> bloom from its mips + vignette + ACES on the way to the screen
 

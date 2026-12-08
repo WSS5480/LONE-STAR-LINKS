@@ -401,3 +401,8 @@ Found with the new `tools/swing-check.js` (real trackball strokes through the ga
 - TRAP (cost 3 wasted Scenario generations, junk files sc_4.png, sc_r.png, sc_P.png in his art folder): a PowerShell `@( @(...) )` with ONE inner array is flattened, so the job loop ran once per string. For a single job call `gen.ps1` directly, or write `@(,@(...))`.
 - course-cap piedra (2 holes) OK.
 
+## 2026-12-08 ~3:25 PM — Computer choppiness (Steve: "on the computer version/view the mouse drags" -> answered "Mouse is slow": pointer stutters / game runs choppy)
+- Cause: the canvas drew at full window size x devicePixelRatio (up to 2), so a 1080p retina window rendered 3840x2160 = 8.3M pixels (a phone draws about 1.3M), and the realism pass made each pixel dearer (woods, crowns, larger atlas).
+- Fix (`src/main.js` `resize()`): a pixel budget `PIX_BUDGET = 2.0e6`; the pixel ratio is min(DPR, sqrt(budget / (w*h))), not below 0.5. Measured: 1920x1080@2 -> 1885x1060 (2.0M), 1440x900@1 unchanged (1.3M), phone 390x844@3 unchanged (780x1688). `stepDown()` still lowers DPR further through `resize()`.
+- tbs-check passes. Not measured on a real computer: ask Steve to confirm it is smooth.
+
