@@ -1,4 +1,4 @@
-// node tools/course-cap.js [w h] [resaca|padre|ranch18] -> shots/course-<course>-<w>-*.png (rounds 12-13). Title -> PLAY -> course menu ->
+// node tools/course-cap.js [w h] [resaca|padre|ranch18|mesa|bluffs|west18] -> shots/course-<course>-<w>-*.png (rounds 12-13). Title -> PLAY -> course menu ->
 // a solo round of the chosen full-swing course played through the real club buttons, course drag and two-step pad (shots planned in the
 // page by tools/main-plan.js with the exact seed). Per hole: intro card, tee view + perf, FLY-BY (camera >= 0.8 m over the drawn ground
 // every frame, back to the exact aim pose). Bunker scenarios: after the tee shot on some holes the ball is put in a greenside or a
@@ -24,13 +24,13 @@ const PLAN = fs.readFileSync(path.join(__dirname, 'main-plan.js'), 'utf8').repla
   await tap('.ccard[data-c=' + COURSE + ']'); await adv(6);
   let mism = 0, shots = 0, fbFails = 0, fbFrames = 0; const seen = {}, perf = [], hn = n => 'h' + String(n + 1).padStart(2, '0');
   // bunker scenarios: hole index in the round -> which kind of bunker to drop the ball in after the tee shot
-  const SAND = COURSE === 'padre' ? { 0: 'pot', 4: 'pot', 7: 'pot' } : COURSE === 'resaca' ? { 0: 'green', 2: 'fair', 3: 'green', 6: 'fair', 8: 'green' } : { 0: 'green', 2: 'fair', 3: 'green', 9: 'pot', 13: 'pot' };
+  const SAND = { padre: { 0: 'pot', 4: 'pot', 7: 'pot' }, resaca: { 0: 'green', 2: 'fair', 3: 'green', 6: 'fair', 8: 'green' }, mesa: { 0: 'green', 2: 'fair', 7: 'fair', 8: 'green' }, bluffs: { 0: 'green', 1: 'fair', 6: 'green', 8: 'fair' }, west18: { 0: 'green', 2: 'fair', 9: 'green', 10: 'fair' } }[COURSE] || { 0: 'green', 2: 'fair', 3: 'green', 9: 'pot', 13: 'pot' };
   for (let guard = 0; guard < 2000; guard++) {
     const m = await M();
     if (m === 'final') break;
     if (process.env.HOLES && (await G(() => __golf.A.s.h)) >= +process.env.HOLES) break; // quick check: the first N holes only
     if (m === 'flyover') { const h = await G(() => __golf.A.s.h); if (!seen['i' + h]) { seen['i' + h] = 1; await adv(50); await shot(hn(h) + '-a-intro'); } await tap('#skip'); await adv(4); continue; }
-    if (m === 'holecard') { await adv(6); await tap('.btns .btn'); await adv(4); continue; }
+    if (m === 'holecard') { await adv(6); await tap('.btns .btn.next'); await adv(4); continue; } // the NEXT HOLE button (the card also carries GAME LOG / TRACKBALL buttons)
     if (m === 'drop') { await adv(10); continue; }
     if (m !== 'aim') { await adv(4); continue; }
     const st = await G(() => { const s = __golf.A.s; return { h: s.h, n: s.balls[s.turn].strokes, lie: s.balls[s.turn].lie, hole: s.holes[s.h] }; });

@@ -277,7 +277,7 @@ ok(G.scoreName(1, 3) === 'Ace' && G.scoreName(2, 5) === 'Albatross' && G.scoreNa
 
 // ---- round 12: real bunkers (sunken bowls, grass faces, plugging, lip, roll-in) — and round 13: two full-swing nines
 { const P = require('./tools/main-plan.js'), MH = G.COURSE.holes.map((_, i) => G.hole(i));
-  ok(G.COURSE.holes.length === 18 && MH.every(H => H.def.blurb), 'eighteen full-swing holes, each with a hole-card line');
+  ok(G.COURSE.holes.length === 36 && MH.every(H => H.def.blurb), 'thirty-six full-swing holes, each with a hole-card line');
   // geometry: every bunker is a bowl below the turf with its lip off the green and out of the water
   let bad = [], kinds = {}, faces = [];
   MH.forEach((H, hi) => G.bunkersOf(H).forEach((B, bi) => { kinds[B.kind] = (kinds[B.kind] || 0) + 1;
@@ -315,8 +315,26 @@ ok(G.scoreName(1, 3) === 'Ace' && G.scoreName(2, 5) === 'Albatross' && G.scoreNa
   // courses: Resaca Ranch nine, Padre Dunes nine, both; 'main' (old rooms / replays) is still the original three holes
   { const r = G.newMatch({ seed: 'c', course: 'resaca' }), p = G.newMatch({ seed: 'c', opts: { course: 'padre' } }), b = G.newMatch({ seed: 'c', course: 'ranch18' }), m = G.newMatch({ seed: 'c' });
     ok(r.holes.join() === '0,1,2,3,4,5,6,7,8' && r.course === 'Resaca Ranch' && p.holes[0] === 9 && p.holes.length === 9 && p.course === 'Padre Dunes' && b.holes.length === 18 && m.holes.join() === '0,1,2' && m.opts.course === 'main', 'course keys: resaca, padre, ranch18; main = the old 3 holes');
-    const par = k => G.MCOURSES[k].holes.reduce((a, i) => a + G.hole(i).par, 0); ok(par('resaca') === 36 && par('padre') === 36, 'each nine is par 36');
-    const pars = k => G.MCOURSES[k].holes.map(i => G.hole(i).par); ok(['resaca', 'padre'].every(k => [3, 4, 5].every(v => pars(k).includes(v))), 'each nine mixes par 3s, 4s and 5s'); }
+    const par = k => G.MCOURSES[k].holes.reduce((a, i) => a + G.hole(i).par, 0); ok(['resaca', 'padre', 'mesa', 'bluffs'].every(k => par(k) === 36), 'each nine is par 36');
+    const pars = k => G.MCOURSES[k].holes.map(i => G.hole(i).par); ok(['resaca', 'padre', 'mesa', 'bluffs'].every(k => [3, 4, 5].every(v => pars(k).includes(v))), 'each nine mixes par 3s, 4s and 5s');
+    // Dec 8 2026: Mesa Roja (holes 18-26), Bluebonnet Bluffs (27-35), and both as an 18
+    const me = G.newMatch({ seed: 'c', course: 'mesa' }), bl = G.newMatch({ seed: 'c', opts: { course: 'bluffs' } }), w18 = G.newMatch({ seed: 'c', course: 'west18' });
+    ok(me.holes.join() === '18,19,20,21,22,23,24,25,26' && me.course === 'Mesa Roja' && bl.holes.join() === '27,28,29,30,31,32,33,34,35' && bl.course === 'Bluebonnet Bluffs' && w18.holes.length === 18 && w18.holes[0] === 18 && w18.holes[17] === 35, 'course keys: mesa, bluffs, west18');
+    ok(new Set(G.COURSE.holes.map(h => h.name)).size === 36 && new Set(G.COURSE.holes.map(h => h.seed)).size === 36, 'every hole has its own name and seed'); }
+  // themed ground: mesa-top tees drop to the fairway, canyon walls rise beyond the rough but stand clear of the tee and the green, and the old holes have none of it
+  { const hd = MH[23], drop = hd.teeH - G.heightAt(hd, hd.green.c[0], hd.green.c[1]); ok(drop > 20 && Math.abs(G.heightAt(hd, 0, 0) - hd.teeH) < 0.05, 'Hoodoo: the tee is ' + drop.toFixed(0) + ' m above the green, and level');
+    ok(MH[31].teeH - G.heightAt(MH[31], MH[31].green.c[0], MH[31].green.c[1]) > 20, 'The Bluff: a big drop too');
+    const nr = MH[22], mid = nr.def.route[3], fl = G.heightAt(nr, mid[0], mid[1]), wl = G.heightAt(nr, mid[0] - 50, mid[1]), wr = G.heightAt(nr, mid[0] + 50, mid[1]); ok(wl - fl > 12 && wr - fl > 12, 'The Narrows: walls ' + (wl - fl).toFixed(0) + ' m and ' + (wr - fl).toFixed(0) + ' m above the fairway');
+    const g = nr.green.c, ring = [0, 1, 2, 3, 4, 5, 6, 7].map(k => G.heightAt(nr, g[0] + Math.cos(k * 0.785) * 26, g[1] + Math.sin(k * 0.785) * 26) - G.heightAt(nr, g[0], g[1])); ok(Math.max.apply(null, ring) < 4, 'the walls stand clear of the green (' + Math.max.apply(null, ring).toFixed(1) + ' m at 26 m)');
+    const wh = MH[28], m2 = wh.def.route[2]; ok(G.heightAt(wh, m2[0], m2[1]) - G.heightAt(wh, m2[0] - 48, m2[1]) > 5 && G.heightAt(wh, m2[0], m2[1]) - G.heightAt(wh, m2[0] + 48, m2[1]) > 5, 'Whitetail Hill: the ground falls away both sides of the ridge');
+    ok(MH.slice(18, 27).every(H => H.def.theme === 'desert' && H.surfT === G.DSURF) && MH.slice(27).every(H => H.def.theme === 'hills' && H.surfT === G.MSURF) && MH.slice(0, 18).every(H => !H.def.theme && !H.def.walls && !H.def.mesas), 'Mesa Roja is desert (firm), Bluebonnet Bluffs is hills, the first eighteen are untouched');
+    ok(MH.slice(18).every(H => H.trees.every(t => { const q = G.gradAt(H, t.x, t.y); return q[0] * q[0] + q[1] * q[1] <= 0.2; })), 'no trees on the cliff faces');
+    ok(MH.slice(18, 27).every(H => H.trees.every(t => t.type !== 'oak')), 'the desert grows mesquite (and palms at the water), no oaks');
+    // a ball hit into a canyon wall comes back down toward the fairway
+    { const H = MH[22], mid = H.def.route[2]; H.pin = { x: H.def.pins[0][0], y: H.def.pins[0][1] }; const r = G.simulate(H, { x: mid[0], y: mid[1] - 60, lie: 'fairway' }, { club: '7I', aim: 0.35, power: 1 }, [0, 0], null), ld = r.events.find(e => e.type === 'land'), c0 = G.corr(H, ld.x, ld.y), c1 = G.corr(H, r.rest.x, r.rest.y);
+      ok(c0.d > c0.w + 14 && c1.d < c0.d - 6 && r.out === 'ok', 'a shot into the wall (landed ' + c0.d.toFixed(0) + ' m off line) rolls back to ' + c1.d.toFixed(0) + ' m, lie ' + r.rest.lie); } }
+  // desert wind sits between the ranch and the links
+  { let wm = 0, wr = 0, wl = 0; for (let k = 0; k < 40; k++) { wm += G.windFor(G.newMatch({ seed: 'w' + k, course: 'mesa' }), 0).mph; wr += G.windFor(G.newMatch({ seed: 'w' + k, course: 'resaca' }), 0).mph; wl += G.windFor(G.newMatch({ seed: 'w' + k, course: 'padre' }), 0).mph; } ok(wm > wr + 40 && wm < wl, 'Mesa Roja wind ' + (wm / 40).toFixed(1) + ' mph: more than the ranch (' + (wr / 40).toFixed(1) + '), less than the links (' + (wl / 40).toFixed(1) + ')'); }
   MH.forEach((H, i) => { const D = H.def, n = i + 1;
     ok(G.surfaceAt(H, H.tee.x, H.tee.y) === 'tee' && G.surfaceAt(H, D.green.c[0], D.green.c[1]) === 'green' && D.pins.every(p => G.surfaceAt(H, p[0], p[1]) === 'green'), 'hole ' + n + ' tee, green and every pin on their surfaces');
     ok(H.trees.every(t => !['fairway', 'green', 'sand', 'water', 'tee'].includes(G.surfaceAt(H, t.x, t.y))), 'hole ' + n + ' no trees in play surfaces or water (' + H.trees.filter(t => ['fairway', 'green', 'sand', 'water', 'tee'].includes(G.surfaceAt(H, t.x, t.y))).map(t => t.type + '@' + t.x.toFixed(0) + ',' + t.y.toFixed(0)).join(' ') + ')');
@@ -325,11 +343,14 @@ ok(G.scoreName(1, 3) === 'Ace' && G.scoreName(2, 5) === 'Albatross' && G.scoreNa
   // links: windier, firmer (the same drive runs further), and a Gulf on one side
   { let wl = 0, wr = 0; for (let k = 0; k < 40; k++) { wl += G.windFor(G.newMatch({ seed: 'w' + k, course: 'padre' }), 0).mph; wr += G.windFor(G.newMatch({ seed: 'w' + k, course: 'resaca' }), 0).mph; } ok(wl / 40 > wr / 40 + 4, 'Padre Dunes is windier (' + (wl / 40).toFixed(1) + ' vs ' + (wr / 40).toFixed(1) + ' mph)');
     const run = i => { const H = MH[i], r = G.simulate(H, { x: 0, y: 0, lie: 'tee' }, { club: 'DR', aim: Math.atan2(H.def.route[2][0], H.def.route[2][1]), power: 1 }, [0, 0], null); return r.total - r.carry; }; ok(run(9) > run(0) + 8, 'links fairways run (' + (run(9) * G.YD).toFixed(0) + ' vs ' + (run(0) * G.YD).toFixed(0) + ' yd of roll)');
-    ok(MH.slice(9).every(H => H.def.links && H.def.sea) && MH.slice(0, 9).every(H => !H.def.links), 'Padre Dunes holes are links by the sea'); }
+    ok(MH.slice(9, 18).every(H => H.def.links && H.def.sea) && MH.slice(0, 9).concat(MH.slice(18)).every(H => !H.def.links), 'Padre Dunes holes are links by the sea'); }
   // every hole is playable: the scripted player finishes each within par + 3, and the full 18 replays exactly
   { let s = G.newMatch({ seed: 'm18', course: 'ranch18', players: [{ name: 'A' }, { name: 'B' }] }), k = 0; while (!s.over && k < 300) { const inp = P.planShot(G, s, 'z' + k); s = G.applyShot(s, inp).state; k++; }
     ok(s.over && s.scores.every(row => row.length === 18 && row.every((v, i) => v <= MH[i].par + 3)), 'scripted 2-player round finishes all 18 within par + 3 (' + s.scores[0].join(',') + ')');
     ok(JSON.stringify(G.replay({ seed: 'm18', course: 'ranch18', players: [{ name: 'A' }, { name: 'B' }] }, s.log).state.scores) === JSON.stringify(s.scores), 'the 18-hole match replays exactly'); }
+  { let s = G.newMatch({ seed: 'w18', course: 'west18', players: [{ name: 'A' }, { name: 'B' }] }), k = 0; while (!s.over && k < 300) { const inp = P.planShot(G, s, 'z' + k); s = G.applyShot(s, inp).state; k++; }
+    ok(s.over && s.scores.every(row => row.length === 18 && row.every((v, i) => v <= MH[18 + i].par + 3)), 'scripted 2-player round finishes Mesa Roja and Bluebonnet Bluffs within par + 3 (' + s.scores[0].join(',') + ')');
+    ok(JSON.stringify(G.replay({ seed: 'w18', course: 'west18', players: [{ name: 'A' }, { name: 'B' }] }, s.log).state.scores) === JSON.stringify(s.scores), 'the Mesa & Bluffs 18 replays exactly'); }
 }
 // ---- net: loopback transport + ghost replay
 (async () => {

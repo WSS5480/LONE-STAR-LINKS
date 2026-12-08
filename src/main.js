@@ -222,7 +222,7 @@ function aimStart() {
   let seenWheel = false; try { seenWheel = localStorage.getItem('lsl-wheel') === '1'; } catch (er) {} if (!seenWheel && !A.practice) U.tip('Roll back to set your backswing');
   // players who already know the game are told once that the trackball feel changed (2x by default since Dec 8) and where to change it
   { let told = true; try { told = localStorage.getItem('lsl-tbs-told') === '1'; localStorage.setItem('lsl-tbs-told', '1'); } catch (er) {} if (!told && seenWheel && !A.practice && TBS !== 1) U.tip('Trackball now ' + TBS + '× sensitive · change on scorecard'); }
-  if (!putt && !first && !A.practice) U.shotInfo(`<b>${G.LIES[A.s.balls[A.s.turn].lie] ? G.LIES[A.s.balls[A.s.turn].lie].name : ''}</b> · ◀ ▶ to turn`);
+  if (!putt && !first && !A.practice) U.shotInfo(`<b>${G.lieName(G.holeOf(A.s), A.s.balls[A.s.turn].lie) || ''}</b> · ◀ ▶ to turn`);
   SFX.wind(G.windFor(A.s, A.s.shotNo).mph);
 }
 function resume() { U.hud.classList.remove('hide'); A.mode = 'aim'; }
@@ -778,7 +778,7 @@ function gameLog() {
   let s = G.newMatch(o); const out = [], YDS = m => Math.round(m / G.YD), FTS = m => Math.round(m * G.FT);
   for (const inp of s0.log) { const h = s.h, H = G.holeOf(s); let r; try { r = G.applyShot(s, inp); } catch (e) { break; } const x = r.result;
     const club = (G.CLUB[x.club] || {}).name || x.club, putt = x.club === 'PT' || H.kind === 'putt', d = v => putt || (x.lie === 'green' && v < 20) ? FTS(v) + ' ft' : YDS(v) + ' yds';
-    const what = x.holed ? (x.scoreName || 'Holed') : x.out === 'water' ? 'Water' : x.out === 'ob' ? 'Out of bounds' : (G.LIES[x.lie] ? G.LIES[x.lie].name : x.lie) + ' · ' + d(x.endD) + ' left';
+    const what = x.holed ? (x.scoreName || 'Holed') : x.out === 'water' ? 'Water' : x.out === 'ob' ? 'Out of bounds' : G.lieName(H, x.lie) + ' · ' + d(x.endD) + ' left';
     out.push({ h, p: x.player, club, what, sub: x.sim && x.sim.carry && !putt ? 'Carry ' + YDS(x.sim.carry) + ' yds' + (x.tapIn ? ' · tap-in' : '') : x.tapIn ? 'Tap-in' : '' }); s = r.state; }
   return out;
 }

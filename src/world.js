@@ -38,6 +38,22 @@ function avgRows(img, y0, y1) { const c = document.createElement('canvas'); c.wi
 // drawn stand-in (only used when a photo cut-out is missing)
 function drawnTree(kind) { const c = document.createElement('canvas'); c.width = 256; c.height = 256; const x = c.getContext('2d'), R = rnd(kind.length * 7);
   x.fillStyle = '#4a3826'; x.fillRect(122, 150, 12, 106); for (let i = 0; i < 600; i++) { const a = R() * 6.283, d = Math.pow(R(), 0.6) * 100; x.fillStyle = ['#3d5a25', '#4f6e2e', '#5f7f38', '#33501f'][(R() * 4) | 0]; x.beginPath(); x.arc(128 + Math.cos(a) * d, 100 + Math.sin(a) * d * 0.7, 5 + R() * 5, 0, 6.283); x.fill(); } return c; }
+// Dec 8 2026 (Mesa Roja): small desert plants as drawn cut-outs. Decoration only (the engine has no plant there), so they stay off the grass.
+function drawnYucca() { const c = document.createElement('canvas'); c.width = 200; c.height = 340; const x = c.getContext('2d'), R = rnd(4711); x.lineCap = 'round';
+  for (let i = 0; i < 70; i++) { const y = 176 + R() * 150, w = 8 + R() * 6; x.strokeStyle = ['#6b5a3e', '#7d6a48', '#58492f', '#8a7650'][(R() * 4) | 0]; x.lineWidth = 3.5; x.beginPath(); x.moveTo(100 + (R() - 0.5) * 8, y); x.lineTo(100 + (R() - 0.5) * 2 * w, y + 8 + R() * 12); x.stroke(); }
+  for (let i = 0; i < 120; i++) { const a = -Math.PI * (1.12 - 1.24 * R()), len = 58 + R() * 40, x0 = 100 + (R() - 0.5) * 9, y0 = 172 + (R() - 0.5) * 12; x.strokeStyle = ['#56733f', '#6a8a4c', '#7f9d5c', '#48633a', '#8fab6a'][(R() * 5) | 0]; x.lineWidth = 2.4 + R() * 1.8; x.beginPath(); x.moveTo(x0, y0); x.lineTo(x0 + Math.cos(a) * len, y0 + Math.sin(a) * len * 0.92); x.stroke(); }
+  x.strokeStyle = '#8a9a6a'; x.lineWidth = 3.5; x.beginPath(); x.moveTo(100, 150); x.lineTo(103, 34); x.stroke();
+  for (let i = 0; i < 90; i++) { const t = R(), y = 20 + t * 84, w = 3 + Math.sin(t * Math.PI) * 15; x.fillStyle = ['#f4efd6', '#e9e2c0', '#fbf8ea', '#ded6b0'][(R() * 4) | 0]; x.beginPath(); x.arc(103 + (R() - 0.5) * 2 * w, y, 3 + R() * 2.6, 0, 6.283); x.fill(); }
+  return c; }
+function drawnPear() { const c = document.createElement('canvas'); c.width = 280; c.height = 180; const x = c.getContext('2d'), R = rnd(9173);
+  const pad = (px, py, rx, ry, rot) => { x.save(); x.translate(px, py); x.rotate(rot); const g = x.createLinearGradient(-rx, -ry, rx, ry); g.addColorStop(0, '#8fb06a'); g.addColorStop(0.6, '#6f9452'); g.addColorStop(1, '#52763f'); x.fillStyle = g; x.beginPath(); x.ellipse(0, 0, rx, ry, 0, 0, 6.283); x.fill(); x.strokeStyle = 'rgba(40,66,34,0.75)'; x.lineWidth = 2; x.stroke();
+    x.fillStyle = 'rgba(232,236,200,0.75)'; for (let i = 0; i < 9; i++) { x.beginPath(); x.arc((R() - 0.5) * rx * 1.4, (R() - 0.5) * ry * 1.4, 1.1, 0, 6.283); x.fill(); } x.restore(); };
+  const P = []; for (let i = 0; i < 7; i++) P.push([40 + i * 33 + (R() - 0.5) * 12, 142 + (R() - 0.5) * 8, 17 + R() * 6, 26 + R() * 7, (R() - 0.5) * 0.7]);
+  for (let i = 0; i < 6; i++) { const q = P[(R() * 7) | 0]; P.push([q[0] + (R() - 0.5) * 30, q[1] - 34 - R() * 12, 14 + R() * 5, 21 + R() * 6, (R() - 0.5) * 1.0]); }
+  for (let i = 0; i < 3; i++) { const q = P[7 + ((R() * 6) | 0)]; P.push([q[0] + (R() - 0.5) * 22, q[1] - 28 - R() * 8, 11 + R() * 4, 17 + R() * 4, (R() - 0.5) * 1.0]); }
+  P.sort((a, b2) => a[1] - b2[1]).forEach(q => pad(q[0], q[1], q[2], q[3], q[4]));
+  P.slice(0, 7).forEach(q => { x.fillStyle = R() < 0.6 ? '#b3386a' : '#e8c23a'; x.beginPath(); x.arc(q[0] + (R() - 0.5) * 12, q[1] - q[3] * 0.92, 4.2, 0, 6.283); x.fill(); });
+  return c; }
 // round 12 (main course): a fine 0.25 m mesh round every bunker. Coarse cells that touch a bunker (sand, face or lip) are split into
 // S x S sub-cells on the exact engine height; where a split cell meets a plain one, the edge points lie on the plain cell's straight
 // edge, so the meshes meet with no crack. Shared corner/edge vertices are reused (smooth normals). Every vertex also carries the bunker
@@ -164,7 +180,7 @@ export function createWorld(renderer, T) {
       skyU.skyLow.value.copy(low); skyU.skyTop.value.copy(top); skyU.skyGnd.value.copy(low.clone().lerp(new THREE.Color('#7d7a58'), 0.5));
       scene.fog.color.copy(low.clone().lerp(mid, 0.55).lerp(new THREE.Color('#9fc4e8'), 0.6)); skyU.skyLow.value.lerp(new THREE.Color('#9fc4e8'), 0.5); hemi.color.copy(mid.clone().lerp(top, 0.3));
     }
-    pack({ oak: oak || drawnTree('oak'), mesq: mesq || drawnTree('mesq'), palm: palm || drawnTree('palm') });
+    pack({ oak: oak || drawnTree('oak'), mesq: mesq || drawnTree('mesq'), palm: palm || drawnTree('palm'), yucca: drawnYucca(), pear: drawnPear() });
     W.photoTrees = !!(oak && mesq && palm);
   };
   W.applyArt = () => { if (W.terrainMat) W.terrainMat.needsUpdate = true; };
@@ -249,7 +265,11 @@ export function createWorld(renderer, T) {
     // far ground height beyond the course edge (shared by the terrain skirt)
     // links holes (round 13, Padre Dunes): low dunes inland; on the sea side a beach that runs down into the Gulf (seaX = the shoreline)
     const links = H.kind !== 'putt' && !!D.links, seaX = links && D.sea ? (D.sea > 0 ? b.x1 - 25 : b.x0 + 25) : 0; W.links = links;
+    // Dec 8 2026: themed courses. 'desert' (Mesa Roja): tan desert floor, red rock on steep ground, mesas on the horizon, mesquite only.
+    // 'hills' (Bluebonnet Bluffs): lush greens, limestone on steep ground, bluebonnets in the long grass, bigger hills behind.
+    const TH = H.kind !== 'putt' && !links && (D.theme === 'desert' || D.theme === 'hills') ? D.theme : null; W.theme = TH;
     const farH = H.kind === 'putt' ? (x, y) => -0.04 : links ? (x, y) => { const land = 2.2 + G.fbm(x / 70, y / 70, 9, 3) * 3.2 + G.fbm(x / 23, y / 23, 4, 2) * 0.8; if (!D.sea) return land; const sd = (x - seaX) * D.sea; return sd > 0 ? -2.6 - Math.min(sd, 300) * 0.01 : land + (-1.9 - land) * sstep(-70, 0, sd); }
+      : D.walls ? (x, y) => { const q = G.segInfo(D.route, x, y), sd = (x - q.px) * q.ty - (y - q.py) * q.tx; return H.teeH * 0.3 + 7 + G.fbm(x / 260, y / 260, 9, 3) * 9 + (D.walls[0] + (D.walls[1] - D.walls[0]) * sstep(-40, 40, sd)) * 0.85; }
       : (x, y) => H.teeH * 0.3 + 7 + G.fbm(x / 260, y / 260, 9, 3) * 9;
     // putting holes are only 20-46 m wide, so the old 30 m inward blend to the far ground covered the whole hole and the mesh
     // sat up to 0.7 m off the engine's height (ball buried at address, floating on the roll): on putt holes the playable area is
@@ -335,19 +355,24 @@ export function createWorld(renderer, T) {
     tu.pMud = { value: H.kind === 'putt' ? new THREE.Color('#3f86a6') : new THREE.Color('#4c9a2e').multiplyScalar(0.86) }; // putting holes: the one-cell bank under the water edge is painted water, so the edge is the smooth painted line, not the mesh grid
     tu.farRough = { value: H.kind === 'putt' ? 1 : 0 }; // venue lawn carries on past the hole's own texture with the same grain, no seam
     tu.bkOn = { value: H.kind === 'putt' ? 0 : 1 }; tu.pSandB = { value: new THREE.Color('#f3dcac') }; // round 12: main-course bunkers drawn from the mesh's bunker field (bright warm sand)
-    tu.farCol = { value: new THREE.Color(H.kind === 'putt' ? '#5fae3a' : links ? '#a7a765' : '#3c8628') }; // putting holes: the ground round them is light mown grass, not dark deep rough; links: dune grass
+    tu.farCol = { value: new THREE.Color(H.kind === 'putt' ? '#5fae3a' : links ? '#a7a765' : TH === 'desert' ? '#c2966a' : TH === 'hills' ? '#39802c' : '#3c8628') }; // putting holes: the ground round them is light mown grass, not dark deep rough; links: dune grass
+    tu.rockOn = { value: TH ? 1 : 0 }; tu.rockA = { value: new THREE.Color(TH === 'hills' ? '#e0dac8' : '#b0603c') }; tu.rockB = { value: new THREE.Color(TH === 'hills' ? '#b7b09c' : '#d38a5c') }; // steep ground is bare rock: red sandstone / pale limestone, in level bands
+    tu.ovMode = { value: TH === 'hills' ? 1 : TH === 'desert' ? 2 : 0 }; tu.ovCol = { value: new THREE.Color(TH === 'hills' ? '#4353c9' : '#75804a') }; tu.ovCol2 = { value: new THREE.Color('#857fe8') }; tu.ovBias = { value: D.flowers ? 0.09 : 0.03 }; // long grass: drifts of bluebonnets / desert floor: clumps of scrub
+    if (TH) tu.pSandB.value.set(TH === 'hills' ? '#f4efe0' : '#f6e7c6');
     tu.seaOn = { value: links && D.sea ? D.sea : 0 }; tu.seaX = { value: seaX }; tu.pBeach = { value: new THREE.Color('#eadcb4') }; // links: the beach toward the Gulf
-    Object.entries(Object.assign({ pFairL: '#84cc46', pFairD: '#70bc3a', pCut: '#5ca934', pRough: '#4c9a2e', pDeep: '#3c8628', pGreenL: '#98d94e', pGreenD: '#8ed247', pCollar: '#6fbb42', pSand: '#f6ebcc', pPath: '#cdc8bb' }, links ? { pFairL: '#9fd257', pFairD: '#8dc24b', pCut: '#86b84c', pRough: '#84b04b', pDeep: '#9aaa5c', pCollar: '#7cbf48', pSand: '#efe0b8', pPath: '#e8e2d2' } : {}, H.kind === 'putt' ? { pDeep: '#cdc5b1', pPath: '#e6dfcf', pCollar: '#74c043', pRough: '#5fae3a', pFairL: '#86cf48', pFairD: '#74bf3c' } : {}, H.kind === 'putt' && D.site === 'texas' ? { pPath: '#f2ead7', pDeep: '#d8cdb3' } : {})).forEach(([k, v]) => { tu[k] = { value: new THREE.Color(v) }; });
+    Object.entries(Object.assign({ pFairL: '#84cc46', pFairD: '#70bc3a', pCut: '#5ca934', pRough: '#4c9a2e', pDeep: '#3c8628', pGreenL: '#98d94e', pGreenD: '#8ed247', pCollar: '#6fbb42', pSand: '#f6ebcc', pPath: '#cdc8bb' }, links ? { pFairL: '#9fd257', pFairD: '#8dc24b', pCut: '#86b84c', pRough: '#84b04b', pDeep: '#9aaa5c', pCollar: '#7cbf48', pSand: '#efe0b8', pPath: '#e8e2d2' } : {},
+      TH === 'desert' ? { pFairL: '#86cf4a', pFairD: '#72bf3e', pCut: '#7fae45', pRough: '#a9a25c', pDeep: '#c79a6c', pCollar: '#74bd45', pSand: '#f4e6c4', pPath: '#dccdb2' } : TH === 'hills' ? { pFairL: '#7fd04a', pFairD: '#6ac03e', pCut: '#54a836', pRough: '#429431', pDeep: '#37822e', pSand: '#f5f2e8', pPath: '#e6e2d6' } : {}, H.kind === 'putt' ? { pDeep: '#cdc5b1', pPath: '#e6dfcf', pCollar: '#74c043', pRough: '#5fae3a', pFairL: '#86cf48', pFairD: '#74bf3c' } : {}, H.kind === 'putt' && D.site === 'texas' ? { pPath: '#f2ead7', pDeep: '#d8cdb3' } : {})).forEach(([k, v]) => { tu[k] = { value: new THREE.Color(v) }; });
     const tm = new THREE.MeshLambertMaterial({ map: sA });
     tm.onBeforeCompile = shd => {
       Object.assign(shd.uniforms, tu);
-      shd.vertexShader = shd.vertexShader.replace('#include <uv_pars_vertex>', '#include <uv_pars_vertex>\n attribute vec4 bk; attribute vec2 rk; varying vec4 vBk; varying vec2 vRk;').replace('#include <uv_vertex>', '#include <uv_vertex>\n vBk = bk; vRk = rk;');
+      shd.vertexShader = shd.vertexShader.replace('#include <uv_pars_vertex>', '#include <uv_pars_vertex>\n attribute vec4 bk; attribute vec2 rk; varying vec4 vBk; varying vec2 vRk; varying float vWy;').replace('#include <uv_vertex>', '#include <uv_vertex>\n vBk = bk; vRk = rk; vWy = position.y;');
       shd.fragmentShader = shd.fragmentShader.replace('#include <map_pars_fragment>', `#include <map_pars_fragment>
         uniform sampler2D splatB, splatC, tFair, tRough, tDeep, tSand, tGreen, tPath, tMacro; uniform vec2 tSize, tOrig, gDir;
         vec3 t2(sampler2D t, vec2 p, float a, float b) { return mix(texture2D(t, p / a).rgb, texture2D(t, p / b + 0.37).rgb, 0.4); }
         vec4 crisp(vec4 w) { vec4 f = max(fwidth(w) * 1.2, vec4(0.03)); return clamp((w - 0.5) / f * 0.5 + 0.5, 0.0, 1.0); }
         uniform vec3 pFairL, pFairD, pCut, pRough, pDeep, pGreenL, pGreenD, pCollar, pSand, pPath, farCol, pMud; uniform float farRough;
         uniform float seaOn, seaX; uniform vec3 pBeach;
+        uniform float rockOn, ovMode, ovBias; uniform vec3 rockA, rockB, ovCol, ovCol2; varying float vWy;
         varying vec4 vBk; varying vec2 vRk; uniform float bkOn; uniform vec3 pSandB;
         // luminance grain of a photo tile around its own average (smallest mip), scaled by k: 1 = full photo contrast, 0 = flat
         float dl(sampler2D t, vec2 p, float a, float b, float k) { const vec3 L = vec3(0.3, 0.59, 0.11); k *= 1.0 - smoothstep(0.04, 0.3, length(fwidth(p))); float m = dot(texture2D(t, vec2(0.5), 16.).rgb, L); return 1.0 + (dot(t2(t, p, a, b), L) / max(m, 1e-3) - 1.0) * k; }
@@ -370,6 +395,15 @@ export function createWorld(renderer, T) {
         float cut = clamp((0.3167 - sc.a) / max(fwidth(sc.a) * 1.2, 0.004) * 0.5 + 0.5, 0.0, 1.0) * step(sc.a, 0.99);
         cR = mix(cR, pCut * dl(tFair, wp, 3.4, 12.0, 0.4) * soft, cut);
         vec3 cD = pDeep * dl(tDeep, wp, 5.0, 17.0, 0.25) * mix(0.92, 1.06, mac.r) * mix(0.96, 1.04, mac2.b);
+        float ovK = 0.0;
+        vec3 ovC = ovCol * mix(0.85, 1.12, mac2.g);
+        if (ovMode > 0.5 && ovMode < 1.5) { // drifts of bluebonnets (blue to violet, mottled through the grass) with a little red paintbrush among them
+          float drift = smoothstep(0.52 - ovBias, 0.6 - ovBias, mac2.r) * smoothstep(0.4 - ovBias, 0.52 - ovBias, mac.g), clump = texture2D(tMacro, wp / 9.7).r, spk = mac2.b;
+          ovK = drift * mix(0.3, 0.8, smoothstep(0.38, 0.62, clump)) * mix(0.75, 1.0, spk);
+          ovC = mix(ovCol, ovCol2, smoothstep(0.5, 1.0, spk) * 0.7) * mix(0.9, 1.1, mac2.g);
+          float pb = smoothstep(0.68, 0.74, mac2.g) * drift; ovC = mix(ovC, vec3(0.72, 0.1, 0.03), pb);
+        } else if (ovMode > 1.5) ovK = smoothstep(0.58, 0.64, texture2D(tMacro, wp / 19.).r) * 0.8;
+        cD = mix(cD, ovC, ovK);
         vec3 cS = pSand * dl(tSand, wp, 3.0, 9.0, 0.3);
         vec2 gl = vec2(dot(wp, gDir), dot(wp, vec2(-gDir.y, gDir.x))) / 1.9;
         float chk = sqw(gl.x) * sqw(gl.y) * 0.5 + 0.5;
@@ -381,7 +415,17 @@ export function createWorld(renderer, T) {
         float lip = clamp((sc.b - 0.5) / max(fwidth(sc.b) * 1.2, 0.03) * 0.5 + 0.5, 0.0, 1.0); col = mix(col, col * 1.13 + vec3(0.01, 0.012, 0.0), lip * (1.0 - sa.a));
         float far = smoothstep(0., .04, max(max(-vMapUv.x, vMapUv.x - 1.), max(-vMapUv.y, vMapUv.y - 1.)));
         vec3 farC = farCol * mix(0.9, 1.08, mac.r); if (seaOn != 0.0) farC = mix(farC, pBeach * dl(tSand, wp, 3.0, 9.0, 0.3), smoothstep(-48.0, -30.0, (wp.x - seaX) * seaOn)); // links: dune grass, then the beach
+        farC = mix(farC, ovC, ovK);
         col = mix(col, farRough > 0.5 ? cR : farC, far);
+        if (rockOn > 0.5) {
+          float upN = dot(normalize(vNormal), normalize(viewMatrix[1].xyz)), steep = 1.0 - smoothstep(0.7, 0.9, upN);
+          float band = sin(vWy * 1.9 + mac2.r * 2.5 + mac.g * 4.0) * 0.5 + 0.5;
+          vec3 rk3 = mix(rockA, rockB, smoothstep(0.3, 0.7, band)) * mix(0.88, 1.08, mac2.g) * dl(tSand, wp, 3.0, 9.0, 0.5);
+          #if NUM_DIR_LIGHTS > 0
+          rk3 *= mix(1.9, 1.0, clamp(dot(normalize(vNormal), directionalLights[0].direction) * 2.0, 0.0, 1.0));
+          #endif
+          col = mix(col, rk3, steep * mix(sa.b / ws, 1.0, far));
+        }
         if (bkOn > 0.5 && vBk.x > -3.0 && vBk.z < 1.5) { // round 12: the bunker, drawn from the mesh's field: crisp curved sand edge, raked sand, damp toward the face, shadow under the lip, darker grass face
           float sdv = vBk.x, wf = vBk.y, ft = vBk.z, aa = max(fwidth(sdv) * 1.1, 0.006);
           // round 12b: grass grain in bunker-local face coordinates (across = arc length round the bowl, down = metres into the sand), so the
@@ -424,7 +468,11 @@ export function createWorld(renderer, T) {
     group('trees', () => H.trees.forEach(t => { const k = t.type === 'mesq' ? 'mesq' : t.type, ht = (t.cz + t.Rz) * (k === 'palm' ? 1.0 : 1.04); addBB(k, t.x, t.y, hAt(t.x, t.y) - 0.15, ht, tintOf(k), r() < 0.5); }));
     // reeds round the water and a dark wet edge (in the splat)
     // tidy pass (Dec 6 2026): no reeds, brush or grass tufts near play (the reference look is clean turf); groups stay as empty ranges
-    group('reeds', () => {}); group('bush', () => {});
+    group('reeds', () => {});
+    group('bush', () => { if (TH !== 'desert') return; const rd = rnd(H.seed + 77); let n = 0; // desert: yucca and prickly pear out in the scrub
+      for (let k = 0; k < 3000 && n < 170; k++) { const x = b.x0 + 6 + rd() * (Wd - 12), y = b.y0 + 6 + rd() * (Ld - 12), sf = G.surfaceAt(H, x, y); if (sf !== 'deep' && sf !== 'ob') continue;
+        const cc = G.corr(H, x, y); if (cc.d < cc.w + 13 || cc.d > D.ob + 30 || G.segInfo([[H.tee.x, H.tee.y], D.route[0]], x, y).d < 16) continue; const gr = G.gradAt(H, x, y); if (gr[0] * gr[0] + gr[1] * gr[1] > 0.16) continue;
+        const yu = rd() < 0.4; addBB(yu ? 'yucca' : 'pear', x, y, hAt(x, y) - 0.05, yu ? 2.3 + rd() * 1.5 : 0.9 + rd() * 0.6, [0.94 + rd() * 0.1, 0.96 + rd() * 0.08, 0.9 + rd() * 0.08], rd() < 0.5); n++; } });
     // dense tree lines just outside the course, layered out to ~260 m
     group('frame', () => { const rb2 = rnd(H.seed + 99);
       if (H.kind === 'putt') { // venue planting (round 11): palms along the paths between the holes and across the back, big trees well beyond the site
@@ -435,17 +483,18 @@ export function createWorld(renderer, T) {
           const n = 2 + Math.floor(rb2() * 4); for (let k = 0; k < n; k++) { const a = rb2() * 6.283, d = Math.sqrt(rb2()) * 7, x = cx + Math.cos(a) * d, y = cy + Math.sin(a) * d; addBB('palm', x, y, hAt(x, y) - 0.2, 11 * (0.85 + rb2() * 0.35), tintOf('palm'), rb2() < 0.5); } } return; } // round 13 links: a few palm stands inland, open dunes and sea
       for (let c = 0; c < 150; c++) { const band = (H.kind === 'putt' ? 32 : 14) + Math.pow(rb2(), 1.4) * 240, side = rb2(); let cx, cy; if (side < 0.5) { cx = rb2() < 0.5 ? b.x0 - band : b.x1 + band; cy = b.y0 - 120 + rb2() * (Ld + 240); } else { cy = rb2() < 0.5 ? b.y0 - band : b.y1 + band; cx = b.x0 - 120 + rb2() * (Wd + 240); }
       // tidy clusters: one species per clump (oaks, a stand of palms, or mesquite), 5-11 trees in a 7-15 m blob
-      const tp = rb2() < 0.8 ? 'oak' : rb2() < 0.5 ? 'palm' : 'mesq', n = 5 + Math.floor(rb2() * 7), rad = 7 + rb2() * 8; for (let k = 0; k < n; k++) { const a = rb2() * 6.283, d = Math.sqrt(rb2()) * rad, x = cx + Math.cos(a) * d, y = cy + Math.sin(a) * d; addBB(tp, x, y, hAt(x, y) - 0.2, (tp === 'palm' ? 12 : tp === 'oak' ? 8.5 : 7) * (0.85 + rb2() * 0.4), tintOf(tp).map(v => v * 0.95), rb2() < 0.5); } } });
+      const tp = TH === 'desert' ? 'mesq' : TH === 'hills' ? (rb2() < 0.92 ? 'oak' : 'mesq') : rb2() < 0.8 ? 'oak' : rb2() < 0.5 ? 'palm' : 'mesq', n = TH === 'desert' ? 1 + Math.floor(rb2() * 3) : 5 + Math.floor(rb2() * 7), rad = 7 + rb2() * 8; for (let k = 0; k < n; k++) { const a = rb2() * 6.283, d = Math.sqrt(rb2()) * rad, x = cx + Math.cos(a) * d, y = cy + Math.sin(a) * d; addBB(tp, x, y, hAt(x, y) - 0.2, (tp === 'palm' ? 12 : tp === 'oak' ? 8.5 : 7) * (0.85 + rb2() * 0.4), tintOf(tp).map(v => v * 0.95), rb2() < 0.5); } } });
     // far ridges: rings of hills with trees along the crests, hazier with distance
     const cxh = (b.x0 + b.x1) / 2, cyh = (b.y0 + b.y1) / 2, R0 = Math.max(Wd, Ld) * 0.5 + 330, rings = [R0, R0 + 420, R0 + 1100], hn = 160;
-    const crest = (j, a) => (j === 0 ? 14 : j === 1 ? 34 : 70) * (0.45 + 0.55 * (0.5 + 0.5 * G.fbm(Math.cos(a) * 3 + j * 9, Math.sin(a) * 3, 5, 4))) + 6;
-    group('ridge', () => { if (links) return; for (let j = 0; j < 2; j++) for (let i = 0; i < (j ? 700 : 900); i++) { const a = r() * 6.283, rr2 = rings[j] - r() * 60, x = cxh + Math.cos(a) * rr2, y = cyh + Math.sin(a) * rr2, base = crest(j, a) * (0.4 + 0.6 * (1 - (rings[j] - rr2) / 60)) - 2; const tp = r() < 0.6 ? 'oak' : 'mesq'; addBB(tp, x, y, base, (j ? 16 : 11) * (0.8 + r() * 0.5), [0.8, 0.92, 0.76], r() < 0.5); } });
+    const crest = TH === 'desert' ? (j, a) => (j === 0 ? 20 : j === 1 ? 50 : 100) * (0.2 + 0.8 * sstep(0.47, 0.53, 0.5 + 0.5 * G.fbm(Math.cos(a) * 2.6 + j * 9, Math.sin(a) * 2.6, 5, 3))) + 6 // flat-topped mesas
+      : (j, a) => (j === 0 ? 14 : j === 1 ? 34 : 70) * (TH === 'hills' ? 1.8 : 1) * (0.45 + 0.55 * (0.5 + 0.5 * G.fbm(Math.cos(a) * 3 + j * 9, Math.sin(a) * 3, 5, 4))) + 6;
+    group('ridge', () => { if (links || TH === 'desert') return; for (let j = 0; j < 2; j++) for (let i = 0; i < (j ? 700 : 900); i++) { const a = r() * 6.283, rr2 = rings[j] - r() * 60, x = cxh + Math.cos(a) * rr2, y = cyh + Math.sin(a) * rr2, base = crest(j, a) * (0.4 + 0.6 * (1 - (rings[j] - rr2) / 60)) - 2; const tp = r() < 0.6 ? 'oak' : 'mesq'; addBB(tp, x, y, base, (j ? 16 : 11) * (0.8 + r() * 0.5), [0.8, 0.92, 0.76], r() < 0.5); } });
     group('tuft', () => {});
     const ig = new THREE.InstancedBufferGeometry(); const pq = new THREE.PlaneGeometry(1, 1); pq.translate(0, 0.5, 0); ig.index = pq.index; ig.setAttribute('position', pq.attributes.position);
     ig.setAttribute('iPos', new THREE.InstancedBufferAttribute(new Float32Array(BB.pos), 3)); ig.setAttribute('iSize', new THREE.InstancedBufferAttribute(new Float32Array(BB.size), 2)); ig.setAttribute('iUv', new THREE.InstancedBufferAttribute(new Float32Array(BB.uv), 4)); ig.setAttribute('iTint', new THREE.InstancedBufferAttribute(new Float32Array(BB.tint), 3)); ig.setAttribute('iPhase', new THREE.InstancedBufferAttribute(new Float32Array(BB.ph), 1));
     ig.instanceCount = BB.n; const bbm = new THREE.Mesh(ig, bbMat); bbm.frustumCulled = false; holeGroup.add(bbm); W.bb = { mesh: bbm, groups: BB.groups, n: BB.n };
     // ridge hills (behind their trees)
-    const hr = [], hc = [], hcol = [new THREE.Color('#2f5f22'), new THREE.Color('#3f7040'), new THREE.Color('#78a0b4')];
+    const hr = [], hc = [], hcol = (TH === 'desert' ? ['#a85e3c', '#b98263', '#c5a99c'] : ['#2f5f22', '#3f7040', '#78a0b4']).map(c => new THREE.Color(c));
     for (let j = 0; j < rings.length; j++) for (let i = 0; i <= hn; i++) { const a = i / hn * 6.283, hgt = crest(j, a), rr2 = rings[j]; hr.push(cxh + Math.cos(a) * rr2, hgt, -(cyh + Math.sin(a) * rr2), cxh + Math.cos(a) * (rr2 - 120), -10, -(cyh + Math.sin(a) * (rr2 - 120))); hc.push(hcol[j].r, hcol[j].g, hcol[j].b, hcol[j].r * 0.8, hcol[j].g * 0.8, hcol[j].b * 0.8); }
     const hi = []; for (let j = 0; j < rings.length; j++) for (let i = 0; i < hn; i++) { const a = (j * (hn + 1) + i) * 2; hi.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
     const hg = new THREE.BufferGeometry(); hg.setAttribute('position', new THREE.Float32BufferAttribute(hr, 3)); hg.setAttribute('color', new THREE.Float32BufferAttribute(hc, 3)); hg.setIndex(hi);
@@ -527,13 +576,21 @@ export function createWorld(renderer, T) {
       const fm = new THREE.Mesh(merge(frame), steel); g.add(fm); const fan = new THREE.Group(); fan.add(new THREE.Mesh(merge(blades), L(0x8a8c8e)));
       fan.position.set(0, Ht + 0.3, 0.6); g.add(fan); const tail = box(0.05, 1.0, 2.4, L(0x8a8c8e), 0, Ht + 0.3, -1.6); g.add(tail);
       g.position.copy(V3(LM[0], LM[1], hAt(LM[0], LM[1]) - 0.2)); g.rotation.y = 0.8; g.traverse(o => { o.castShadow = true; }); holeGroup.add(g); W.fan = fan; }
+    // pumpjack (Dec 8 2026, desert holes): a nodding oil well up on the rim
+    W.jack = null;
+    if (D.jack) { const g = new THREE.Group(), blk = L(0x2f3133), red = L(0xa8392b), stl = L(0x70757a);
+      g.add(box(4.8, 0.25, 1.5, blk, 0, 0.12, 0));
+      [-0.5, 0.5].forEach(z => { const a = box(0.18, 3.7, 0.18, stl, -0.5, 1.9, z); a.rotation.z = -0.27; g.add(a); const a2 = box(0.18, 3.7, 0.18, stl, 0.5, 1.9, z); a2.rotation.z = 0.27; g.add(a2); });
+      const beam = new THREE.Group(); beam.position.set(0, 3.65, 0); beam.add(box(5.4, 0.34, 0.3, red, 0.2, 0, 0)); beam.add(box(0.55, 1.5, 0.36, red, 2.95, -0.45, 0)); beam.add(box(0.95, 0.95, 0.55, blk, -2.35, -0.5, 0));
+      g.add(beam); g.add(box(0.07, 3.3, 0.07, stl, 3.3, 1.7, 0)); g.add(box(1.2, 1.0, 0.9, stl, -1.9, 0.75, 0));
+      g.position.copy(V3(D.jack[0], D.jack[1], hAt(D.jack[0], D.jack[1]) - 0.1)); g.rotation.y = D.jack[2] || 0.6; g.scale.setScalar(1.3); holeGroup.add(g); W.jack = beam; }
     // water tower silhouette far off down the line
     if (D.lighthouse) { const g = new THREE.Group(), wht = L(0xf4f2ec), red = L(0xc23a2e), dk = L(0x2b2f33); // round 13: white tower, red band, lantern room, gallery
       const tw = cyl(2.3, 1.5, 20, wht, 18); tw.position.y = 10; g.add(tw); const bd = cyl(1.92, 1.78, 3, red, 18); bd.position.y = 11; g.add(bd); const gal = cyl(2.1, 2.1, 0.3, dk, 18); gal.position.y = 20.2; g.add(gal);
       const lan = cyl(1.1, 1.1, 2.2, new THREE.MeshLambertMaterial({ color: 0xfff1b8, emissive: 0x6b5a20 }), 12); lan.position.y = 21.4; g.add(lan); const cap = new THREE.Mesh(new THREE.ConeGeometry(1.4, 1.6, 12), red); cap.position.y = 23.3; g.add(cap);
       const hut = box(5, 3, 4, wht, 3.5, 1.5, 0); g.add(hut); const roof = box(5.4, 0.4, 4.4, red, 3.5, 3.1, 0); g.add(roof);
       g.position.copy(V3(D.lighthouse[0], D.lighthouse[1], hAt(D.lighthouse[0], D.lighthouse[1]) - 0.3)); g.traverse(o => { o.castShadow = true; }); holeGroup.add(g); }
-    if (H.kind !== 'putt' && !links) { const g = new THREE.Group(), m = L(0x9aa1a6), dir = Math.atan2(H.green.c[0] - H.tee.x, H.green.c[1] - H.tee.y) + 0.35, dist = H.len + 820; for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2, leg = cyl(0.5, 0.35, 28, m); leg.position.set(Math.cos(a) * 4, 14, Math.sin(a) * 4); g.add(leg); }
+    if (H.kind !== 'putt' && !links && TH !== 'desert') { const g = new THREE.Group(), m = L(0x9aa1a6), dir = Math.atan2(H.green.c[0] - H.tee.x, H.green.c[1] - H.tee.y) + 0.35, dist = H.len + 820; for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2, leg = cyl(0.5, 0.35, 28, m); leg.position.set(Math.cos(a) * 4, 14, Math.sin(a) * 4); g.add(leg); }
       const tank = cyl(6, 6, 7, m, 16); tank.position.y = 31; g.add(tank); const roof = new THREE.Mesh(new THREE.ConeGeometry(6.2, 2.5, 16), m); roof.position.y = 35.7; g.add(roof);
       const tx = H.tee.x + Math.sin(dir) * dist, ty = H.tee.y + Math.cos(dir) * dist; g.position.copy(V3(tx, ty, farH(tx, ty) - 1)); holeGroup.add(g); }
     // ranch fence along the out-of-bounds line (posts + two wires)
@@ -659,7 +716,7 @@ export function createWorld(renderer, T) {
   };
   // ---------------------------------------------------------------- per frame
   W.update = (dt, cam, wind) => {
-    W.t += dt; bbU.time.value = W.t; if (W.fan) W.fan.rotation.z -= dt * 2.2; if (W.water) W.water.material.uniforms.time.value = W.t; if (W.sea) W.sea.material.uniforms.time.value = W.t;
+    W.t += dt; bbU.time.value = W.t; if (W.fan) W.fan.rotation.z -= dt * 2.2; if (W.jack) W.jack.rotation.z = Math.sin(W.t * 1.3) * 0.26; if (W.water) W.water.material.uniforms.time.value = W.t; if (W.sea) W.sea.material.uniforms.time.value = W.t;
     sky.position.copy(cam.position);
     // shadow box follows the camera's focus
     if (W.focus) { sun.target.position.copy(W.focus); sun.position.copy(W.focus).addScaledVector(SUN3, 150); }

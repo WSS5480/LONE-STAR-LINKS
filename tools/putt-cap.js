@@ -32,7 +32,7 @@ const VW = +process.argv[2] || 390, VH = +process.argv[3] || 844, COURSE = proce
     const hn = n => 'h' + String(n + 1).padStart(2, '0');
     if (m === 'flyover') { const h = await G(() => __golf.A.s.h); if (!seenIntro[h]) { seenIntro[h] = 1; await adv(60); await shot(hn(h) + '-a-intro'); } await tap('#skip'); await adv(4); continue; }
     if (m === 'handoff') { await tap('#handoff .btn'); await adv(3); continue; }
-    if (m === 'holecard') { await adv(6); await tap('.btns .btn'); await adv(4); continue; }
+    if (m === 'holecard') { await adv(6); await tap('.btns .btn.next'); await adv(4); continue; } // the NEXT HOLE button (the card also carries GAME LOG / TRACKBALL buttons)
     if (m !== 'aim') { await adv(4); continue; }
     const st = await G(() => { const s = __golf.A.s; return { h: s.h, n: s.balls[s.turn].strokes, p: s.turn }; });
     if (st.n === 0 && !seenMid['t' + st.h]) { seenMid['t' + st.h] = 1; await adv(4); await shot(hn(st.h) + '-b-tee'); console.log('perf h' + (st.h + 1), JSON.stringify(await G(() => __golf.info())));

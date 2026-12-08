@@ -36,7 +36,7 @@ export function createUI(app) {
     hud.querySelector('.l1').textContent = 'PAR ' + H.par + ' · ' + (H.kind === 'putt' ? H.feet + ' FT' : H.yards + ' YDS');
     hud.querySelector('.l2').innerHTML = `<span class="dot" style="background:${pl.color}"></span>${esc(pl.name)}`;
     hud.querySelector('.l3').textContent = (s.opts.practice ? 'Practice tee' : 'Stroke ' + (b.strokes + 1) + ' · ' + (tot.holes ? toPar(tot.toPar) : 'E') + ' total');
-    const d = G.distToPin(s, p), lie = G.LIES[b.lie] ? G.LIES[b.lie].name : b.lie;
+    const d = G.distToPin(s, p), lie = G.lieName(G.holeOf(s), b.lie);
     q('lieTag').innerHTML = b.lie === 'green' || (info && info.putt) ? `<b>${ft(d)} FT</b><span>${info && info.elev != null ? (Math.abs(info.elev) < 0.02 ? 'Flat' : (info.elev >= 0 ? 'Uphill ' : 'Downhill ') + Math.abs(Math.round(info.elev * 39.37)) + ' in') + (info.brk ? ' · ' + info.brk : '') : 'Green'}</span>` : `<b>${yd(d)} YDS</b><span>to pin · ${esc(lie)}</span>`;
   };
   U.setWind = (w, camYaw) => { q('windArrow').style.transform = 'rotate(' + ((Math.atan2(w.x, w.y) - camYaw) * 180 / Math.PI) + 'deg)'; q('windTxt').innerHTML = Math.round(w.mph) + ' MPH<small>WIND</small>'; };
@@ -53,7 +53,7 @@ export function createUI(app) {
   U.show = (el) => { if (screen) screen.remove(); screen = el; if (el) root.appendChild(el); };
   U.title = () => {
     const el = $(`<div id="title" class="screen"><div class="logo"><div class="star"></div><div class="w1">LONE STAR<br>LINKS</div><div class="w2">ARCADE GOLF · SOUTH TEXAS</div></div>
-      <div id="titleBtns"><div class="trow"><button class="btn tbig" data-a="solo">PLAY<small>2 courses · 18 holes</small></button><button class="btn tbig putt" data-a="putt">PUTTING<br>COURSE<small>4 nines · 36 holes</small></button></div>
+      <div id="titleBtns"><div class="trow"><button class="btn tbig" data-a="solo">PLAY<small>4 courses · 36 holes</small></button><button class="btn tbig putt" data-a="putt">PUTTING<br>COURSE<small>4 nines · 36 holes</small></button></div>
         <div class="trow"><button class="btn alt thalf" data-a="pass">PASS &amp; PLAY<small>1–8, one phone</small></button><button class="btn alt thalf" data-a="online">ONLINE<small>2–8, own phones</small></button></div></div></div>`);
     el.querySelector('[data-a=solo]').onclick = () => app.go('play'); el.querySelector('[data-a=pass]').onclick = () => app.go('setup'); el.querySelector('[data-a=online]').onclick = () => app.go('online'); el.querySelector('[data-a=putt]').onclick = () => app.go('puttMenu');
     U.show(el); return el;
@@ -62,8 +62,8 @@ export function createUI(app) {
   const MAPC = { green: [126, 205, 70], fringe: [104, 182, 62], tee: [47, 122, 58], fairway: [96, 176, 56], rough: [62, 138, 40], sand: [240, 228, 190], water: [64, 140, 200], path: [200, 196, 186], ob: [226, 219, 203], bank: [92, 166, 54], rail: [155, 113, 73] };
   U.holeMap = (H, w, h, pin) => {
     const c = document.createElement('canvas'); let b = H.bounds; c.width = w; c.height = h;
-    if (H.kind !== 'putt') { const D = H.def, m = 22; let x0 = Math.min(D.green.c[0] - D.green.rx, H.tee.x) - m, x1 = Math.max(D.green.c[0] + D.green.rx, H.tee.x) + m, y0 = H.tee.y - 12, y1 = D.green.c[1] + D.green.ry + 14; [D.route].concat(D.pads || []).forEach(l => l.forEach(q => { x0 = Math.min(x0, q[0] - q[2] - m); x1 = Math.max(x1, q[0] + q[2] + m); })); b = { x0, x1, y0, y1 }; } /* round 13: main-course maps crop to the corridor */ const x = c.getContext('2d'), im = x.createImageData(w, h), sc = Math.max((b.x1 - b.x0) / w, (b.y1 - b.y0) / h), cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2;
-    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const wx = cx + (i - w / 2) * sc, wy = cy - (j - h / 2) * sc, col = MAPC[G.surfaceAt(H, wx, wy)] || MAPC.ob, k = (j * w + i) * 4; im.data[k] = col[0]; im.data[k + 1] = col[1]; im.data[k + 2] = col[2]; im.data[k + 3] = 255; }
+    if (H.kind !== 'putt') { const D = H.def, m = 22; let x0 = Math.min(D.green.c[0] - D.green.rx, H.tee.x) - m, x1 = Math.max(D.green.c[0] + D.green.rx, H.tee.x) + m, y0 = H.tee.y - 12, y1 = D.green.c[1] + D.green.ry + 14; [D.route].concat(D.pads || []).forEach(l => l.forEach(q => { x0 = Math.min(x0, q[0] - q[2] - m); x1 = Math.max(x1, q[0] + q[2] + m); })); b = { x0, x1, y0, y1 }; } /* round 13: main-course maps crop to the corridor */ const DES = H.def && H.def.theme === 'desert', MAPD = { deep: [199, 154, 108], ob: [186, 142, 100], rough: [169, 162, 92] }; const x = c.getContext('2d'), im = x.createImageData(w, h), sc = Math.max((b.x1 - b.x0) / w, (b.y1 - b.y0) / h), cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2;
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const wx = cx + (i - w / 2) * sc, wy = cy - (j - h / 2) * sc, sf = G.surfaceAt(H, wx, wy), col = (DES && MAPD[sf]) || MAPC[sf] || MAPC.ob, k = (j * w + i) * 4; im.data[k] = col[0]; im.data[k + 1] = col[1]; im.data[k + 2] = col[2]; im.data[k + 3] = 255; }
     x.putImageData(im, 0, 0); const P = (wx, wy) => [w / 2 + (wx - cx) / sc, h / 2 - (wy - cy) / sc];
     (H.def.posts || []).forEach(q => { const p = P(q[0], q[1]); x.fillStyle = '#1d3d14'; x.beginPath(); x.arc(p[0], p[1], Math.max(3, 1.6 / sc), 0, 6.283); x.fill(); });
     const t = P(H.tee.x, H.tee.y); x.fillStyle = '#fff'; x.beginPath(); x.arc(t[0], t[1], 4, 0, 6.283); x.fill();
@@ -102,18 +102,18 @@ export function createUI(app) {
   U.mapOverlay = (s) => { const H = G.holeOf(s); const el = $(`<div class="screen dim" id="mapOv" style="z-index:3"><div class="sheet panel" style="text-align:center;width:auto;max-width:330px"><h2 style="margin-bottom:4px">${esc(H.name.toUpperCase())}</h2><div class="side" style="margin:0 0 8px">${modelled(H)}</div><div class="mp" style="display:flex;justify-content:center"></div><div class="side" style="margin:8px 0 0;color:#e9f3df">${esc(H.def.blurb || '')}</div><button class="btn" style="margin-top:12px">CLOSE</button></div></div>`);
     el.querySelector('.mp').appendChild(U.holeMap(H, 180, 250, s.pin)); el.querySelector('.btn').onclick = () => el.remove(); root.appendChild(el); return el; };
   // PLAY (round 13): pick a full-swing course — Resaca Ranch, Padre Dunes, or both (18). Each card shows its nine as little maps.
-  const mPar = k => G.MCOURSES[k].holes.reduce((a, i) => a + G.hole(i).par, 0);
+  const mPar = k => G.MCOURSES[k].holes.reduce((a, i) => a + G.hole(i).par, 0), NEWC = { mesa: 1, bluffs: 1, west18: 1 }; // Dec 8 2026: Mesa Roja and Bluebonnet Bluffs
   U.courseMenu = () => {
-    const card = k => { const c = G.MCOURSES[k]; return `<button class="ccard ${k}" data-c="${k}" style="width:100%"><span class="cl">${k === 'ranch18' ? '18 HOLES' : '9 HOLES'}</span><b>${c.short}</b><small>${esc(c.blurb)}</small><div class="mstrip" style="display:flex;gap:3px;margin:6px 0 2px;justify-content:center"></div><span class="cp">${c.holes.length} holes · par ${mPar(k)}</span></button>`; };
-    const el = $(`<div class="screen dim"><button class="back">&#8592; Back</button><div class="sheet panel"><h2>CHOOSE A COURSE</h2><div class="side" style="margin:-4px 0 10px;text-align:center">Full swings. Two nines; play one, or both for 18.</div>${card('resaca')}${card('padre')}${card('ranch18')}</div></div>`);
-    el.querySelectorAll('.ccard').forEach(b => { const k = b.dataset.c, st = b.querySelector('.mstrip'); if (k !== 'ranch18') G.MCOURSES[k].holes.forEach(i => st.appendChild(U.holeMap(G.hole(i), 22, 50))); else st.remove(); b.onclick = () => app.go('solo', k); });
+    const card = k => { const c = G.MCOURSES[k]; return `<button class="ccard ${k}" data-c="${k}" style="width:100%"><span class="cl">${c.holes.length > 9 ? '18 HOLES' : '9 HOLES'}</span>${NEWC[k] ? '<span class="cl" style="background:#ffcf3f;color:#3a2600">NEW</span>' : ''}<b>${c.holes.length > 9 ? esc(c.name.toUpperCase()) : c.short}</b><small>${esc(c.blurb)}</small><div class="mstrip" style="display:flex;gap:3px;margin:6px 0 2px;justify-content:center"></div><span class="cp">${c.holes.length} holes · par ${mPar(k)}</span></button>`; };
+    const el = $(`<div class="screen dim"><button class="back">&#8592; Back</button><div class="sheet panel"><h2>CHOOSE A COURSE</h2><div class="side" style="margin:-4px 0 10px;text-align:center">Full swings. Four nines; play one, or pair two up for 18.</div>${card('resaca')}${card('padre')}${card('mesa')}${card('bluffs')}${card('ranch18')}${card('west18')}</div></div>`);
+    el.querySelectorAll('.ccard').forEach(b => { const k = b.dataset.c, st = b.querySelector('.mstrip'); if (G.MCOURSES[k].holes.length <= 9) G.MCOURSES[k].holes.forEach(i => st.appendChild(U.holeMap(G.hole(i), 22, 50))); else st.remove(); b.onclick = () => app.go('solo', k); });
     el.querySelector('.back').onclick = () => app.go('title'); U.show(el); return el;
   };
   U.setup = (cfg) => {
     const el = $(`<div class="screen dim"><button class="back">&#8592; Back</button><div class="sheet panel"><h2>${isPutt(cfg.course) ? esc(G.PCOURSES[G.pcourseKey(cfg.course)].short) + ' · PASS &amp; PLAY' : 'PASS &amp; PLAY'}</h2><div class="plist"></div><button class="btn alt add" style="height:44px;font-size:15px;width:100%">+ ADD PLAYER</button>
       <div class="toggle"><div>Skins<small>Lowest score wins the hole; ties carry over</small></div><div class="sw" data-k="skins"></div></div>
       ${isPutt(cfg.course) ? '' : '<div class="toggle"><div>Closest to the pin<small>On the par 3s, tee shots that hold the green</small></div><div class="sw" data-k="ctp"></div></div>'}
-      ${isPutt(cfg.course) ? '' : '<div class="crow" style="display:flex;gap:6px;margin-top:10px">' + ['resaca', 'padre', 'ranch18'].map(k => `<button class="mode crs" data-c="${k}" style="flex:1;padding:8px 4px;border-radius:12px;border:2px solid rgba(255,255,255,0.14);background:rgba(255,255,255,0.05);color:#fff;font-weight:900;font-size:12px;font-family:inherit">${G.MCOURSES[k].short}<small style="display:block;font-weight:700;font-size:10.5px;color:#b9c9b0">${G.MCOURSES[k].holes.length} holes</small></button>`).join('') + '</div>'}
+      ${isPutt(cfg.course) ? '' : '<div class="crow" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:10px">' + ['resaca', 'padre', 'ranch18', 'mesa', 'bluffs', 'west18'].map(k => `<button class="mode crs" data-c="${k}" style="flex:1 1 30%;padding:8px 4px;border-radius:12px;border:2px solid rgba(255,255,255,0.14);background:rgba(255,255,255,0.05);color:#fff;font-weight:900;font-size:12px;font-family:inherit">${k === 'ranch18' ? 'RANCH + DUNES' : k === 'west18' ? 'MESA + BLUFFS' : G.MCOURSES[k].short}<small style="display:block;font-weight:700;font-size:10.5px;color:#b9c9b0">${G.MCOURSES[k].holes.length} holes</small></button>`).join('') + '</div>'}
       <button class="btn go" style="width:100%;margin-top:14px">TEE IT UP</button></div></div>`);
     const render = () => {
       const L = el.querySelector('.plist'); L.innerHTML = '';
@@ -144,7 +144,7 @@ export function createUI(app) {
   };
   U.handoff = (s, onGo) => {
     const p = s.players[s.turn], b = s.balls[s.turn], H = G.holeOf(s);
-    const where = b.strokes === 0 ? 'On the tee' : (H.kind === 'putt' && (b.lie === 'bank' || b.lie === 'path') ? (b.lie === 'bank' ? 'On the wrinkle' : 'On the road') : G.LIES[b.lie] ? G.LIES[b.lie].name : b.lie) + ' · ' + (b.lie === 'green' || H.kind === 'putt' ? ft(G.distToPin(s, s.turn)) + ' ft' : yd(G.distToPin(s, s.turn)) + ' yds') + ' to go';
+    const where = b.strokes === 0 ? 'On the tee' : (H.kind === 'putt' && (b.lie === 'bank' || b.lie === 'path') ? (b.lie === 'bank' ? 'On the wrinkle' : 'On the road') : G.lieName(H, b.lie)) + ' · ' + (b.lie === 'green' || H.kind === 'putt' ? ft(G.distToPin(s, s.turn)) + ' ft' : yd(G.distToPin(s, s.turn)) + ' yds') + ' to go';
     const el = $(`<div id="handoff" class="screen dim"><div class="big">HAND THE PHONE TO</div><div class="who"><span class="dot" style="background:${p.color}"></span>${esc(p.name)}</div><div class="sub">Hole ${s.h + 1} · ${where}</div><button class="btn">I'M ${esc(p.name.toUpperCase().slice(0, 10))} — GO</button></div>`);
     el.querySelector('.btn').onclick = () => { U.show(null); onGo(); }; U.show(el); return el;
   };
@@ -174,7 +174,7 @@ export function createUI(app) {
       const lab = v => 'TRACKBALL ' + v + '× · TAP TO CHANGE', tb = $(`<button class="btn alt" style="height:38px;font-size:12px;width:100%;margin-bottom:8px">${lab(app.tbs())}</button>`);
       tb.onclick = () => { tb.textContent = lab(app.cycleTbs()); }; B.appendChild(tb); }
     if (opt.final) { const a = $('<button class="btn">PLAY AGAIN</button>'); a.onclick = () => app.go('again'); const b = $('<button class="btn alt">TITLE</button>'); b.onclick = () => app.go('title'); B.appendChild(a); B.appendChild(b); }
-    else if (opt.hole != null) { const a = $('<button class="btn">NEXT HOLE &#9654;</button>'); a.onclick = () => { U.show(null); app.nextHole(); }; B.appendChild(a); }
+    else if (opt.hole != null) { const a = $('<button class="btn next">NEXT HOLE &#9654;</button>'); a.onclick = () => { U.show(null); app.nextHole(); }; B.appendChild(a); }
     else {
       const a = $('<button class="btn alt">BACK TO THE SHOT</button>'); a.onclick = () => { U.show(null); app.resume(); }; B.appendChild(a);
       // exit the game in progress: online keeps your seat (the game stays in My Games); solo / pass & play asks first
