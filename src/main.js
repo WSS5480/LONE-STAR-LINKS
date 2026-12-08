@@ -56,7 +56,8 @@ const A = { mode: 'boot', s: null, cfg: null, t: 0, manual: false, gameMs: 0, fr
 window.__A = A;
 const U = createUI({
   go: (k, cfg) => go(k, cfg), skipFlyover: () => { if (A.mode === 'flyover') endFlyover(); }, nextHole: () => nextHole(), resume: () => resume(), isOnline: () => !!A.online,
-  gameLog: () => gameLog(), wagers: () => (A.online && lobby.room ? lobby.room.wagers || [] : null), openWagers: back => lobby.wagers(back), canCancel: () => !!(A.online && lobby.isHost()), cancelGame: () => lobby.cancel()
+  gameLog: () => gameLog(), wagers: () => (A.online && lobby.room ? lobby.room.wagers || [] : null), openWagers: back => lobby.wagers(back), canCancel: () => !!(A.online && lobby.isHost()), cancelGame: () => lobby.cancel(),
+  tbs: () => TBS, cycleTbs: () => cycleTBS()
 });
 const auto = createAuto({ G, A, get world() { return world; } });
 const cam = { pos: new THREE.Vector3(0, 30, 50), look: new THREE.Vector3(), tPos: new THREE.Vector3(0, 30, 50), tLook: new THREE.Vector3(), k: 3, kl: 6, fov: 0 };
@@ -219,6 +220,8 @@ function aimStart() {
   const putt = A.club === 'PT', first = A.s.shotNo === 0 || A.practice;
   U.tip(A.practice ? null : putt ? '◀ ▶ aim · roll back for pace, then forward' : first ? '◀ ▶ aim · roll back, then forward to swing' : null);
   let seenWheel = false; try { seenWheel = localStorage.getItem('lsl-wheel') === '1'; } catch (er) {} if (!seenWheel && !A.practice) U.tip('Roll back to set your backswing');
+  // players who already know the game are told once that the trackball feel changed (2x by default since Dec 8) and where to change it
+  { let told = true; try { told = localStorage.getItem('lsl-tbs-told') === '1'; localStorage.setItem('lsl-tbs-told', '1'); } catch (er) {} if (!told && seenWheel && !A.practice && TBS !== 1) U.tip('Trackball now ' + TBS + '× sensitive · change on scorecard'); }
   if (!putt && !first && !A.practice) U.shotInfo(`<b>${G.LIES[A.s.balls[A.s.turn].lie] ? G.LIES[A.s.balls[A.s.turn].lie].name : ''}</b> · ◀ ▶ to turn`);
   SFX.wind(G.windFor(A.s, A.s.shotNo).mph);
 }
@@ -337,7 +340,13 @@ function evTime(c) { return A.manual ? nowMs() : (c.timeStamp || performance.now
 // thumb LOCKS that backswing (zone + how far back) with the golfer holding at the top; (2) roll FORWARD in one of three zones;
 // forward speed = power. Back zone x forward zone = nine shapes (Golf.zoneShot). One continuous back-then-forward drag works too.
 // RESET (shown only while a backswing is locked) cancels it.
-const BACK_K = 0.85; // full backswing = 0.85 x pad radius (~71 px at 390 wide), saturating. Zones: Golf.zoneOf / backZone / fwdZone (round 12b: 13 deg side zones, 22 on putts)
+// Trackball sensitivity: how much the thumb's roll counts. 2 (the default since Dec 8, Steve: "double the trackball sensitivity") =
+// half the roll back and half the flick speed for the same shot; 1 = the original feel. Kept on this device ('lsl-tbs'), changed
+// from the scorecard. The few-px dead zones below stay the same size at any setting.
+const TB_STEPS = [1, 1.5, 2, 3]; let TBS = 2; try { const v = +localStorage.getItem('lsl-tbs'); if (TB_STEPS.indexOf(v) >= 0) TBS = v; } catch (er) {}
+function cycleTBS() { TBS = TB_STEPS[(TB_STEPS.indexOf(TBS) + 1) % TB_STEPS.length]; try { localStorage.setItem('lsl-tbs', String(TBS)); } catch (er) {} return TBS; }
+const minBack = () => Math.min(0.2, (A.club === 'PT' ? 0.02 : 0.05) * TBS);
+const BACK_K = 0.85; // full backswing = 0.85 x pad radius / TBS (~71 px at 390 wide at 1x, ~36 px at 2x), saturating. Zones: Golf.zoneOf / backZone / fwdZone (round 12b: 13 deg side zones, 22 on putts)
 let _safeB = null; function safeBottom() { if (_safeB == null) { const d = document.createElement('div'); d.style.cssText = 'position:fixed;bottom:0;height:env(safe-area-inset-bottom);visibility:hidden'; document.body.appendChild(d); _safeB = d.getBoundingClientRect().height || 0; d.remove(); } return _safeB; }
 pad.addEventListener('touchstart', e => { if (e.cancelable) e.preventDefault(); }, { passive: false });
 pad.addEventListener('touchmove', e => { if (e.cancelable) e.preventDefault(); }, { passive: false });
@@ -366,11 +375,11 @@ function padSample(x, y, t) {
   sw.pts.push({ x, y, t }); while (sw.pts.length > 3 && t - sw.pts[0].t > 160) sw.pts.shift();
   const r = R();
   if (sw.phase === 'back') {
-    sw.back = clamp((y - sw.y0) / (r * BACK_K), 0, 1); if (sw.back > sw.maxBack) sw.maxBack = sw.back;
+    sw.back = clamp((y - sw.y0) * TBS / (r * BACK_K), 0, 1); if (sw.back > sw.maxBack) sw.maxBack = sw.back;
     if (!A.shortTip && y > window.innerHeight - 150 - safeBottom()) { A.shortTip = true; let seen = false; try { seen = localStorage.getItem('lsl-short') === '1'; localStorage.setItem('lsl-short', '1'); } catch (er) {} if (!seen) U.tip('Short rolls work — keep your thumb on the ball'); }
     if (sw.bpts.length < 400) sw.bpts.push({ x, y }); if (y >= sw.low.y) sw.low = { x, y, t };
     { const nb = G.backZone(sw.bpts, A.club === 'PT'); zoneTick(sw.bz, nb); sw.bz = nb; } // round 12b: the dominant direction of the back roll, live
-    if (sw.low.y - y > 8 && sw.maxBack > (A.club === 'PT' ? 0.02 : 0.05)) { sw.phase = 'fwd'; sw.fwd = sw.low; }
+    if (sw.low.y - y > 8 && sw.maxBack > minBack()) { sw.phase = 'fwd'; sw.fwd = sw.low; }
     return;
   }
   // forward: the start point follows the thumb down until it begins to roll up (a locked forward stroke may start anywhere)
@@ -389,7 +398,7 @@ function padUp(e) {
   if (!sw || e.pointerId !== sw.id) return;
   if (sw.phase === 'fwd' && (!sw.locked || sw.moved >= 6)) { fire(); return; }
   if (sw.locked) { sw = null; return; } // touched without rolling forward: the backswing stays set
-  if (sw.maxBack > (A.club === 'PT' ? 0.02 : 0.05)) { lockBackswing(sw.maxBack, sw.bz); sw = null; return; }
+  if (sw.maxBack > minBack()) { lockBackswing(sw.maxBack, sw.bz); sw = null; return; }
   sw = null; resetSwing(); U.tip('Roll back to set your backswing');
 }
 function lockBackswing(maxBack, bz) {
@@ -401,7 +410,7 @@ function lockBackswing(maxBack, bz) {
 function resetSwing() { A.lockBS = null; sw = null; A.mode = 'aim'; A.gU = 0; golfer.set(0); U.power(0); world.showShape(null); showLock(false); wheelZones(null, null); U.shotInfo(null); refreshAim(); }
 // stroke maths (pure; the scripted player and tests can call it)
 function strokeFrom(maxBack, bz, fz, peak, putt, r) {
-  const ref = r * 0.0115, z = G.zoneShot(bz, fz, putt);
+  const ref = r * 0.0115 / TBS, z = G.zoneShot(bz, fz, putt);
   let power;
   if (putt) power = maxBack * puttPace(peak / ref); // the backswing sets the pace; forward speed nudges it within about +/-25%
   else { const g = clamp(peak / ref, 0.25, 1), over = peak > ref * 2.3 && maxBack > 0.97 ? Math.min(0.06, (peak / ref - 2.3) * 0.04) : 0; power = maxBack * g + over; }
@@ -953,7 +962,7 @@ function ballCheck() {
     for (let dx = -0.3; dx <= 0.3 && !ok; dx += 0.3) for (let dy = -0.3; dy <= 0.3 && !ok; dy += 0.3) ok = world.splatAt(x + dx, y + dy) === want; if (!ok) fail('surface', world.splatAt(x, y) + '!=' + want); }
 }
 window.__golf = {
-  A, G, U, world, golfer, camera, swingFrom, strokeFrom, auto, zoneOf, howto: () => A.howto,
+  A, G, U, world, golfer, camera, swingFrom, strokeFrom, auto, zoneOf, howto: () => A.howto, tbs: () => TBS,
   mode: () => A.mode, s: () => A.s, res: () => A.res, evc: () => Object.assign({}, A.evc), nextSeed: () => QS.has('seed') ? 'cap' + QS.get('seed') + '-' + A.seedN : null,
   advance(n, ms, norender) { if (!A.manual) { A.manual = true; } ms = ms || 1000 / 30; for (let i = 0; i < n; i++) step(ms / 1000, norender || i < n - 1); },
   render: () => renderFrame(),

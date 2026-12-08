@@ -46,11 +46,11 @@ const VW = +process.argv[2] || 390, VH = +process.argv[3] || 844, COURSE = proce
     for (let tries = 0; tries < 4; tries++) { // drag the course to the planned aim; a second small drag takes up any sub-pixel rounding of the pointer position
       const cur = await G(() => __golf.A.aim), dx = (plan.aim - cur) / 0.0011; if (Math.abs(plan.aim - cur) < 4e-7) break;
       const y = VH * 0.36, x0 = VW * 0.5, steps = Math.abs(dx) > 3 ? 6 : 1; await G(([x, y]) => __golf.down(x, y), [x0, y]); for (let i = 1; i <= steps; i++) { await G(([x, y]) => __golf.move(x, y), [x0 + dx * i / steps, y]); await adv(1); } await G(([x, y]) => __golf.up(x, y), [x0 + dx, y]); await adv(2); }
-    const pad = await rect('#pad'), R = pad.w / 2, x0 = pad.x, y0 = pad.y - R * 0.45, back = plan.power * R * 0.85;
+    const pad = await rect('#pad'), R = pad.w / 2, x0 = pad.x, y0 = pad.y - R * 0.45, TBS = await G(() => __golf.tbs ? __golf.tbs() : 1), back = plan.power * R * 0.85 / TBS; // (trackball sensitivity scales the roll and the flick)
     await G(([x, y]) => __golf.down(x, y), [x0, y0]); await adv(1); for (let i = 1; i <= 8; i++) { await G(([x, y]) => __golf.move(x, y), [x0, y0 + back * i / 8]); await adv(1); }
     await G(([x, y]) => __golf.up(x, y), [x0, y0 + back]); await adv(3);
     let py = pad.y + R * 0.2; await G(([x, y]) => __golf.down(x, y), [x0, py]); await adv(1);
-    for (let i = 0; i < 8; i++) { py -= 42; await G(([x, y]) => __golf.move(x, y), [x0, py]); if (await M() !== 'swing') break; await adv(1); }
+    for (let i = 0; i < 8; i++) { py -= 42 / TBS; await G(([x, y]) => __golf.move(x, y), [x0, py]); if (await M() !== 'swing') break; await adv(1); }
     await G(([x, y]) => __golf.up(x, y), [x0, py]);
     const inp = await G(() => __golf.A.inp); shots++;
     if (!inp || Math.abs(inp.power - plan.power) > 0.002 || Math.abs(inp.aim - plan.aim) > 1e-6) { mism++; console.log('  !! mismatch', JSON.stringify(inp), plan.power, plan.aim); }

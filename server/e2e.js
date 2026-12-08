@@ -86,12 +86,12 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) { pass++; console.log('ok 
 
   // a swing through the real pad handlers: thumb down, pull back, flick up (retried if the pad wants a second step)
   async function swing(p) {
-    const r = await p.evaluate(() => window.__golf.rect('#pad')), R = r.w / 2, x0 = r.x, y0 = r.y - R * 0.45, back = 0.85 * R * 0.95;
+    const r = await p.evaluate(() => window.__golf.rect('#pad')), R = r.w / 2, x0 = r.x, y0 = r.y - R * 0.45, TBS = await p.evaluate(() => window.__golf.tbs ? window.__golf.tbs() : 1), back = 0.85 * R * 0.95 / TBS;
     for (let k = 0; k < 3 && !['downswing', 'flight'].includes(await mode(p)); k++) {
       await p.evaluate(([x, y]) => window.__golf.down(x, y), [x0, y0]); await adv(p, 1);
       for (let i = 1; i <= 8; i++) { await p.evaluate(([x, y]) => window.__golf.move(x, y), [x0, y0 + back * i / 8]); await adv(p, 1); }
       await adv(p, 2); let py = y0 + back;
-      for (let i = 0; i < 12; i++) { py -= i === 0 ? 12 : 40; await p.evaluate(([x, y]) => window.__golf.move(x, y), [x0, py]); const m = await mode(p); if (m !== 'swing' && m !== 'aim') break; await adv(p, 1); }
+      for (let i = 0; i < 12; i++) { py -= i === 0 ? 12 : 40 / TBS; await p.evaluate(([x, y]) => window.__golf.move(x, y), [x0, py]); const m = await mode(p); if (m !== 'swing' && m !== 'aim') break; await adv(p, 1); }
       await p.evaluate(([x, y]) => window.__golf.up(x, y), [x0, py]); await adv(p, 2);
     }
     return p.evaluate(() => window.__golf.A.inp);
