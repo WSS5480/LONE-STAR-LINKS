@@ -395,3 +395,9 @@ Found with the new `tools/swing-check.js` (real trackball strokes through the ga
 - Verified: golf.test 603 passed; course-cap piedra full round OK (0 mismatches, 0 ball or fly-by fails, no errors); e2e 54 passed; the first 36 holes unchanged (compared against the previous golf.js).
 - SHIP ORDER: new course key, so LONE-STAR-LINKS was pushed first (games server restarts), then the site after the server deploy was live.
 
+## 2026-12-08 ~3:00 PM — San Antonio skyline behind Piedra Alta (Steve: "add the san antonio skyline in the backgroud")
+- One more Scenario image (downtown San Antonio from the hills, with the observation tower; no text, logos or signs) -> `art/trees/skyline.webp` (1024 px wide, white keyed out).
+- `src/world.js` group `skyline`: on `quarry` holes one billboard, 175 m tall, about 470 m beyond the hole's half-size, roughly down the line of play (offset by the seed, or `D.skyAz` in radians), base raised to 34 m so it shows above the woods; the scene fog hazes it.
+- TRAP (cost 3 wasted Scenario generations, junk files sc_4.png, sc_r.png, sc_P.png in his art folder): a PowerShell `@( @(...) )` with ONE inner array is flattened, so the job loop ran once per string. For a single job call `gen.ps1` directly, or write `@(,@(...))`.
+- course-cap piedra (2 holes) OK.
+

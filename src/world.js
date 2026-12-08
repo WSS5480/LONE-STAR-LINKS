@@ -185,7 +185,7 @@ export function createWorld(renderer, T) {
     // mesquite uses the tidy canopy cut-out (art/trees/mesq_tidy.webp) when present: the photo mesquite read as noisy twigs
     const [skyImg, oak, mesq, palm] = await Promise.all([loadImg(tex.sky), loadImg(trees.oak), loadImg(trees.mesq_tidy || trees.mesquite), loadImg(trees.palm)]);
     // Dec 8 2026 realism: AI-made cut-outs (Scenario, Steve's account): hardwoods for the woods, a forest edge, two houses, pond reeds
-    const XN = ['oakb', 'maple', 'poplar', 'young', 'forest', 'housea', 'houseb', 'reedsp', 'topa', 'topb', 'toppalm', 'topmesq', 'shrubbox', 'shrubazalea', 'shrubflower', 'shrubtexas'], XI = await Promise.all(XN.map(k => loadImg(trees[k]))), EX = {}; XN.forEach((k, i) => { if (XI[i]) EX[k] = XI[i]; });
+    const XN = ['oakb', 'maple', 'poplar', 'young', 'forest', 'housea', 'houseb', 'reedsp', 'topa', 'topb', 'toppalm', 'topmesq', 'shrubbox', 'shrubazalea', 'shrubflower', 'shrubtexas', 'skyline'], XI = await Promise.all(XN.map(k => loadImg(trees[k]))), EX = {}; XN.forEach((k, i) => { if (XI[i]) EX[k] = XI[i]; });
     const st = new THREE.Texture(skyImg || skyFallback()); st.colorSpace = THREE.SRGBColorSpace; st.minFilter = THREE.LinearFilter; st.generateMipmaps = false; st.needsUpdate = true; skyU.skyTex.value = st;
     if (skyImg) { // fog, horizon and ambient colours taken from the photo itself
       const low = avgRows(skyImg, 0.9, 1.0), top = avgRows(skyImg, 0.0, 0.08), mid = avgRows(skyImg, 0.55, 0.75);
@@ -525,6 +525,9 @@ export function createWorld(renderer, T) {
       for (let k = 0; k < 40; k++) { const a = Math.atan2(e[0] - e0[0], e[1] - e0[1]) + (rw() - 0.5) * 2.4, d = 60 + rw() * 40; put(gC[0] + Math.sin(a) * d, gC[1] + Math.cos(a) * d, 13 + rw() * 7); }
       if (SLOT.forest) pts.forEach(([x, y, tx, ty], i) => { if (i % 4) return; [-1, 1].forEach(sd => { const off = D.ob + 36 + rw() * 10, fx = x - ty * off * sd, fy = y + tx * off * sd; if (G.corr(H, fx, fy).d < D.ob + 25 || (D.water && G.waterQ(H, fx, fy) < 1.3)) return; addBB('forest', fx, fy, hAt(fx, fy) - 0.5, 17 + rw() * 6, [0.86 + rw() * 0.1, 0.92 + rw() * 0.08, 0.84], rw() < 0.5); }); }); });
     BB.clear = 0;
+    // Dec 8 2026 (Piedra Alta): the San Antonio skyline far off beyond the hills, off to one side of the line of play (AI-made art, no signs)
+    group('skyline', () => { if (!D.quarry || !SLOT.skyline) return; const R = D.route, e = R[R.length - 1], az = Math.atan2(e[0] - H.tee.x, e[1] - H.tee.y) + (D.skyAz != null ? D.skyAz : ((H.seed % 5) - 2) * 0.09), cx0 = (b.x0 + b.x1) / 2, cy0 = (b.y0 + b.y1) / 2, d = Math.max(Wd, Ld) * 0.5 + 470;
+      addBB('skyline', cx0 + Math.sin(az) * d, cy0 + Math.cos(az) * d, 34, 175, [0.86, 0.91, 1.0], false); });
     // far ridges: rings of hills with trees along the crests, hazier with distance
     const cxh = (b.x0 + b.x1) / 2, cyh = (b.y0 + b.y1) / 2, R0 = Math.max(Wd, Ld) * 0.5 + 330, rings = [R0, R0 + 420, R0 + 1100], hn = 160;
     const crest = TH === 'desert' ? (j, a) => (j === 0 ? 20 : j === 1 ? 50 : 100) * (0.2 + 0.8 * sstep(0.47, 0.53, 0.5 + 0.5 * G.fbm(Math.cos(a) * 2.6 + j * 9, Math.sin(a) * 2.6, 5, 3))) + 6 // flat-topped mesas
