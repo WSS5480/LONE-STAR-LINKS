@@ -51,3 +51,24 @@ export function showHowTo(root, onClose, start) {
   q('.hx').onclick = close;
   draw(); root.appendChild(el); return { el, go: n => { i = n; draw(); }, n: pages.length };
 }
+// Dec 8 2026 (Steve: the instructions were unclear): the in-game i opens ONE simple card: turn, club, and the three swings drawn as two arrows each
+export function showControls(root, onClose, more) {
+  const col = (x, name, sub, b, f, bend) => { const cx = x + 50, flight = `<path d="M${cx} 150 Q${cx + bend * 1.6} 100 ${cx + bend} 58" stroke="${GOLD}" stroke-width="4" fill="none" stroke-linecap="round" stroke-dasharray="1 7"/><circle cx="${cx + bend}" cy="56" r="5" fill="#fff"/>`;
+    return `<text x="${cx}" y="22" text-anchor="middle" fill="${GOLD}" font-size="17">${name}</text><text x="${cx}" y="40" text-anchor="middle" fill="#cfe3c7" font-size="11">${sub}</text>${flight}` + ball(cx, 196, 30, {}, [{ deg: b, len: 34, col: SKY }, { deg: f, len: 34, col: GOLD }]); };
+  const pic = svg(col(0, 'STRAIGHT', 'goes straight', 180, 0, 0) + col(100, 'HOOK', 'curves left', 215, 325, -34) + col(200, 'SLICE', 'curves right', 145, 35, 34) +
+    `<text x="150" y="262" text-anchor="middle" font-size="13"><tspan fill="${SKY}">&#9679; 1 pull DOWN</tspan><tspan fill="#fff">   then   </tspan><tspan fill="${GOLD}">&#9679; 2 push UP fast</tspan></text>`, 272);
+  const el = document.createElement('div'); el.className = 'screen dim'; el.id = 'howto'; el.style.zIndex = 4;
+  el.innerHTML = `<div class="sheet panel" style="box-sizing:border-box;width:min(380px,94vw);max-height:92vh;overflow:auto;display:flex;flex-direction:column;gap:10px;padding:16px 14px">
+    <div style="display:flex;justify-content:space-between;align-items:center"><h2 style="margin:0;font-size:26px">Controls</h2><button class="x hx" aria-label="Close">&#215;</button></div>
+    <div style="display:grid;grid-template-columns:auto 1fr;gap:6px 12px;align-items:center;font-size:18px;font-weight:800">
+      <b style="color:${GOLD};font-size:22px">&#9664; &#9654;</b><span>Turn left or right</span>
+      <b style="color:${GOLD};font-size:22px;text-align:center">&#9650; &#9660;</b><span>Change club</span></div>
+    <div style="font-size:18px;font-weight:800;line-height:1.3">Swing: pull the ball <span style="color:${SKY}">down</span>, then push it <span style="color:${GOLD}">up fast</span>. Faster = farther.</div>
+    ${pic}
+    <div style="font-size:15px;font-weight:700;color:#cfe3c7;line-height:1.3">To curve it, tilt both rolls the same way: left and left = hook, right and right = slice. A small tilt is enough.</div>
+    <div style="display:flex;gap:10px"><button class="btn alt hm" style="width:auto;flex:1;margin:0;height:52px">ALL TIPS</button><button class="btn hn" style="width:auto;flex:1.4;margin:0;height:52px">GOT IT</button></div></div>`;
+  const close = () => { el.remove(); onClose && onClose(); };
+  el.querySelector('.hx').onclick = close; el.querySelector('.hn').onclick = close;
+  el.querySelector('.hm').onclick = () => { el.remove(); more ? more() : onClose && onClose(); };
+  root.appendChild(el); return { el };
+}

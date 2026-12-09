@@ -6,7 +6,7 @@ import { createWorld, V3 } from './world.js';
 import { Golfer } from './golfer.js';
 import { createUI, yd, ft, toPar } from './ui.js';
 import { createAuto } from './auto.js';
-import { showHowTo } from './howto.js';
+import { showHowTo, showControls } from './howto.js';
 import { createLobby } from './lobby.js';
 
 var post = null;
@@ -553,7 +553,7 @@ U.el.typeBtn.onclick = () => { if (A.mode !== 'aim' || A.club === 'PT') return; 
 U.el.readBtn.onclick = () => { if (A.mode !== 'aim') return; A.read = !A.read; world.showGrid(A.read, false); SFX.click(); setAimCam(); };
 U.el.scoreBtn.onclick = () => { if (A.mode !== 'aim' || A.practice) return; SFX.click(); U.card(A.s); const bx = U.root.querySelector('.btns'); if (bx) { const h = document.createElement('button'); h.className = 'btn alt'; h.id = 'howCard'; h.textContent = 'HOW TO PLAY'; h.onclick = () => { SFX.click(); A.howto = showHowTo(U.root, () => { A.howto = null; }); }; bx.appendChild(h); const sh = U.root.querySelector('.sheet'); if (sh) { const w = document.createElement('div'); w.style.cssText = 'text-align:center;margin-top:8px'; sh.appendChild(w); buildTag(w, 'position:static;'); } } };
 // Dec 8 2026 (Steve: 'Add i with control instructions'): the in-game i opens HOW TO PLAY at the controls (backswing page); the swing waits underneath
-U.el.infoBtn.onclick = () => { if (A.howto || (A.mode !== 'aim' && A.mode !== 'swing')) return; SFX.click(); A.howto = showHowTo(U.root, () => { A.howto = null; }, 2); };
+U.el.infoBtn.onclick = () => { if (A.howto || (A.mode !== 'aim' && A.mode !== 'swing')) return; SFX.click(); const done = () => { A.howto = null; }; A.howto = showControls(U.root, done, () => { A.howto = showHowTo(U.root, done, 2); }); }; // one simple card; ALL TIPS opens the full pages
 U.el.muteBtn.onclick = () => { SFX.mute(!SFX.muted); U.el.muteBtn.innerHTML = SFX.muted ? '&#128263;' : '&#128264;'; };
 U.el.holeCard.onclick = () => U.el.scoreBtn.onclick();
 

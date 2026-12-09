@@ -424,3 +424,6 @@ Found with the new `tools/swing-check.js` (real trackball strokes through the ga
 ## 2026-12-08 ~5:40 PM — In-game "i" button with the control instructions (Steve: "Add i with control instructions.")
 - `src/ui.js` `#infoBtn` (gold italic i, round, next to the sound button; style in `src/index.html`); `src/main.js` opens `showHowTo(U.root, close, 2)` at the Backswing page, only in aim/swing mode, one at a time (`A.howto`). Closing returns to the shot (mode stays aim).
 - `src/howto.js`: new page 6 "Shape it round trouble" (aim to one side, hook or slice back; Arroyo Seco buttes) with a drawn rock-and-hook diagram. 11 pages now.
+
+## 2026-12-08 ~8:15 PM — Simpler controls card (Steve: "Controls are focusing" = confusing; picked "Instructions unclear")
+- The in-game i now opens `showControls()` (`src/howto.js`): ONE card — ◀ ▶ turn, ▲ ▼ club, "pull the ball down, then push it up fast", and three drawn swings (STRAIGHT / HOOK curves left / SLICE curves right) each as a blue back arrow + gold forward arrow, plus one line: tilt both rolls the same way. GOT IT closes; ALL TIPS opens the full 11-page HOW TO PLAY at Backswing. Title-screen HOW TO PLAY unchanged.
