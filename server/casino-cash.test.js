@@ -58,6 +58,12 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   ok((await post('/casino/ref', at({}))).joined === 1 && (await post('/casino/ref', at({}))).earned === 1000, 'share stats');
   const pj = await post('/casino/join', { name: 'Play1' }), prf = await post('/casino/ref', { t: pj.t }); await post('/casino/join', { name: 'Play2', ref: prf.code });
   ok((await get('/casino/me?t=' + pj.t)).player.balance === 1000 && prf.link.includes('?ref='), 'play-money share gives $10 play credits');
+  // owner adds money from My Apps
+  const sm0 = await get('/casino/admin/summary', K), cp = sm0.cashBooks.players.find(x => x.name === 'Rio'); const b0 = cp.balance;
+  ok((await post('/casino/admin/credit', { id: cp.id, amount: 500, kind: 'promo', note: 'birthday' }, K)).player.balance === b0 + 500, 'owner adds a free credit');
+  ok((await post('/casino/admin/credit', { id: cp.id, amount: 1000, kind: 'deposit' }, K)).player.balance === b0 + 1500, 'owner adds cash received');
+  ok((await get('/casino/admin/cash', K)).rows.some(x => /^MD-/.test(x.code) && x.note === 'birthday'), 'owner credits in the audit log');
+  ok((await post('/casino/admin/credit', { id: cp.id, amount: 500 })).status === 403, 'owner credit needs the key');
   // books never merge; house-never-negative switch
   ok((await post('/casino/admin/settings', { noNeg: true, bank: 0 }, K)).settings.noNeg === true, 'never-negative switch on');
   const d1 = await post('/casino/cash/deposit', at({ amount: 50000 })), d2 = await post('/casino/cash/deposit', at({ amount: 1000 })); ok(d2.row.code !== d1.row.code && d2.row.amount === 1000, 'different amount replaces the waiting deposit');

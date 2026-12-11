@@ -163,6 +163,14 @@ function createCasino(o) {
         // cash admin: every deposit and payout with its code; one action each (credit a deposit, mark a payout paid, or cancel)
         if (u === '/casino/admin/cash') { if (!admin(req)) return bad(res, 403, 'key'), true;
           for (const x of await db.cashList(300)) if (x.status === 'pending' && x.kind !== 'payout' && Date.now() - new Date(x.created_at).getTime() > 24 * 3600e3) await db.cashSet(x.id, 'pending', { status: 'expired', note: 'not paid within 24 hours' }); ok(res, { cash: !!settings.cash, ownerTag: ownerTagOf(), joinCode: settings.joinCode || null, refOn: settings.refOn !== false, refBonus: settings.refBonus == null ? 1000 : settings.refBonus, rows: await db.cashList(300) }); return true; }
+        // owner adds money to a player from My Apps (Dec 11 2026). kind 'deposit' = cash he received outside the app (counts as paid in);
+        // kind 'promo' = a free credit (counts against the house like a win). Cash accounts get an audit row (MD-...) with the note.
+        if (u === '/casino/admin/credit' && req.method === 'POST') { if (!admin(req)) return bad(res, 403, 'key'), true; const b = await body(req), a = Math.round(+b.amount), kind = b.kind === 'promo' ? 'promo' : 'deposit';
+          if (!(a > 0 && a <= 100000)) return bad(res, 400, 'amount is $0.01 to $1,000'), true; const pl = await db.getById(+b.id); if (!pl) return bad(res, 404, 'player'), true;
+          const note = String(b.note || '').slice(0, 200) || (kind === 'promo' ? 'free credit from the owner' : 'cash received, added by the owner');
+          const q = await db.addById(pl.id, kind === 'promo' ? { balance: a, won: a } : { balance: a, bought: a }); await db.log(pl.id, 'owner-' + kind, a, q ? q.balance : 0, { note });
+          if (pl.mode === 'cash') { const x = await db.cashNew({ kind: 'owner-' + kind, code: cashCode('MD'), player_id: pl.id, name: pl.name, phone: pl.phone, cashtag: pl.cashtag, amount: a }); await db.cashSet(x.id, 'pending', { status: 'credited', note }); }
+          ok(res, { player: pub(q) }); return true; }
         if (u === '/casino/admin/cash/act' && req.method === 'POST') { if (!admin(req)) return bad(res, 403, 'key'), true; const b = await body(req), x = await db.cashGet(+b.id); if (!x) return bad(res, 404, 'row'), true;
           const note = String(b.note || '').slice(0, 300) || null;
           if ((x.kind === 'deposit' || x.kind === 'first-deposit') && b.action === 'credit') { if (b.received === undefined || Math.round(+b.received) !== x.amount) return bad(res, 400, `amount received must match the deposit exactly (${(x.amount / 100).toFixed(2)}) — if it doesn't, cancel and have the player send the exact amount`), true; const y = await db.cashSet(x.id, 'pending', { status: 'credited', note }); if (!y) return bad(res, 409, 'already done'), true;
