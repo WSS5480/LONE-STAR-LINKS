@@ -22,7 +22,7 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   ok((await post('/casino/cash/signup', Object.assign({}, W, { cashtag: '$frontiercasino' }))).status === 400, "player can't use the casino's own Cash App");
   ok((await post('/casino/cash/signup', Object.assign({}, W, { amount: 300 }))).status === 400, 'first deposit at least $5');
   const v = await post('/casino/cash/signup', W); ok(v.t && v.player.mode === 'cash' && v.player.cashtag === 'RioPlayer' && v.player.phone4 === '0142', 'signed up');
-  ok(/^DP-/.test(v.row.code) && v.row.kind === 'first-deposit' && v.link === 'https://cash.app/$FrontierCasino/20', 'account made with its first Cash App deposit');
+  ok(/^FC[A-Z2-9]{4}$/.test(v.row.code) && v.row.kind === 'first-deposit' && v.row.amount > 2000 && v.row.amount < 2100 && v.link === 'https://cash.app/$FrontierCasino/' + (v.row.amount / 100).toFixed(2), 'first deposit: short note code + its own cents');
   ok((await post('/casino/cash/signup', W)).status === 409, 'one account per phone');
   ok((await post('/casino/cash/login', Object.assign({}, who, { pin: '0000' }))).status === 400, 'wrong PIN');
   ok((await post('/casino/cash/login', who)).t === v.t, 'sign back in with phone + PIN');
@@ -30,26 +30,26 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   ok((await post('/casino/cash/signup', Object.assign({}, W, { phone: '9565550199' }))).status === 400, 'old sign-up code stops working');
   const T = v.t, at = o => Object.assign({ t: T }, MC, o);
   ok((await post('/casino/buyin', at({ amount: 1000 }))).status === 400, 'no play-money buy-in on cash account');
-  const d = { row: v.row }; ok(/^DP-\d{6}-[A-Z2-9]{6}$/.test(d.row.code), 'deposit code format');
+  const d = { row: v.row }; const DA = v.row.amount;
   ok((await post('/casino/spin', at({ bet: 100 }))).status === 402, 'no money until credited');
   const adm = await get('/casino/admin/cash', K); const dep = adm.rows.find(x => x.code === d.row.code); ok(dep && dep.status === 'pending', 'admin sees deposit');
-  ok((await post('/casino/admin/cash/act', { id: dep.id, action: 'credit', note: 'received', received: 2000 }, K)).row.status === 'credited', 'owner credits deposit');
-  ok((await post('/casino/admin/cash/act', { id: dep.id, action: 'credit', received: 2000 }, K)).status === 409, 'no double credit');
-  let me = await post('/casino/cash/mine', at({})); ok(me.player.balance === 2000, 'balance after credit');
+  ok((await post('/casino/admin/cash/act', { id: dep.id, action: 'credit', note: 'received', received: DA }, K)).row.status === 'credited', 'owner credits deposit');
+  ok((await post('/casino/admin/cash/act', { id: dep.id, action: 'credit', received: DA }, K)).status === 409, 'no double credit');
+  let me = await post('/casino/cash/mine', at({})); ok(me.player.balance === DA, 'balance after credit');
   ok((await post('/casino/spin', Object.assign({ t: T, bet: 100 }, OK_CITY))).status === 451, 'spin outside Texas blocked');
   ok((await post('/casino/cash/payout', at({ amount: 9999 }))).status === 400, 'payout over balance refused');
-  const po = await post('/casino/cash/payout', at({ amount: 1500, cashtag: '$SomeoneElse' })); ok(/^PO-\d{6}-[A-Z2-9]{6}$/.test(po.row.code) && po.player.balance === 500, 'payout request holds the money, code made');
+  const po = await post('/casino/cash/payout', at({ amount: 1500, cashtag: '$SomeoneElse' })); ok(/^PO-\d{6}-[A-Z2-9]{6}$/.test(po.row.code) && po.player.balance === DA - 1500, 'payout request holds the money, code made');
   const rows = (await get('/casino/admin/cash', K)).rows, pr = rows.find(x => x.code === po.row.code); ok(pr && pr.cashtag === 'RioPlayer' && pr.amount === 1500, 'payout goes only to the sign-up Cash App');
   const paid = await post('/casino/admin/cash/act', { id: pr.id, action: 'paid' }, K); ok(paid.row.status === 'paid' && paid.row.note.includes(po.row.code), 'paid; payout code in the audit note');
   const po2 = await post('/casino/cash/payout', at({ amount: 500 })); const pr2 = (await get('/casino/admin/cash', K)).rows.find(x => x.code === po2.row.code);
-  await post('/casino/admin/cash/act', { id: pr2.id, action: 'cancel', note: 'wrong tag' }, K); me = await post('/casino/cash/mine', at({})); ok(me.player.balance === 500, 'cancel refunds');
+  await post('/casino/admin/cash/act', { id: pr2.id, action: 'cancel', note: 'wrong tag' }, K); me = await post('/casino/cash/mine', at({})); ok(me.player.balance === DA - 1500, 'cancel refunds');
   ok((await get('/casino/admin/cash')).status === 403, 'admin needs key');
   // referrals: share a code, $10 when the new player's first Cash App deposit is confirmed
   const rf = await post('/casino/ref', at({})); ok(/^[A-Z2-9]{6}$/.test(rf.code) && rf.link.endsWith('?join=' + rf.code) && rf.bonus === 1000 && rf.cash, 'player gets a share code + link');
   const bal0 = (await post('/casino/cash/mine', at({}))).player.balance;
   const nv = await post('/casino/cash/signup', Object.assign({}, W, { code: rf.code, phone: '9565550177', cashtag: '$Friend1' })); ok(nv.t, 'friend signs up with the share code');
   ok((await post('/casino/cash/mine', at({}))).player.balance === bal0, 'no bonus before the friend deposits');
-  const fr = (await get('/casino/admin/cash', K)).rows.find(x => x.code === nv.row.code); ok((await post('/casino/admin/cash/act', { id: fr.id, action: 'credit', received: 1500 }, K)).status === 400, 'amount must match'); await post('/casino/admin/cash/act', { id: fr.id, action: 'credit', received: 2000 }, K);
+  const fr = (await get('/casino/admin/cash', K)).rows.find(x => x.code === nv.row.code); ok((await post('/casino/admin/cash/act', { id: fr.id, action: 'credit', received: 2000 }, K)).status === 400, 'amount must match to the cent'); await post('/casino/admin/cash/act', { id: fr.id, action: 'credit', received: fr.amount }, K);
   ok((await post('/casino/cash/mine', at({}))).player.balance === bal0 + 1000, '$10 credit after the friend first deposit');
   ok((await get('/casino/admin/cash', K)).rows.some(x => x.kind === 'referral' && /^RF-/.test(x.code) && x.status === 'credited'), 'referral bonus in the audit log');
   ok((await post('/casino/ref', at({}))).joined === 1 && (await post('/casino/ref', at({}))).earned === 1000, 'share stats');
@@ -57,8 +57,8 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   ok((await get('/casino/me?t=' + pj.t)).player.balance === 1000 && prf.link.includes('?ref='), 'play-money share gives $10 play credits');
   // books never merge; house-never-negative switch
   ok((await post('/casino/admin/settings', { noNeg: true, bank: 0 }, K)).settings.noNeg === true, 'never-negative switch on');
-  const d1 = await post('/casino/cash/deposit', at({ amount: 50000 })), d2 = await post('/casino/cash/deposit', at({ amount: 1000 })); ok(d2.again && d2.row.code === d1.row.code && d2.row.amount === 50000, 'one open deposit at a time: same code comes back');
-  await post('/casino/admin/cash/act', { id: d1.row.id, action: 'credit', received: 50000 }, K);
+  const d1 = await post('/casino/cash/deposit', at({ amount: 50000 })), d2 = await post('/casino/cash/deposit', at({ amount: 1000 })); ok(d2.again && d2.row.code === d1.row.code && d1.row.amount > 50000 && d1.row.amount < 50100, 'one open deposit at a time: same code comes back');
+  await post('/casino/admin/cash/act', { id: d1.row.id, action: 'credit', received: d1.row.amount }, K);
   let minHouse = 0; for (let i = 0; i < 120; i++) { const r = await post('/casino/spin', at({ bet: 500, game: ['stampede', 'mustang', 'ridge', 'reef'][i % 4] })); if (r.status === 429) { await new Promise(z => setTimeout(z, 260)); continue; } if (r.status) break;
     if (r.skill) { for (const dir of ['up', 'down']) { const a = await post('/casino/skill', at({ reel: r.skill.reel, dir })); if (a.hit) break; } }
     const sm = await get('/casino/admin/summary', K); minHouse = Math.min(minHouse, sm.cashBooks.totals.house); await new Promise(z => setTimeout(z, 255)); }
