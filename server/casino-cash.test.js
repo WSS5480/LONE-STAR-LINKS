@@ -43,5 +43,14 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   const po2 = await post('/casino/cash/payout', at({ amount: 500 })); const pr2 = (await get('/casino/admin/cash', K)).rows.find(x => x.code === po2.row.code);
   await post('/casino/admin/cash/act', { id: pr2.id, action: 'cancel', note: 'wrong tag' }, K); me = await post('/casino/cash/mine', at({})); ok(me.player.balance === 500, 'cancel refunds');
   ok((await get('/casino/admin/cash')).status === 403, 'admin needs key');
+  // books never merge; house-never-negative switch
+  ok((await post('/casino/admin/settings', { noNeg: true, bank: 0 }, K)).settings.noNeg === true, 'never-negative switch on');
+  await post('/casino/admin/cash/act', { id: (await post('/casino/cash/deposit', at({ amount: 50000 }))).row.id, action: 'credit' }, K);
+  let minHouse = 0; for (let i = 0; i < 120; i++) { const r = await post('/casino/spin', at({ bet: 500, game: ['stampede', 'mustang', 'ridge', 'reef'][i % 4] })); if (r.status === 429) { await new Promise(z => setTimeout(z, 260)); continue; } if (r.status) break;
+    if (r.skill) { for (const dir of ['up', 'down']) { const a = await post('/casino/skill', at({ reel: r.skill.reel, dir })); if (a.hit) break; } }
+    const sm = await get('/casino/admin/summary', K); minHouse = Math.min(minHouse, sm.cashBooks.totals.house); await new Promise(z => setTimeout(z, 255)); }
+  const sm = await get('/casino/admin/summary', K); ok(minHouse >= 0 && sm.cashBooks.totals.bet > 0, 'cash house never went negative (' + minHouse + ')');
+  ok(sm.totals.bet === 0 && sm.games.every(g => !g.game.startsWith('cash')) && sm.cashBooks.games.length > 0, 'play and cash books kept apart');
+  ok((await get('/casino/jackpots?mode=cash')).jackpots.grand >= 100000, 'cash jackpot pool separate');
   await post('/casino/admin/settings', { cash: false }, K); ok((await post('/casino/spin', at({ bet: 100 }))).status === 403, 'switch off stops cash play');
   console.log(pass + ' passed, ' + fail + ' failed'); await s.close(); process.exit(fail ? 1 : 0); })().catch(e => { console.error(e); process.exit(1); });

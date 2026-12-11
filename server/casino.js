@@ -37,8 +37,8 @@ function memoryDb() { const P = new Map(), L = [], cfg = {}, GS = new Map(), C =
     async get(t) { const p = P.get(t); return p ? { ...p } : null; },
     async add(t, d) { const p = P.get(t); if (!p) return null; if (d.balance < 0 && p.balance + d.balance < 0) return null; for (const k in d) p[k] += d[k]; p.last_at = new Date(); return { ...p }; },
     async log(pid, kind, amount, after, detail) { L.push({ player_id: pid, kind, amount, balance_after: after, detail, at: new Date() }); },
-    async totals() { let o = { players: 0, bought: 0, cashed: 0, bet: 0, won: 0, skill_won: 0, spins: 0, balances: 0 }; for (const p of P.values()) { o.players++; o.bought += p.bought; o.cashed += p.cashed; o.bet += p.bet; o.won += p.won; o.skill_won += p.skill_won; o.spins += p.spins; o.balances += p.balance; } return o; },
-    async players(n) { return [...P.values()].map(p => ({ ...p, t: undefined })).sort((a, b) => (b.won - b.bet) - (a.won - a.bet)).slice(0, n); },
+    async totals(mode) { mode = mode || 'play'; let o = { players: 0, bought: 0, cashed: 0, bet: 0, won: 0, skill_won: 0, spins: 0, balances: 0 }; for (const p of P.values()) { if ((p.mode || 'play') !== mode) continue; o.players++; o.bought += p.bought; o.cashed += p.cashed; o.bet += p.bet; o.won += p.won; o.skill_won += p.skill_won; o.spins += p.spins; o.balances += p.balance; } return o; },
+    async players(n, mode) { mode = mode || 'play'; return [...P.values()].filter(p => (p.mode || 'play') === mode).map(p => ({ ...p, t: undefined, pin_hash: undefined })).sort((a, b) => (b.won - b.bet) - (a.won - a.bet)).slice(0, n); },
     async recent(n) { return L.slice(-n).reverse(); },
     async gameAdd(g, d) { const x = GS.get(g) || { game: g, bet: 0, won: 0, skill_won: 0, spins: 0 }; for (const k in d) x[k] += d[k]; GS.set(g, x); },
     async gameStats() { return [...GS.values()].map(x => ({ ...x })); },
@@ -85,9 +85,9 @@ function pgDb(url) { const { Pool } = require('pg'); const local = /localhost|12
     async add(t, d) { const keys = Object.keys(d), sets = keys.map((k, i) => `${k} = ${k} + $${i + 2}`).join(', ');
       const r = await pool.query(`UPDATE casino_players SET ${sets}, last_at = now() WHERE t = $1 AND balance + $${keys.indexOf('balance') + 2} >= 0 RETURNING ${COLS}`, [t, ...keys.map(k => d[k])]); return num(r.rows[0]) || null; },
     async log(pid, kind, amount, after, detail) { await pool.query('INSERT INTO casino_ledger (player_id, kind, amount, balance_after, detail) VALUES ($1, $2, $3, $4, $5)', [pid, kind, amount, after, detail ? JSON.stringify(detail) : null]); },
-    async totals() { const r = await pool.query('SELECT count(*)::int AS players, coalesce(sum(bought),0) AS bought, coalesce(sum(cashed),0) AS cashed, coalesce(sum(bet),0) AS bet, coalesce(sum(won),0) AS won, coalesce(sum(skill_won),0) AS skill_won, coalesce(sum(spins),0) AS spins, coalesce(sum(balance),0) AS balances FROM casino_players');
+    async totals(mode) { const r = await pool.query('SELECT count(*)::int AS players, coalesce(sum(bought),0) AS bought, coalesce(sum(cashed),0) AS cashed, coalesce(sum(bet),0) AS bet, coalesce(sum(won),0) AS won, coalesce(sum(skill_won),0) AS skill_won, coalesce(sum(spins),0) AS spins, coalesce(sum(balance),0) AS balances FROM casino_players WHERE mode = $1', [mode || 'play']);
       const o = r.rows[0]; for (const k in o) o[k] = +o[k]; return o; },
-    async players(n) { const r = await pool.query(`SELECT ${COLS} FROM casino_players ORDER BY (won - bet) DESC LIMIT $1`, [n]); return r.rows.map(num); },
+    async players(n, mode) { const r = await pool.query(`SELECT ${COLS} FROM casino_players WHERE mode = $2 ORDER BY (won - bet) DESC LIMIT $1`, [n, mode || 'play']); return r.rows.map(num); },
     async gameAdd(g, d) { await pool.query('INSERT INTO casino_games (game, bet, won, skill_won, spins) VALUES ($1, $2, $3, $4, $5) ON CONFLICT (game) DO UPDATE SET bet = casino_games.bet + EXCLUDED.bet, won = casino_games.won + EXCLUDED.won, skill_won = casino_games.skill_won + EXCLUDED.skill_won, spins = casino_games.spins + EXCLUDED.spins', [g, d.bet || 0, d.won || 0, d.skill_won || 0, d.spins || 0]); },
     async gameStats() { const r = await pool.query('SELECT game, bet, won, skill_won, spins FROM casino_games ORDER BY game'); return r.rows.map(x => ({ game: x.game, bet: +x.bet, won: +x.won, skill_won: +x.skill_won, spins: +x.spins })); },
     async recent(n) { const r = await pool.query('SELECT l.kind, l.amount, l.balance_after, l.detail, l.at, p.name FROM casino_ledger l JOIN casino_players p ON p.id = l.player_id ORDER BY l.at DESC LIMIT $1', [n]); return r.rows.map(x => Object.assign(x, { amount: +x.amount, balance_after: +x.balance_after })); } };
@@ -115,26 +115,30 @@ function createCasino(o) {
   const pinOk = (pin, h) => { if (!h) return false; const [salt, x] = h.split(':'); const y = crypto.scryptSync(String(pin), salt, 32).toString('hex'); return crypto.timingSafeEqual(Buffer.from(x, 'hex'), Buffer.from(y, 'hex')); };
   const newJoin = () => { let r = ''; for (let i = 0; i < 6; i++) r += ABC[crypto.randomInt(0, ABC.length)]; return r; };
   const cashPub = x => x && ({ id: x.id, kind: x.kind, code: x.code, amount: x.amount, status: x.status, cashtag: x.cashtag, created_at: x.created_at, done_at: x.done_at });
-  const k = g => lerpTab(settings.rtp - (g === 'reef' ? 0.015 : 0), 1, 0, g); let jp = Object.assign({}, JP_SEED);
+  const k = g => lerpTab(settings.rtp - (g === 'reef' ? 0.015 : 0), 1, 0, g); let jp = Object.assign({}, JP_SEED), jpc = Object.assign({}, JP_SEED); // play-money and cash pools never mix
   const pub = p => p && ({ name: p.name, mode: p.mode || 'play', cashtag: p.cashtag || null, phone4: p.phone ? p.phone.slice(-4) : null, balance: p.balance, bought: p.bought, cashed: p.cashed, bet: p.bet, won: p.won, spins: p.spins });
   const ok = (res, body) => { res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(body)); };
   const bad = (res, code, msg) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify({ error: msg })); };
   const body = req => new Promise(r => { let s = ''; req.on('data', d => { s += d; if (s.length > 4096) req.destroy(); }); req.on('end', () => { try { r(JSON.parse(s || '{}')); } catch (e) { r({}); } }); });
   const admin = req => key && crypto.timingSafeEqual(Buffer.from(String(req.headers['x-casino-key'] || '').padEnd(64).slice(0, 64)), Buffer.from(key.padEnd(64).slice(0, 64)));
   return {
-    async init() { await db.init(); const c = await db.cfg(); if (c && c.rtp) settings = c; if (c && c.jp) jp = Object.assign({}, JP_SEED, c.jp); },
+    async init() { await db.init(); const c = await db.cfg(); if (c && c.rtp) settings = c; if (c && c.jp) jp = Object.assign({}, JP_SEED, c.jp); if (c && c.jpc) jpc = Object.assign({}, JP_SEED, c.jpc); },
     // returns true when it handled the request
     async handle(req, res, u) {
       if (!u.startsWith('/casino/')) return false;
       try {
         if (u === '/casino/admin/summary') { if (!admin(req)) return bad(res, 403, 'key'), true;
-          const t = await db.totals(); ok(res, { settings, skilledRtp: settings.rtp, unskilledRtp: +lerpTab(k('stampede'), 0, 2).toFixed(3), cents: true, games: (await db.gameStats()).map(x => Object.assign(x, { name: (E.games[x.game] || {}).name || x.game, house: x.bet - x.won, rtpActual: x.bet ? +(x.won / x.bet).toFixed(4) : null })), bets: BETS, buyins: BUYINS,
-            jackpots: jp, totals: Object.assign(t, { house: t.bet - t.won, rtpActual: t.bet ? +(t.won / t.bet).toFixed(4) : null }), players: await db.players(50), recent: await db.recent(40) }); return true; }
+          const t = await db.totals(); ok(res, { settings, skilledRtp: settings.rtp, unskilledRtp: +lerpTab(k('stampede'), 0, 2).toFixed(3), cents: true, games: (await db.gameStats()).filter(x => !x.game.startsWith('cash:')).map(x => Object.assign(x, { name: (E.games[x.game] || {}).name || x.game, house: x.bet - x.won, rtpActual: x.bet ? +(x.won / x.bet).toFixed(4) : null })), bets: BETS, buyins: BUYINS,
+            jackpots: jp, totals: Object.assign(t, { house: t.bet - t.won, rtpActual: t.bet ? +(t.won / t.bet).toFixed(4) : null }), players: await db.players(50, 'play'), recent: await db.recent(40),
+            cashBooks: await (async () => { const c = await db.totals('cash'), gs = (await db.gameStats()).filter(x => x.game.startsWith('cash:')).map(x => { const g = x.game.slice(5); return Object.assign(x, { game: g, name: (E.games[g] || {}).name || g, house: x.bet - x.won, rtpActual: x.bet ? +(x.won / x.bet).toFixed(4) : null }); });
+              return { totals: Object.assign(c, { house: c.bet - c.won, rtpActual: c.bet ? +(c.won / c.bet).toFixed(4) : null }), games: gs, jackpots: jpc, players: await db.players(50, 'cash'), noNeg: !!settings.noNeg, bank: settings.bank || 0 }; })() }); return true; }
         if (u === '/casino/admin/settings' && req.method === 'POST') { if (!admin(req)) return bad(res, 403, 'key'), true; const b = await body(req), r = +b.rtp;
+          if (b.noNeg !== undefined || b.bank !== undefined) { const bank = b.bank !== undefined ? Math.max(0, Math.min(10000000, Math.round(+b.bank) || 0)) : (settings.bank || 0);
+            settings = Object.assign({}, settings, { noNeg: b.noNeg !== undefined ? !!b.noNeg : !!settings.noNeg, bank, noNegAt: new Date().toISOString() }); await db.setCfg(Object.assign({}, settings, { jp, jpc })); ok(res, { settings }); return true; }
           if (b.ownerTag !== undefined || b.newJoinCode) { const tag = b.ownerTag !== undefined ? normTag(b.ownerTag) : settings.ownerTag; if (b.ownerTag !== undefined && b.ownerTag !== '' && !tag) return bad(res, 400, 'cashtag'), true;
-            settings = Object.assign({}, settings, { ownerTag: tag || null }, b.newJoinCode ? { joinCode: newJoin(), joinAt: new Date().toISOString() } : {}); await db.setCfg(Object.assign({}, settings, { jp })); ok(res, { settings }); return true; }
-          if (b.cash !== undefined && b.rtp === undefined) { if (b.cash && !settings.joinCode) settings = Object.assign({}, settings, { joinCode: newJoin() }); settings = Object.assign({}, settings, { cash: !!b.cash, cashAt: new Date().toISOString() }); await db.setCfg(Object.assign({}, settings, { jp })); ok(res, { settings }); return true; }
-          if (!(r >= 0.8 && r <= 0.99)) return bad(res, 400, 'rtp must be 0.80 to 0.99'), true; settings = Object.assign({}, settings, { rtp: Math.round(r * 1000) / 1000, at: new Date().toISOString() }); await db.setCfg(Object.assign({}, settings, { jp })); ok(res, { settings }); return true; }
+            settings = Object.assign({}, settings, { ownerTag: tag || null }, b.newJoinCode ? { joinCode: newJoin(), joinAt: new Date().toISOString() } : {}); await db.setCfg(Object.assign({}, settings, { jp, jpc })); ok(res, { settings }); return true; }
+          if (b.cash !== undefined && b.rtp === undefined) { if (b.cash && !settings.joinCode) settings = Object.assign({}, settings, { joinCode: newJoin() }); settings = Object.assign({}, settings, { cash: !!b.cash, cashAt: new Date().toISOString() }); await db.setCfg(Object.assign({}, settings, { jp, jpc })); ok(res, { settings }); return true; }
+          if (!(r >= 0.8 && r <= 0.99)) return bad(res, 400, 'rtp must be 0.80 to 0.99'), true; settings = Object.assign({}, settings, { rtp: Math.round(r * 1000) / 1000, at: new Date().toISOString() }); await db.setCfg(Object.assign({}, settings, { jp, jpc })); ok(res, { settings }); return true; }
         // cash admin: every deposit and payout with its code; one action each (credit a deposit, mark a payout paid, or cancel)
         if (u === '/casino/admin/cash') { if (!admin(req)) return bad(res, 403, 'key'), true; ok(res, { cash: !!settings.cash, ownerTag: ownerTagOf(), joinCode: settings.joinCode || null, rows: await db.cashList(300) }); return true; }
         if (u === '/casino/admin/cash/act' && req.method === 'POST') { if (!admin(req)) return bad(res, 403, 'key'), true; const b = await body(req), x = await db.cashGet(+b.id); if (!x) return bad(res, 404, 'row'), true;
@@ -147,7 +151,7 @@ function createCasino(o) {
             if (x.kind === 'payout') { const p = await db.addById(x.player_id, { balance: x.amount, cashed: -x.amount }); await db.log(x.player_id, 'cash-payout-canceled', x.amount, p ? p.balance : 0, { code: x.code, note }); }
             ok(res, { row: y }); return true; }
           return bad(res, 400, 'action'), true; }
-        if (u === '/casino/jackpots') { ok(res, { jackpots: jp }); return true; }
+        if (u === '/casino/jackpots') { ok(res, { jackpots: new URL(req.url, 'http://x').searchParams.get('mode') === 'cash' ? jpc : jp }); return true; }
         if (u === '/casino/config') { ok(res, { cash: !!settings.cash, minAge, ownerTag: ownerTagOf(), cashMin: CASH_MIN, cashMax: CASH_MAX }); return true; }
         if (u === '/casino/me') { const t = new URL(req.url, 'http://x').searchParams.get('t'); const p = t && await db.get(t); if (!p) return bad(res, 404, 'player'), true; ok(res, { player: pub(p), bets: BETS, buyins: BUYINS, buyinMin: BUYIN_MIN, buyinMax: BUYIN_MAX, cents: true, skillSecs: SKILL_SECS, games: GAMES.map(g => ({ id: g, name: E.games[g].name })) }); return true; }
         if (req.method !== 'POST') return bad(res, 405, 'post'), true;
@@ -187,19 +191,25 @@ function createCasino(o) {
         if (u === '/casino/spin') { const bet = +b.bet, gid = GAMES.includes(b.game) ? b.game : 'stampede', G = E.games[gid]; if (!BETS.includes(bet)) return bad(res, 400, 'bet'), true;
           const now = Date.now(); if (now - (last.get(t) || 0) < 250) return bad(res, 429, 'slow down'), true; last.set(t, now); { const q = pending.get(t); if (q && now <= q.exp) return bad(res, 409, 'move a reel to finish the skill round first'), true; pending.delete(t); }
           const p1 = await db.add(t, { balance: -bet, bet, spins: 1 }); if (!p1) return bad(res, 402, 'not enough credits'), true;
-          const kk = k(gid), base = G.spin(rand, bet, false, kk), F = G.feature(rand, bet, kk, base), free = F.free, freeTotal = F.total;
+          const kk = k(gid), pools = isCash ? jpc : jp, gkey = (isCash ? 'cash:' : '') + gid;
+          const draw = () => { const base = G.spin(rand, bet, false, kk), F = G.feature(rand, bet, kk, base); const jk = G.lines ? base.jack.reduce((a, h) => a + Math.round(pools[h.pot] * bet / 100), 0) : 0; return { base, F, all: base.total + F.total + jk }; };
+          let D = draw();
+          // "house never goes negative" switch (cash only, set in My Apps): a spin that would pay more than the cash house has made (+ the bank cushion) is redrawn
+          if (isCash && settings.noNeg) { const c = await db.totals('cash'), room = c.bet - c.won + (settings.bank || 0) + bet;
+            for (let i = 0; i < 400 && D.all > room; i++) D = draw(); if (D.all > room) { let n = 0; while (D.all > 0 && n++ < 3000) D = draw(); } }
+          const base = D.base, F = D.F, free = F.free, freeTotal = F.total;
           // skill rule: the spin's line/way wins wait for the right reel move (bonuses, scatter and jackpot lines pay without one)
           const SK = G.skillize(rand, base);
-          // progressive jackpots (reef): every bet feeds the pools; a jackpot line pays the pool scaled to the bet, then the pool resets
-          const jackWins = []; if (G.lines) { for (const x in JP_RATE) jp[x] += bet * JP_RATE[x];
-            for (const h of base.jack) { const amt = Math.round(jp[h.pot] * bet / 100); jackWins.push({ pot: h.pot, amount: amt, cells: h.cells }); jp[h.pot] = JP_SEED[h.pot]; base.total += amt; }
-            await db.setCfg(Object.assign({}, settings, { jp })); }
+          // progressive jackpots (reef): every bet feeds the pools (play and cash pools never mix); a jackpot line pays the pool scaled to the bet, then the pool resets
+          const jackWins = []; if (G.lines) { for (const x in JP_RATE) pools[x] += bet * JP_RATE[x];
+            for (const h of base.jack) { const amt = Math.round(pools[h.pot] * bet / 100); jackWins.push({ pot: h.pot, amount: amt, cells: h.cells }); pools[h.pot] = JP_SEED[h.pot]; base.total += amt; }
+            await db.setCfg(Object.assign({}, settings, { jp, jpc })); }
           const won = base.total + freeTotal; let p = p1; if (won > 0) p = await db.add(t, { balance: won, won });
           for (const j of jackWins) await db.log(p.id, 'jackpot-' + j.pot, j.amount, p.balance, { bet, game: gid });
-          await db.gameAdd(gid, { bet, won, spins: 1 });
-          let sk = null; if (SK) { pending.set(t, { game: gid, reel: SK.reel, moves: [[SK.reel, SK.dir]], gain: SK.gain, wins: SK.final.wins, exp: now + (SKILL_SECS + 2) * 1000 }); sk = { secs: SKILL_SECS, reel: SK.reel }; }
+          await db.gameAdd(gkey, { bet, won, spins: 1 });
+          let sk = null; if (SK) { pending.set(t, { game: gkey, reel: SK.reel, moves: [[SK.reel, SK.dir]], gain: SK.gain, wins: SK.final.wins, exp: now + (SKILL_SECS + 2) * 1000 }); sk = { secs: SKILL_SECS, reel: SK.reel }; }
           if (won >= bet * 20) await db.log(p.id, 'bigwin', won, p.balance, { bet, game: gid, free: free.length });
-          ok(res, { game: gid, base, free, hold: F.hold || null, wheel: F.wheel || null, freeTotal, won, skill: sk, jackWins, jackpots: G.lines ? jp : undefined, player: pub(p) }); return true; }
+          ok(res, { game: gid, base, free, hold: F.hold || null, wheel: F.wheel || null, freeTotal, won, skill: sk, jackWins, jackpots: G.lines ? pools : undefined, player: pub(p) }); return true; }
         // nudge answer {reel, dir:'up'|'down'}: right = paid and done; wrong = try again until the 30 s run out; {giveup} or time up = forfeit
         if (u === '/casino/skill') { const q = pending.get(t); if (!q) return bad(res, 410, 'no skill round'), true;
           if (Date.now() > q.exp || b.giveup) { pending.delete(t); ok(res, { hit: false, over: true, moves: q.moves, gain: q.gain, player: pub(p0) }); return true; }
