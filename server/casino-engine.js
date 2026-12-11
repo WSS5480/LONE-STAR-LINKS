@@ -1,60 +1,110 @@
 'use strict';
-// Stampede Gold — slot math. 5 reels x 4 rows, 1024 ways (left to right, adjacent reels). Play credits only. Our own paytable and strips.
-const SYM = ['BISON', 'EAGLE', 'COUGAR', 'WOLF', 'ELK', 'A', 'K', 'Q', 'J', 'T', 'N', 'WILD', 'COIN'];
-// pays in multiples of the total bet, per way, for 2/3/4/5 of a kind
-const PAY = { BISON: [0.2, 0.8, 2, 6], EAGLE: [0, 0.48, 1.2, 4], COUGAR: [0, 0.4, 1, 3], WOLF: [0, 0.32, 0.8, 2], ELK: [0, 0.24, 0.6, 1.6],
-  A: [0, 0.16, 0.4, 1], K: [0, 0.16, 0.4, 1], Q: [0, 0.08, 0.24, 0.6], J: [0, 0.08, 0.24, 0.6], T: [0, 0.08, 0.2, 0.4], N: [0, 0.08, 0.2, 0.4] };
-const SCAT = { 3: [2, 8], 4: [10, 15], 5: [50, 20] }; // coins: [pay x bet, free games]
-const RETRIG = { 2: 5, 3: 8, 4: 15, 5: 20 };
-// symbol weights per reel (WILD only on reels 2-4); `W` is set by tune()
-let W = [
-  { BISON: 6, EAGLE: 5, COUGAR: 6, WOLF: 7, ELK: 8, A: 10, K: 10, Q: 11, J: 11, T: 12, N: 12, COIN: 2.6 },
-  { BISON: 6, EAGLE: 5, COUGAR: 6, WOLF: 7, ELK: 8, A: 10, K: 10, Q: 11, J: 11, T: 12, N: 12, WILD: 6, COIN: 2.6 },
-  { BISON: 6, EAGLE: 5, COUGAR: 6, WOLF: 7, ELK: 8, A: 10, K: 10, Q: 11, J: 11, T: 12, N: 12, WILD: 6, COIN: 2.6 },
-  { BISON: 6, EAGLE: 5, COUGAR: 6, WOLF: 7, ELK: 8, A: 10, K: 10, Q: 11, J: 11, T: 12, N: 12, WILD: 6, COIN: 2.6 },
-  { BISON: 6, EAGLE: 5, COUGAR: 6, WOLF: 7, ELK: 8, A: 10, K: 10, Q: 11, J: 11, T: 12, N: 12, COIN: 2.6 }];
-function setWeights(w) { W = w; }
+// Casino slot math (play money). Every game: 5 reels x 4 rows, 1,024 ways (left to right, adjacent reels), WILD on reels 2-4,
+// COIN = the game's scatter (3+ anywhere pays and starts free games). Our own paytables and strips.
+//   stampede — Stampede Gold: free-game wilds carry 2x / 3x.
+//   ridge    — Sunset Ridge Wilds: every wild carries 2x/3x (free games 3x/5x).
+//   mustang  — Mustang Wilds: a WILD on reels 2-4 EXPANDS to fill its reel; in free games expanded reels stay wild to the end (sticky).
 function rng(seed) { let s = (seed >>> 0) || 7; return () => { s ^= s << 13; s >>>= 0; s ^= s >> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; }; }
-function pick(r, w) { let t = 0; for (const k in w) t += w[k]; let x = r() * t; for (const k in w) { x -= w[k]; if (x < 0) return k; } return 'N'; }
-// one spin. free: wilds carry a 2x or 3x multiplier (multipliers on a way multiply together)
-function spin(r, bet, free, k) { k = k || 1;
-  const grid = [], mult = [];
-  for (let c = 0; c < 5; c++) { const col = [], mc = []; for (let row = 0; row < 4; row++) { let s = pick(r, W[c]); if (s === 'COIN' && col.includes('COIN')) s = pick(r, W[c]); col.push(s); mc.push(s === 'WILD' && free ? (r() < 0.6 ? 2 : 3) : 1); } grid.push(col); mult.push(mc); }
-  const out = evaluate(grid, mult, bet, free, k);
-  // the symbol just above and just below each reel's window (shown peeking in; the nudge skill round moves them in)
-  out.above = W.map(w => pick(r, w)); out.below = W.map(w => pick(r, w)); return out;
-}
-// line wins + scatter for a given screen
-function evaluate(grid, mult, bet, free, k) { k = k || 1;
-  const wins = []; let total = 0;
-  for (const s of Object.keys(PAY)) { let ways = 1, mw = 1, n = 0; const cells = [];
-    for (let c = 0; c < 5; c++) { let cnt = 0, mm = 0; for (let row = 0; row < 4; row++) { const g = grid[c][row]; if (g === s || (g === 'WILD' && c > 0)) { cnt++; mm += mult[c][row]; cells.push([c, row]); } }
-      if (!cnt) break; ways *= cnt; mw *= mm / cnt; n++; }
-    // ways x average multiplier is exact: sum over combinations of the product of multipliers = product over reels of the per-reel sums
-    const p = n >= 2 ? PAY[s][n - 2] : 0; if (p > 0 && grid[0].includes(s)) { const waysM = ways * mw, win = Math.round(p * bet * waysM * k); if (win > 0) { wins.push({ s, n, ways, mult: Math.round(mw * 100) / 100, win, cells: cells.filter(([c]) => c < n) }); total += win; } } }
-  const coins = grid.reduce((a, col) => a + col.filter(x => x === 'COIN').length, 0); let fg = 0, scat = 0;
-  if (free) fg = RETRIG[Math.min(5, coins)] || 0; else if (coins >= 3) { const sc = SCAT[Math.min(5, coins)]; scat = Math.round(sc[0] * bet * k); fg = sc[1]; }
-  if (free && coins >= 3) scat = Math.round(SCAT[Math.min(5, coins)][0] * bet * k);
-  total += scat;
-  return { grid, mult, wins, scat, coins, fg, total };
-}
-// SKILL ROUND ("Nudge to win", Dec 10 2026, Steve: "Must move the wheel to win ... 30 seconds"): after a base spin, moving ONE reel
-// one step up or down can make a bigger win. When the best move adds at least the bet, the player must find and make it
-// (30 s; wrong moves can be retried) before playing on. Moves that change the number of coins are not counted.
-function shifted(grid, above, below, c, dir) { const g2 = grid.map(col => col.slice()); g2[c] = dir === 'up' ? [grid[c][1], grid[c][2], grid[c][3], below[c]] : [above[c], grid[c][0], grid[c][1], grid[c][2]]; return g2; }
-function nudge(res, bet, k) { const coins = g => g.reduce((a, col) => a + col.filter(x => x === 'COIN').length, 0), c0 = coins(res.grid);
-  const lines = g => { const e = evaluate(g, res.mult, bet, false, k); return e.total - e.scat; }, before = lines(res.grid); let best = 0, moves = [];
-  for (let c = 0; c < 5; c++) for (const dir of ['up', 'down']) { const g2 = shifted(res.grid, res.above, res.below, c, dir); if (coins(g2) !== c0) continue; const gain = lines(g2) - before;
-    if (gain > best) { best = gain; moves = [[c, dir]]; } else if (gain === best && gain > 0) moves.push([c, dir]); }
-  return best >= bet * NUDGE_MIN ? { gain: best, moves } : null; }
-const NUDGE_MIN = 3; // a nudge round only when the move is worth at least 3x the bet
-// a full bought spin including the free games it awards (for RTP checks); skilled = finds the wild every time
-function play(r, bet, k, skilled) { const base = spin(r, bet, false, k); let sk = 0; if (skilled && !base.fg) { const q = nudge(base, bet, k); if (q) sk = q.gain; } let won = base.total + sk, left = base.fg, freeWon = 0, spins = 0;
-  while (left > 0 && spins < 400) { left--; spins++; const f = spin(r, bet, true, k); freeWon += f.total; left += f.fg; }
-  return { won: won + freeWon, base: base.total, free: freeWon, skill: sk, hit: base.total + sk > 0, fg: base.fg > 0 }; }
-const BASE_RTP = 0.917; // measured over 1.5M paid spins at k = 1 (free games included)
-function rtp(n, seed, k, skilled) { const r = rng(seed || 99); let paid = 0, won = 0, base = 0, free = 0, sk = 0, offers = 0, hits = 0, fgs = 0, big = 0;
-  for (let i = 0; i < n; i++) { const p = play(r, 100, k, skilled); paid += 100; won += p.won; base += p.base; free += p.free; sk += p.skill; if (p.skill) offers++; if (p.hit) hits++; if (p.fg) fgs++; if (p.won >= 1500) big++; }
-  return { rtp: won / paid, base: base / paid, free: free / paid, skill: sk / paid, skillEvery: n / Math.max(1, offers), hit: hits / n, fgEvery: n / Math.max(1, fgs), bigEvery: n / Math.max(1, big) }; }
+function pick(r, w) { let t = 0; for (const k in w) t += w[k]; let x = r() * t; for (const k in w) { x -= w[k]; if (x < 0) return k; } return Object.keys(w)[0]; }
+const NUDGE_MIN = 3; // a "Move the wheel" round only when the move is worth at least 3x the bet
 
-module.exports = { SYM, PAY, SCAT, RETRIG, BASE_RTP, rng, spin, evaluate, nudge, shifted, play, rtp, setWeights, get W() { return W; } };
+function makeGame(def) {
+  const { PAY, SCAT, RETRIG, W } = def;
+  // one spin. free: free game; sticky: reels already locked wild (mustang free games)
+  function spin(r, bet, free, k, sticky) { k = k || 1; sticky = sticky || [];
+    const grid = [], mult = [], expanded = [];
+    const WW = free && def.WF ? def.WF : W; // a game can use richer reels in free games
+    for (let c = 0; c < 5; c++) { const col = [], mc = []; for (let row = 0; row < 4; row++) { let s = pick(r, WW[c]); if (s === 'COIN' && col.includes('COIN')) s = pick(r, WW[c]); col.push(s); const mv = s === 'WILD' ? (free ? def.multFree : def.multBase) : null; mc.push(mv ? mv[r() < (def.multP || 0.6) ? 0 : 1] : 1); } grid.push(col); mult.push(mc); }
+    if (def.expand) for (let c = 1; c <= 3; c++) if (sticky.includes(c) || grid[c].includes('WILD')) { grid[c] = ['WILD', 'WILD', 'WILD', 'WILD']; mult[c] = [1, 1, 1, 1]; expanded.push(c); }
+    const out = evaluate(grid, mult, bet, free, k); out.expanded = expanded;
+    // the symbol just above and just below each reel's window (shown peeking in; the nudge skill round moves them in)
+    out.above = W.map(w => pick(r, w)); out.below = W.map(w => pick(r, w)); return out;
+  }
+  function evaluate(grid, mult, bet, free, k) { k = k || 1;
+    const wins = []; let total = 0;
+    for (const s of Object.keys(PAY)) { let ways = 1, mw = 1, n = 0; const cells = [];
+      for (let c = 0; c < 5; c++) { let cnt = 0, mm = 0; for (let row = 0; row < 4; row++) { const g = grid[c][row]; if (g === s || (g === 'WILD' && c > 0)) { cnt++; mm += mult[c][row]; cells.push([c, row]); } }
+        if (!cnt) break; ways *= cnt; mw *= mm / cnt; n++; }
+      // ways x average multiplier is exact: the sum over combinations of the product of multipliers = product over reels of the per-reel sums
+      const p = n >= 2 ? PAY[s][n - 2] : 0; if (p > 0 && grid[0].includes(s)) { const waysM = ways * mw, win = Math.round(p * bet * waysM * k); if (win > 0) { wins.push({ s, n, ways, mult: Math.round(mw * 100) / 100, win, cells: cells.filter(([c]) => c < n) }); total += win; } } }
+    const coins = grid.reduce((a, col) => a + col.filter(x => x === 'COIN').length, 0); let fg = 0, scat = 0;
+    if (free) fg = RETRIG[Math.min(5, coins)] || 0; else if (coins >= 3) { const sc = SCAT[Math.min(5, coins)]; scat = Math.round(sc[0] * bet * k); fg = sc[1]; }
+    if (free && coins >= 3) scat = Math.round(SCAT[Math.min(5, coins)][0] * bet * k);
+    total += scat;
+    return { grid, mult, wins, scat, coins, fg, total };
+  }
+  // SKILL ROUND "Move the wheel" (Steve, Dec 10 2026): moving ONE reel one step up or down makes a bigger win; the player must make
+  // that move (30 s, retries allowed). Moves that change the coin count, and spins with an expanded wild, don't count.
+  function shifted(grid, above, below, c, dir) { const g2 = grid.map(col => col.slice()); g2[c] = dir === 'up' ? [grid[c][1], grid[c][2], grid[c][3], below[c]] : [above[c], grid[c][0], grid[c][1], grid[c][2]]; return g2; }
+  function nudge(res, bet, k) { if (res.expanded && res.expanded.length) return null; const coins = g => g.reduce((a, col) => a + col.filter(x => x === 'COIN').length, 0), c0 = coins(res.grid);
+    const lines = g => { const e = evaluate(g, res.mult, bet, false, k); return e.total - e.scat; }, before = lines(res.grid); let best = 0, moves = [];
+    for (let c = 0; c < 5; c++) for (const dir of ['up', 'down']) { if (def.expand && c >= 1 && c <= 3 && (dir === 'up' ? res.below[c] : res.above[c]) === 'WILD') continue; // a wild moving in would expand: not offered
+      const g2 = shifted(res.grid, res.above, res.below, c, dir); if (coins(g2) !== c0) continue; const gain = lines(g2) - before;
+      if (gain > best) { best = gain; moves = [[c, dir]]; } else if (gain === best && gain > 0) moves.push([c, dir]); }
+    return best >= bet * NUDGE_MIN ? { gain: best, moves } : null; }
+  // a bought spin with every free game it awards; mustang free games keep expanded reels wild to the end
+  function feature(r, bet, k, base) { const free = []; let left = base.fg, total = 0, n = 0; const sticky = def.expand ? base.expanded.slice() : [];
+    while (left > 0 && n < 300) { left--; n++; const f = spin(r, bet, true, k, sticky); free.push(f); total += f.total; left += f.fg; if (def.expand) f.expanded.forEach(c => { if (!sticky.includes(c)) sticky.push(c); }); }
+    return { free, total }; }
+  function play(r, bet, k, skilled) { const base = spin(r, bet, false, k); let sk = 0; if (skilled && !base.fg) { const q = nudge(base, bet, k); if (q) sk = q.gain; }
+    const f = feature(r, bet, k, base); return { won: base.total + sk + f.total, base: base.total, free: f.total, skill: sk, hit: base.total + sk > 0, fg: base.fg > 0 }; }
+  function rtp(n, seed, k, skilled) { const r = rng(seed || 99); let paid = 0, won = 0, base = 0, free = 0, sk = 0, offers = 0, hits = 0, fgs = 0, big = 0;
+    for (let i = 0; i < n; i++) { const p = play(r, 100, k, skilled); paid += 100; won += p.won; base += p.base; free += p.free; sk += p.skill; if (p.skill) offers++; if (p.hit) hits++; if (p.fg) fgs++; if (p.won >= 1500) big++; }
+    return { rtp: won / paid, base: base / paid, free: free / paid, skill: sk / paid, skillEvery: n / Math.max(1, offers), hit: hits / n, fgEvery: n / Math.max(1, fgs), bigEvery: n / Math.max(1, big) }; }
+  return { id: def.id, name: def.name, PAY, SCAT, RETRIG, W, spin, evaluate, nudge, shifted, feature, play, rtp };
+}
+
+const STAMPEDE = { id: 'stampede', name: 'Stampede Gold', multFree: [2, 3],
+  PAY: { BISON: [0.2, 0.8, 2, 6], EAGLE: [0, 0.48, 1.2, 4], COUGAR: [0, 0.4, 1, 3], WOLF: [0, 0.32, 0.8, 2], ELK: [0, 0.24, 0.6, 1.6],
+    A: [0, 0.16, 0.4, 1], K: [0, 0.16, 0.4, 1], Q: [0, 0.08, 0.24, 0.6], J: [0, 0.08, 0.24, 0.6], T: [0, 0.08, 0.2, 0.4], N: [0, 0.08, 0.2, 0.4] },
+  SCAT: { 3: [2, 8], 4: [10, 15], 5: [50, 20] }, RETRIG: { 2: 5, 3: 8, 4: 15, 5: 20 },
+  W: [0, 1, 2, 3, 4].map(c => Object.assign({ BISON: 6, EAGLE: 5, COUGAR: 6, WOLF: 7, ELK: 8, A: 10, K: 10, Q: 11, J: 11, T: 12, N: 12 }, c >= 1 && c <= 3 ? { WILD: 6 } : {}, { COIN: 2.6 })) };
+const MUSTANG = { id: 'mustang', name: 'Mustang Wilds', expand: true,
+  PAY: { STALLION: [0.2, 1, 2.5, 8], PALOMINO: [0, 0.6, 1.5, 5], HAT: [0, 0.4, 1, 3], BOOTS: [0, 0.32, 0.8, 2.4], LASSO: [0, 0.24, 0.6, 1.6],
+    A: [0, 0.16, 0.4, 1], K: [0, 0.16, 0.4, 1], Q: [0, 0.08, 0.24, 0.6], J: [0, 0.08, 0.24, 0.6], T: [0, 0.08, 0.2, 0.4] },
+  SCAT: { 3: [2, 7], 4: [8, 10], 5: [40, 12] }, RETRIG: { 3: 4, 4: 6, 5: 8 },
+  W: [0, 1, 2, 3, 4].map(c => Object.assign({ STALLION: 5, PALOMINO: 6, HAT: 7, BOOTS: 8, LASSO: 9, A: 11, K: 11, Q: 12, J: 12, T: 13 }, c >= 1 && c <= 3 ? { WILD: 0.75 } : {}, { COIN: 2.4 })) };
+
+// Sunset Ridge Wilds: every WILD carries a multiplier, 2x or 3x in the base game and 3x or 5x in free games (they multiply together on a way)
+const RIDGE = { id: 'ridge', name: 'RGV Sunset Ridge Wilds', multBase: [2, 3], multFree: [3, 5], multP: 0.7,
+  PAY: { BULL: [0.2, 0.8, 2, 6], BEAR: [0, 0.48, 1.2, 4], RAM: [0, 0.4, 1, 3], MOOSE: [0, 0.32, 0.8, 2], LYNX: [0, 0.24, 0.6, 1.6],
+    A: [0, 0.16, 0.4, 1], K: [0, 0.16, 0.4, 1], Q: [0, 0.08, 0.24, 0.6], J: [0, 0.08, 0.24, 0.6], T: [0, 0.08, 0.2, 0.4] },
+  SCAT: { 3: [2, 8], 4: [10, 12], 5: [50, 15] }, RETRIG: { 3: 5, 4: 8, 5: 10 },
+  W: [0, 1, 2, 3, 4].map(c => Object.assign({ BULL: 6, BEAR: 6, RAM: 7, MOOSE: 8, LYNX: 9, A: 11, K: 11, Q: 12, J: 12, T: 13 }, c >= 1 && c <= 3 ? { WILD: 1.1 } : {}, { COIN: 2.4 })) };
+RIDGE.WF = RIDGE.W.map(w => w.WILD ? Object.assign({}, w, { WILD: w.WILD * 3.5 }) : w); // free games: many more multiplier wilds
+const games = { stampede: makeGame(STAMPEDE), mustang: makeGame(MUSTANG), ridge: makeGame(RIDGE) };
+
+// ---------------------------------------------------------------- 3x3 line game (Padre Reef Reels) ----------------------------------------
+// 3 reels x 3 rows, 5 lines (3 rows + 2 diagonals). 3 of a kind on a line pays PAY x bet x k. Three jackpot symbols:
+// BOAT = GRAND, REEL = MAJOR, SONAR = MINOR (progressive pools on the server; the prize is the pool's "$1 value" x bet / $1).
+// BAR pays when any 3 BARs line up. Same "Move the wheel" nudge round (jackpot lines are never made by a nudge).
+const LINES = [[[0, 0], [1, 0], [2, 0]], [[0, 1], [1, 1], [2, 1]], [[0, 2], [1, 2], [2, 2]], [[0, 0], [1, 1], [2, 2]], [[0, 2], [1, 1], [2, 0]]];
+const JACK = { BOAT: 'grand', REEL: 'major', SONAR: 'minor' };
+function makeLines(def) { const { PAY, W } = def;
+  function evaluate(grid, bet, k) { const wins = [], jack = []; let total = 0;
+    LINES.forEach((ln, li) => { const s = grid[ln[0][0]][ln[0][1]]; if (!ln.every(([c, r]) => grid[c][r] === s)) return;
+      if (JACK[s]) { jack.push({ pot: JACK[s], line: li, cells: ln }); return; }
+      const win = Math.round(PAY[s] * bet * k); if (win > 0) { wins.push({ s, n: 3, ways: 1, mult: 1, win, line: li, cells: ln }); total += win; } });
+    return { grid, mult: grid.map(col => col.map(() => 1)), wins, jack, scat: 0, coins: 0, fg: 0, total }; }
+  function spin(r, bet, free, k) { const grid = W.map(w => [pick(r, w), pick(r, w), pick(r, w)]); const out = evaluate(grid, bet, k || 1); out.expanded = [];
+    out.above = W.map(w => pick(r, w)); out.below = W.map(w => pick(r, w)); return out; }
+  function shifted(grid, above, below, c, dir) { const g2 = grid.map(col => col.slice()); g2[c] = dir === 'up' ? [grid[c][1], grid[c][2], below[c]] : [above[c], grid[c][0], grid[c][1]]; return g2; }
+  function nudge(res, bet, k) { const before = res.total; let best = 0, moves = [];
+    for (let c = 0; c < 3; c++) for (const dir of ['up', 'down']) { const e = evaluate(shifted(res.grid, res.above, res.below, c, dir), bet, k); if (e.jack.length > res.jack.length) continue; const gain = e.total - before;
+      if (gain > best) { best = gain; moves = [[c, dir]]; } else if (gain === best && gain > 0) moves.push([c, dir]); }
+    return best >= bet * NUDGE_MIN ? { gain: best, moves } : null; }
+  function feature() { return { free: [], total: 0 }; }
+  // RTP check with jackpots paid at their seed values (per $1: grand 1000, major 100, minor 10)
+  const SEED = { grand: 1000, major: 100, minor: 10 };
+  function play(r, bet, k, skilled) { const base = spin(r, bet, false, k); let sk = 0; if (skilled) { const q = nudge(base, bet, k); if (q) sk = q.gain; }
+    const jp = base.jack.reduce((a, j) => a + SEED[j.pot] * bet, 0); return { won: base.total + sk + jp, base: base.total, jack: jp, free: 0, skill: sk, hit: base.total + sk + jp > 0, fg: false }; }
+  function rtp(n, seed, k, skilled) { const r = rng(seed || 99); let paid = 0, won = 0, base = 0, jack = 0, sk = 0, offers = 0, hits = 0, jh = { grand: 0, major: 0, minor: 0 };
+    for (let i = 0; i < n; i++) { const p = play(r, 100, k, skilled); paid += 100; won += p.won; base += p.base; jack += p.jack; sk += p.skill; if (p.skill) offers++; if (p.hit) hits++; }
+    return { rtp: won / paid, base: base / paid, jack: jack / paid, skill: sk / paid, skillEvery: n / Math.max(1, offers), hit: hits / n }; }
+  return { id: def.id, name: def.name, lines: true, PAY, W, spin, evaluate, nudge, shifted, feature, play, rtp, SEED };
+}
+const REEF = { id: 'reef', name: 'Padre Reef Reels',
+  PAY: { CAP: 50, SQUID: 20, SHRIMP: 15, POPPER: 10, WORM: 5, STAR: 3, SHELL: 2, BAR: 1 },
+  W: [0, 1, 2].map(() => ({ BOAT: 1.2, REEL: 2.5, SONAR: 5.5, CAP: 4, SQUID: 6, SHRIMP: 7, POPPER: 8, WORM: 10, STAR: 12, SHELL: 13, BAR: 15 })) };
+games.reef = makeLines(REEF);
+module.exports = Object.assign({ rng, games, makeGame, makeLines, NUDGE_MIN, JACK }, games.stampede);
