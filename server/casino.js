@@ -22,7 +22,7 @@ const KTABS = {
   ridge: [[1.2,0.7899,0.1691],[1.35,0.8793,0.1807],[1.5,0.9683,0.1924],[1.65,1.0573,0.204],[1.8,1.1467,0.2157]],
   // reef: jackpots counted at their seeds; pool growth (1.5%), the Rio Link wheel and Cast the Lines come on top (see k() below). Rows 24/27 added Dec 11 2026
   // fire (Rio Firecrackers, Dec 11 2026): base pays scale with k (~0.41 x k); the firecracker hold & spin adds ~0.33 (800k-spin sims, two seeds), firecracker state carried spin to spin
-  fire: [[1.0, 0.738, 0.328], [1.1, 0.779, 0.328], [1.2, 0.82, 0.328], [1.3, 0.861, 0.328], [1.4, 0.902, 0.328], [1.5, 0.943, 0.328], [1.6, 0.984, 0.328]],
+  fire: [[1.0, 0.716, 0.306], [1.1, 0.757, 0.306], [1.2, 0.798, 0.306], [1.3, 0.839, 0.306], [1.4, 0.88, 0.306], [1.5, 0.921, 0.306], [1.6, 0.962, 0.306], [1.7, 1.003, 0.306]], // Dec 11 2026: colored coins feed their string (bonus ~0.306)
   dragon: [[0.95, 0.8182, 0.1808], [1.05, 0.8853, 0.1808], [1.15, 0.9524, 0.1808], [1.25, 1.0195, 0.1808], [1.35, 1.0866, 0.1808]],
   reef: [[24, 0.6292, 0.0042], [27, 0.682, 0.0031], [30, 0.7501, 0.0041], [33, 0.8247, 0.0037], [36, 0.9065, 0.0033], [39, 0.994, 0.003], [42, 1.086, 0.0027]] };
 // Rio Link progressive jackpots, SHARED by every slot game (Dec 11 2026; before this only Padre Reef had pools): pools hold the prize for

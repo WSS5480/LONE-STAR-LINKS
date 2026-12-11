@@ -225,7 +225,7 @@ games.dragon = makeDragon(DRAGON);
 // ---------------------------------------------------------------- RIO FIRECRACKERS (Dec 11 2026, Steve: "Build this one exactly the same with the
 // fireworks and bonuses" — from his video of a firecracker hold & spin game; our own names, art and numbers) ------------------------------
 // 5x3, 50 lines (like Dragon). Above the reels hang 4 firecracker strings: TRIPLE (purple), BOOST (blue), DOUBLE (red), EXTRA (green).
-// About 1 in 3 coins that land shoots a firework into one string (LAUNCH); a string that fills (FULL launches) lights ACTIVE and stays lit until the next bonus.
+// Every coin that lands is one of 4 colors and shoots a firework into that color's string; a string that fills (FULL launches) lights ACTIVE and stays lit until the next bonus.
 // 6+ coins start the FIRECRACKER HOLD & SPIN on a board split into 4 colored zones; each lit string powers its zone:
 //   TRIPLE: purple-zone coins x3 · DOUBLE: red-zone coins x2 · BOOST: coins land twice as often in the blue zone · EXTRA: 4 spins, not 3.
 // Strings reset after the bonus. Their fill is kept on the server per player and bet mode (state passed in and returned).
@@ -236,9 +236,12 @@ function makeFire(def) { const D = makeDragon(def), H = def.hold, NC = 5, NR = 3
   const coinVal = (r, start) => { const t = pick(r, start ? H.START : H.COIN); if (t[0] === 'v') return { kind: 'cash', v: +t.slice(1) }; return { kind: 'jack', tag: t, v: H.JP[t] }; };
   const fresh = () => ({ fill: [0, 0, 0, 0] });
   // fire state: { fill: [0..FULL x4] }; a full string is ACTIVE
+  // Dec 11 2026 (Steve: "the fire crackers are on fire as they get sent coins of their color. every coin of their color even when it is not winning"):
+  // every coin has a color (purple / blue / red / green, picked by SW) and every coin that lands shoots into its own color's string.
   function launch(r, base, st) { st = st && Array.isArray(st.fill) ? { fill: st.fill.slice(0, 4).map(x => Math.max(0, Math.min(H.FULL, x | 0))) } : fresh(); const shots = [];
-    base.grid.forEach((col, c) => col.forEach((s, row) => { if (s !== 'COIN' || r() >= H.LAUNCH) return; const open = [0, 1, 2, 3].filter(i => st.fill[i] < H.FULL); if (!open.length) return;
-      const tw = open.reduce((x, j) => x + H.SW[j], 0); let u = r() * tw, i = open[open.length - 1]; for (const j of open) { u -= H.SW[j]; if (u < 0) { i = j; break; } } st.fill[i]++; shots.push({ c, row, to: i }); })); return { st, shots }; }
+    base.grid.forEach((col, c) => col.forEach((s, row) => { if (s !== 'COIN') return; const cv = base.cv && base.cv[c][row]; if (!cv) return;
+      let u = r() * H.SW.reduce((a, b) => a + b, 0), i = 3; for (let j = 0; j < 4; j++) { u -= H.SW[j]; if (u < 0) { i = j; break; } } cv.col = i;
+      const was = st.fill[i]; if (was < H.FULL) st.fill[i]++; shots.push({ c, row, to: i, full: was >= H.FULL }); })); return { st, shots }; }
   function hold(r, bet, k, base, act) { const cells = Array(N).fill(null), steps = [], on = { triple: act[0], boost: act[1], double: act[2], extra: act[3] }, SP = on.extra ? 4 : 3;
     const mult = i => { const z = zoneOf(i); return z === 'purple' && on.triple ? 3 : z === 'red' && on.double ? 2 : 1; };
     const open = () => cells.map((c, i) => c ? -1 : i).filter(i => i >= 0), snap = () => cells.map((c, i) => c ? { kind: c.kind, v: c.v, tag: c.tag, m: c.kind === 'cash' ? mult(i) : 1 } : null);
@@ -262,7 +265,7 @@ function makeFire(def) { const D = makeDragon(def), H = def.hold, NC = 5, NR = 3
 const FIRE = { id: 'fire', name: 'Rio Firecrackers', STACK: 0.06, STACKSYM: 'LION',
   PAY: { LION: [50, 200, 1000], DRUM: [30, 100, 400], FAN: [25, 80, 300], COINS: [20, 60, 200], A: [10, 30, 100], K: [10, 30, 100], Q: [8, 25, 80], J: [8, 25, 80], T: [6, 20, 60] },
   W: [0, 1, 2, 3, 4].map(c => Object.assign({ LION: 2, DRUM: 4, FAN: 5, COINS: 6, A: 10, K: 10, Q: 11, J: 11, T: 12 }, c >= 1 && c <= 3 ? { WILD: 5 } : {}, { COIN: 11 })),
-  hold: { TRIGGER: 6, FULL: 22, LAUNCH: 0.35, SW: [1, 1.6, 2.2, 3], P: 0.05, GRAND: 1000, JP: { mini: 10, minor: 25, major: 100 },
+  hold: { TRIGGER: 6, FULL: 63, SW: [1, 1.6, 2.2, 3], P: 0.05, GRAND: 1000, JP: { mini: 10, minor: 25, major: 100 },
     START: { v1: 30, v2: 24, v3: 16, v5: 10, v8: 6, v10: 4, v15: 2, v25: 1, mini: 1.5, minor: 0.5 },
     COIN: { v1: 30, v2: 24, v3: 16, v5: 10, v8: 6, v10: 4, v15: 2, v25: 1, mini: 2, minor: 0.8, major: 0.15 } } };
 games.fire = makeFire(FIRE);

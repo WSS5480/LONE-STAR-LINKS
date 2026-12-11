@@ -477,3 +477,5 @@ Found with the new `tools/swing-check.js` (real trackball strokes through the ga
 - casino.js: /casino/spin takes {game}; KTABS calibrated per game (400-600k spins a point); the one payout setting applies to all. Per-game books table casino_games; admin summary returns games[] and jackpots.
 - Progressives (reef): pools in games_config 'casino'.jp, cents = prize at a $1 bet; seeds grand $1,000 / major $100 / minor $10; every reef bet adds 0.8% / 0.4% / 0.3% of the bet; a hit pays pool x bet / $1 and resets to seed; ledger kind jackpot-grand|major|minor. GET /casino/jackpots for the meters. Reef k is read at setting - 0.015 (growth on top of the seed-valued table).
 - Tests: casino.test 106 pass, rooms 116.
+
+- 2026-12-11: Rio Firecrackers colored coins. Every coin now gets a color (purple/blue/red/green by FIRE.hold.SW) and launches to its own string on every spin, winning or not (Steve: "every coin of their color even when it is not winning"). Strings fill to FULL 63; KTAB fire re-tuned (free ~0.306, bonus ~1 in 150). Client shows the matching colored firecracker coin.
