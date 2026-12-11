@@ -194,7 +194,7 @@ function makeDragon(def) { const { PAY, W } = def, NC = 5, NR = 3, NL = 50;
     const coins = grid.reduce((a, col) => a + col.filter(x => x === 'COIN').length, 0);
     return { grid, mult: grid.map(col => col.map(() => 1)), wins, scat: 0, coins, fg: coins >= def.hold.TRIGGER ? 1 : 0, total }; }
   function spin(r, bet, free, k) { const grid = [], expanded = [];
-    for (let c = 0; c < NC; c++) { if (r() < def.STACK) { grid.push(['DRAGON', 'DRAGON', 'DRAGON']); expanded.push(c); continue; }
+    for (let c = 0; c < NC; c++) { if (r() < def.STACK) { const SS = def.STACKSYM || 'DRAGON'; grid.push([SS, SS, SS]); expanded.push(c); continue; }
       const col = []; for (let row = 0; row < NR; row++) col.push(pick(r, W[c])); grid.push(col); }
     const out = evaluate(grid, null, bet, false, k); out.expanded = expanded; out.stacks = expanded.slice();
     out.cv = grid.map(col => col.map(s => s === 'COIN' ? coinVal(r, true) : null));
@@ -222,6 +222,51 @@ const DRAGON = { id: 'dragon', name: 'Dragon of the Rio', STACK: 0.1,
     COIN: { v1: 30, v2: 24, v3: 16, v5: 10, v8: 6, v10: 4, v15: 2, v25: 1, mini: 2, minor: 0.8, major: 0.15 } } };
 games.dragon = makeDragon(DRAGON);
 
+// ---------------------------------------------------------------- RIO FIRECRACKERS (Dec 11 2026, Steve: "Build this one exactly the same with the
+// fireworks and bonuses" — from his video of a firecracker hold & spin game; our own names, art and numbers) ------------------------------
+// 5x3, 50 lines (like Dragon). Above the reels hang 4 firecracker strings: TRIPLE (purple), BOOST (blue), DOUBLE (red), EXTRA (green).
+// About 1 in 3 coins that land shoots a firework into one string (LAUNCH); a string that fills (FULL launches) lights ACTIVE and stays lit until the next bonus.
+// 6+ coins start the FIRECRACKER HOLD & SPIN on a board split into 4 colored zones; each lit string powers its zone:
+//   TRIPLE: purple-zone coins x3 · DOUBLE: red-zone coins x2 · BOOST: coins land twice as often in the blue zone · EXTRA: 4 spins, not 3.
+// Strings reset after the bonus. Their fill is kept on the server per player and bet mode (state passed in and returned).
+const FIRE_ZONES = { green: [0, 1, 3, 4], blue: [6, 9, 12, 13], red: [7, 10, 11, 14], purple: [2, 5, 8] }; // cell = col * 3 + row
+const FIRE_STR = ['triple', 'boost', 'double', 'extra']; // purple, blue, red, green
+function makeFire(def) { const D = makeDragon(def), H = def.hold, NC = 5, NR = 3, N = 15;
+  const zoneOf = i => Object.keys(FIRE_ZONES).find(z => FIRE_ZONES[z].includes(i));
+  const coinVal = (r, start) => { const t = pick(r, start ? H.START : H.COIN); if (t[0] === 'v') return { kind: 'cash', v: +t.slice(1) }; return { kind: 'jack', tag: t, v: H.JP[t] }; };
+  const fresh = () => ({ fill: [0, 0, 0, 0] });
+  // fire state: { fill: [0..FULL x4] }; a full string is ACTIVE
+  function launch(r, base, st) { st = st && Array.isArray(st.fill) ? { fill: st.fill.slice(0, 4).map(x => Math.max(0, Math.min(H.FULL, x | 0))) } : fresh(); const shots = [];
+    base.grid.forEach((col, c) => col.forEach((s, row) => { if (s !== 'COIN' || r() >= H.LAUNCH) return; const open = [0, 1, 2, 3].filter(i => st.fill[i] < H.FULL); if (!open.length) return;
+      const tw = open.reduce((x, j) => x + H.SW[j], 0); let u = r() * tw, i = open[open.length - 1]; for (const j of open) { u -= H.SW[j]; if (u < 0) { i = j; break; } } st.fill[i]++; shots.push({ c, row, to: i }); })); return { st, shots }; }
+  function hold(r, bet, k, base, act) { const cells = Array(N).fill(null), steps = [], on = { triple: act[0], boost: act[1], double: act[2], extra: act[3] }, SP = on.extra ? 4 : 3;
+    const mult = i => { const z = zoneOf(i); return z === 'purple' && on.triple ? 3 : z === 'red' && on.double ? 2 : 1; };
+    const open = () => cells.map((c, i) => c ? -1 : i).filter(i => i >= 0), snap = () => cells.map((c, i) => c ? { kind: c.kind, v: c.v, tag: c.tag, m: c.kind === 'cash' ? mult(i) : 1 } : null);
+    const add0 = []; base.grid.forEach((col, c) => col.forEach((s, row) => { if (s === 'COIN') { const i = c * NR + row; cells[i] = Object.assign({}, (base.cv && base.cv[c][row]) || coinVal(r, true)); add0.push(i); } }));
+    const marks = Array.from({ length: N }, (_, i) => mult(i)); // empty spots show their zone's multiplier
+    steps.push({ add: add0, marks, left: SP, cells: snap() }); let left = SP, guard = 0;
+    while (left > 0 && open().length && guard++ < 200) { left--; const add = []; for (const i of open()) { const p = H.P * (on.boost && zoneOf(i) === 'blue' ? 2 : 1); if (r() < p) { cells[i] = coinVal(r, false); add.push(i); } }
+      if (add.length) left = SP; steps.push({ add, extra: -1, marks, left, cells: snap() }); }
+    const full = !open().length; let sum = full ? H.GRAND : 0; cells.forEach((c, i) => { if (c) sum += c.v * (c.kind === 'cash' ? mult(i) : 1); });
+    return { steps, full, zones: FIRE_ZONES, active: FIRE_STR.filter((s, i) => act[i]), spins: SP, coins: cells.filter(Boolean).length, total: Math.round(sum * bet) }; }
+  // spin with state: returns base + fire info; feature uses the strings that were lit going into the bonus (including ones this spin filled)
+  function spinFire(r, bet, k, st) { const base = D.spin(r, bet, false, k); const L = launch(r, base, st); base.fire = { fill: L.st.fill.slice(), full: H.FULL, shots: L.shots }; base._st = L.st; return base; }
+  function featureFire(r, bet, k, base) { if (!base.fg) return { free: [], total: 0, st: base._st }; const st = base._st || fresh(), act = st.fill.map(x => x >= H.FULL);
+    const h = hold(r, bet, k, base, act); return { free: [], hold: h, total: h.total, st: fresh() }; }
+  function play(r, bet, k, skilled, st) { const base = spinFire(r, bet, k, st), f = featureFire(r, bet, k, base); return { won: (skilled ? base.total : 0) + f.total, base: base.total, free: f.total, hit: base.total > 0, fg: base.fg > 0, st: f.st }; }
+  function rtp(n, seed, k, skilled) { const r = rng(seed || 99); let st = fresh(), paid = 0, won = 0, base = 0, free = 0, hits = 0, fgs = 0, acts = 0;
+    for (let i = 0; i < n; i++) { const p = play(r, 5000, k, skilled, st); st = p.st; paid += 5000; won += p.won; base += p.base; free += p.free; if (p.hit) hits++; if (p.fg) fgs++; }
+    return { rtp: won / paid, base: base / paid, free: free / paid, hit: hits / n, fgEvery: n / Math.max(1, fgs) }; }
+  return Object.assign({}, D, { id: def.id, name: def.name, fire: true, spinFire, featureFire, feature: featureFire, hold, play, rtp, fresh }); }
+// SW: how often a firework goes to TRIPLE / BOOST / DOUBLE / EXTRA (EXTRA fills fastest, TRIPLE slowest)
+const FIRE = { id: 'fire', name: 'Rio Firecrackers', STACK: 0.06, STACKSYM: 'LION',
+  PAY: { LION: [50, 200, 1000], DRUM: [30, 100, 400], FAN: [25, 80, 300], COINS: [20, 60, 200], A: [10, 30, 100], K: [10, 30, 100], Q: [8, 25, 80], J: [8, 25, 80], T: [6, 20, 60] },
+  W: [0, 1, 2, 3, 4].map(c => Object.assign({ LION: 2, DRUM: 4, FAN: 5, COINS: 6, A: 10, K: 10, Q: 11, J: 11, T: 12 }, c >= 1 && c <= 3 ? { WILD: 5 } : {}, { COIN: 11 })),
+  hold: { TRIGGER: 6, FULL: 22, LAUNCH: 0.35, SW: [1, 1.6, 2.2, 3], P: 0.05, GRAND: 1000, JP: { mini: 10, minor: 25, major: 100 },
+    START: { v1: 30, v2: 24, v3: 16, v5: 10, v8: 6, v10: 4, v15: 2, v25: 1, mini: 1.5, minor: 0.5 },
+    COIN: { v1: 30, v2: 24, v3: 16, v5: 10, v8: 6, v10: 4, v15: 2, v25: 1, mini: 2, minor: 0.8, major: 0.15 } } };
+games.fire = makeFire(FIRE);
+
 // ---------------------------------------------------------------- Rio Link (Dec 11 2026, Steve: "Need progressive that all games have matching
 // and can win. Spin the wheels and other progressive ways to win") ------------------------------------------------------------------------
 // One set of GRAND / MAJOR / MINOR / MINI pools shared by every slot game (play and cash pools stay apart on the server).
@@ -244,4 +289,4 @@ function fishBonus(r) { if (r() >= FISH.P) return null; const fish = [], hooked 
   return { fish }; }
 const FISH_COST = (() => { const t = Object.values(FISH.V).reduce((a, b) => a + b, 0); let ev = 0; for (const v in FISH.V) ev += FISH.V[v] / t * v;
   const gold = FISH.GOLD.mini + FISH.GOLD.minor, per = (1 - gold) * ev + FISH.GOLD.mini * LINK_SEEDX.mini + FISH.GOLD.minor * LINK_SEEDX.minor; return FISH.P * FISH.CATCH * per; })();
-module.exports = Object.assign({ LINK, LINK_SEEDX, LINK_COST, linkWheel, FISH, FISH_COST, fishBonus, HOLD, WHEEL, LINES50, rng, games, makeGame, makeLines, makeDragon, NUDGE_MIN, JACK }, games.stampede);
+module.exports = Object.assign({ FIRE, FIRE_ZONES, FIRE_STR, LINK, LINK_SEEDX, LINK_COST, linkWheel, FISH, FISH_COST, fishBonus, HOLD, WHEEL, LINES50, rng, games, makeGame, makeLines, makeDragon, NUDGE_MIN, JACK }, games.stampede);

@@ -21,6 +21,8 @@ const KTABS = {
   mustang: [[1.05,0.8048,0.2068],[1.2,0.9198,0.2363],[1.35,1.035,0.2659],[1.5,1.1497,0.2954],[1.65,1.2645,0.325]],
   ridge: [[1.2,0.7899,0.1691],[1.35,0.8793,0.1807],[1.5,0.9683,0.1924],[1.65,1.0573,0.204],[1.8,1.1467,0.2157]],
   // reef: jackpots counted at their seeds; pool growth (1.5%), the Rio Link wheel and Cast the Lines come on top (see k() below). Rows 24/27 added Dec 11 2026
+  // fire (Rio Firecrackers, Dec 11 2026): base pays scale with k (~0.41 x k); the firecracker hold & spin adds ~0.33 (800k-spin sims, two seeds), firecracker state carried spin to spin
+  fire: [[1.0, 0.738, 0.328], [1.1, 0.779, 0.328], [1.2, 0.82, 0.328], [1.3, 0.861, 0.328], [1.4, 0.902, 0.328], [1.5, 0.943, 0.328], [1.6, 0.984, 0.328]],
   dragon: [[0.95, 0.8182, 0.1808], [1.05, 0.8853, 0.1808], [1.15, 0.9524, 0.1808], [1.25, 1.0195, 0.1808], [1.35, 1.0866, 0.1808]],
   reef: [[24, 0.6292, 0.0042], [27, 0.682, 0.0031], [30, 0.7501, 0.0041], [33, 0.8247, 0.0037], [36, 0.9065, 0.0033], [39, 0.994, 0.003], [42, 1.086, 0.0027]] };
 // Rio Link progressive jackpots, SHARED by every slot game (Dec 11 2026; before this only Padre Reef had pools): pools hold the prize for
@@ -35,7 +37,7 @@ const GAMES = Object.keys(KTABS);
 const SKILLED_RTP = 1.095;
 const SKILL_SECS = 30; // nudge round: 30 s to move the right reel the right way (Steve, Dec 10 2026)
 
-function memoryDb() { const P = new Map(), L = [], cfg = {}, GS = new Map(), C = [];
+function memoryDb() { const P = new Map(), L = [], cfg = {}, GS = new Map(), C = [], FS = new Map();
   return { kind: 'memory', async init() {},
     async cfg() { return cfg.casino || null; }, async setCfg(v) { cfg.casino = v; },
     async create(name, t, x) { const p = { id: P.size + 1, name, t, mode: (x && x.mode) || 'play', phone: (x && x.phone) || null, cashtag: (x && x.cashtag) || null, pin_hash: (x && x.pin_hash) || null, ref_code: null, referred_by: (x && x.referred_by) || null, balance: 0, bought: 0, cashed: 0, credited: 0, bet: 0, won: 0, skill_won: 0, spins: 0, created_at: new Date(), last_at: new Date() }; P.set(t, p); return { ...p }; },
@@ -52,6 +54,7 @@ function memoryDb() { const P = new Map(), L = [], cfg = {}, GS = new Map(), C =
     async setRef(t, code) { const p = P.get(t); if (!p) return null; for (const q of P.values()) if (q.ref_code === code) return null; p.ref_code = code; return code; },
     async byRef(code) { for (const p of P.values()) if (p.ref_code === code) return { ...p }; return null; },
     async refStats(id) { let n = 0; for (const p of P.values()) if (p.referred_by === id) n++; const e = L.filter(x => x.player_id === id && x.kind === 'referral-bonus').reduce((a, x) => a + x.amount, 0); return { joined: n, earned: e }; },
+    async getFire(id) { return FS.get(id) || null; }, async setFire(id, st) { FS.set(id, st); },
     async byPhone(ph, mode) { mode = mode || 'cash'; for (const p of P.values()) if ((p.mode || 'play') === mode && p.phone === ph) return { ...p }; return null; },
     async setPin(t, ph, h) { const p = P.get(t); if (!p) return null; for (const q of P.values()) if (q !== p && (q.mode || 'play') === (p.mode || 'play') && q.phone === ph) return null; p.phone = ph; p.pin_hash = h; return { ...p }; },
     async setCashtag(t, tag) { const p = P.get(t); if (p) p.cashtag = tag; },
@@ -78,6 +81,7 @@ function pgDb(url) { const { Pool } = require('pg'); const local = /localhost|12
       // FREE CREDITS kept out of winnings (Dec 11 2026, Steve: "deduct the credit I give from the winnings so it is not counted as income"):
       // owner promo credits and share & earn bonuses go in `credited`, never in `won`. One-time move of the ones already booked as wins (runs once: the marker row).
       await pool.query('ALTER TABLE casino_players ADD COLUMN IF NOT EXISTS credited bigint NOT NULL DEFAULT 0');
+      await pool.query('CREATE TABLE IF NOT EXISTS casino_fire (player_id bigint PRIMARY KEY, st jsonb NOT NULL)'); // Rio Firecrackers string fill per player
       await pool.query('CREATE TABLE IF NOT EXISTS games_config (key text PRIMARY KEY, value jsonb NOT NULL, created_at timestamptz NOT NULL DEFAULT now())');
       const mk = await pool.query("INSERT INTO games_config (key, value) VALUES ('casino_creditfix', 'true') ON CONFLICT (key) DO NOTHING RETURNING key");
       if (mk.rows.length) await pool.query("UPDATE casino_players p SET won = p.won - s.x, credited = p.credited + s.x FROM (SELECT player_id, sum(amount) AS x FROM casino_ledger WHERE kind IN ('owner-promo', 'referral-bonus') GROUP BY player_id) s WHERE p.id = s.player_id");
@@ -96,6 +100,8 @@ function pgDb(url) { const { Pool } = require('pg'); const local = /localhost|12
     async setRef(t, code) { try { const r = await pool.query('UPDATE casino_players SET ref_code = $2 WHERE t = $1 AND ref_code IS NULL RETURNING ref_code', [t, code]); return r.rows[0] ? r.rows[0].ref_code : null; } catch (e) { return null; } },
     async byRef(code) { const r = await pool.query(`SELECT ${COLS} FROM casino_players WHERE ref_code = $1`, [code]); return num(r.rows[0]) || null; },
     async refStats(id) { const a = await pool.query('SELECT count(*)::int AS n FROM casino_players WHERE referred_by = $1', [id]); const b2 = await pool.query("SELECT coalesce(sum(amount),0) AS e FROM casino_ledger WHERE player_id = $1 AND kind = 'referral-bonus'", [id]); return { joined: a.rows[0].n, earned: +b2.rows[0].e }; },
+    async getFire(id) { const r = await pool.query('SELECT st FROM casino_fire WHERE player_id = $1', [id]); return r.rows[0] ? r.rows[0].st : null; },
+    async setFire(id, st) { await pool.query('INSERT INTO casino_fire (player_id, st) VALUES ($1, $2) ON CONFLICT (player_id) DO UPDATE SET st = EXCLUDED.st', [id, JSON.stringify(st)]); },
     async byPhone(ph, mode) { const r = await pool.query(`SELECT ${COLS}, t, pin_hash FROM casino_players WHERE mode = $2 AND phone = $1`, [ph, mode || 'cash']); return num(r.rows[0]) || null; },
     async setPin(t, ph, h) { try { const r = await pool.query(`UPDATE casino_players SET phone = $2, pin_hash = $3 WHERE t = $1 RETURNING ${COLS}`, [t, ph, h]); return num(r.rows[0]) || null; } catch (e) { return null; } },
     async setCashtag(t, tag) { await pool.query('UPDATE casino_players SET cashtag = $2 WHERE t = $1', [t, tag]); },
@@ -218,6 +224,7 @@ function createCasino(o) {
           if (!installs.has(k)) { installs.set(k, 1); if (installs.size > 5000) installs.clear(); const bb = await body(req), pl = bb && bb.t ? await db.get(String(bb.t)) : null; const pg = String((bb && bb.page) || 'Frontier Casino').replace(/[^\w &'.-]/g, '').slice(0, 30) || 'A game'; tell('install', `${pg} installed${pl ? ' by ' + pl.name : ''}`, 'Added to a home screen', 'in' + k + pg); }
           ok(res, { ok: true }); return true; }
         if (u === '/casino/config') { ok(res, { cash: !!settings.cash, refBonus: refBonus(), minAge, ownerTag: ownerTagOf(), cashMin: CASH_MIN, cashMax: CASH_MAX }); return true; }
+        if (u === '/casino/fire') { const t = new URL(req.url, 'http://x').searchParams.get('t'); const p = t && await db.get(t); const f = p ? await db.getFire(p.id) : null; ok(res, { fill: (f && f.fill) || [0, 0, 0, 0], full: E.FIRE.hold.FULL }); return true; } // Rio Firecrackers strings on page load
         if (u === '/casino/me') { const t = new URL(req.url, 'http://x').searchParams.get('t'); const p = t && await db.get(t); if (!p) return bad(res, 404, 'player'), true; ok(res, { player: pub(p), bets: BETS, buyins: BUYINS, buyinMin: BUYIN_MIN, buyinMax: BUYIN_MAX, cents: true, skillSecs: SKILL_SECS, games: GAMES.map(g => ({ id: g, name: E.games[g].name })) }); return true; }
         if (req.method !== 'POST') return bad(res, 405, 'post'), true;
         const b = await body(req);
@@ -284,8 +291,9 @@ function createCasino(o) {
           const now = Date.now(); if (now - (last.get(t) || 0) < 250) return bad(res, 429, 'slow down'), true; last.set(t, now); { const q = pending.get(t); if (q && now <= q.exp) return bad(res, 409, 'move a reel to finish the skill round first'), true; pending.delete(t); }
           const p1 = await db.add(t, { balance: -bet, bet, spins: 1 }); if (!p1) return bad(res, 402, 'not enough credits'), true;
           const kk = k(gid), pools = isCash ? jpc : jp, gkey = (isCash ? 'cash:' : '') + gid;
+          const fst = G.fire ? await db.getFire(p1.id) : null; // Rio Firecrackers: the strings' fill going into this spin
           // jackpot prizes come out of the shared pools in order (a second hit on the same pot in one spin pays the fresh seed)
-          const draw = () => { const base = G.spin(rand, bet, false, kk), F = G.feature(rand, bet, kk, base), link = E.linkWheel(rand), fish = gid === 'reef' ? E.fishBonus(rand) : null;
+          const draw = () => { const base = G.fire ? G.spinFire(rand, bet, kk, fst) : G.spin(rand, bet, false, kk), F = G.feature(rand, bet, kk, base), link = E.linkWheel(rand), fish = gid === 'reef' ? E.fishBonus(rand) : null;
             const P = Object.assign({}, pools), take = pot => { const a = Math.round(P[pot] * bet / 100); P[pot] = JP_SEED[pot]; return a; }, hits = [];
             const jackWins = G.lines ? base.jack.map(h => ({ pot: h.pot, amount: take(h.pot), cells: h.cells })) : [];
             let extra = 0; // feature jackpots: the engine paid the seed (x bet); the pool pays the rest
@@ -302,6 +310,7 @@ function createCasino(o) {
           if (isCash && settings.noNeg) { const c = await db.totals('cash'), room = c.bet - c.won - (c.credited || 0) + (settings.bank || 0) + bet;
             for (let i = 0; i < 400 && D.all > room; i++) D = draw(); if (D.all > room) { let n = 0; while (D.all > 0 && n++ < 3000) D = draw(); } }
           const base = D.base, F = D.F, free = F.free, freeTotal = F.total;
+          if (G.fire) { await db.setFire(p1.id, F.st || base._st); delete base._st; delete F.st; }
           // skill rule: the spin's line/way wins wait for the right reel move (bonuses, scatter and jackpot lines pay without one)
           const SK = G.skillize(rand, base);
           // shared progressive: the pots won this spin reset (D.P), then this bet feeds every pool (play and cash pools never mix)
