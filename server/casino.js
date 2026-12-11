@@ -111,7 +111,7 @@ const TX = [[-106.64,32.00],[-103.06,32.00],[-103.04,36.50],[-100.00,36.50],[-10
 function inTexas(lat, lng) { lat = +lat; lng = +lng; if (!isFinite(lat) || !isFinite(lng)) return false; let inside = false;
   for (let i = 0, j = TX.length - 1; i < TX.length; j = i++) { const [xi, yi] = TX[i], [xj, yj] = TX[j]; if ((yi > lat) !== (yj > lat) && lng < (xj - xi) * (lat - yi) / (yj - yi) + xi) inside = !inside; } return inside; }
 const normPhone = x => { const d = String(x || '').replace(/\D/g, ''); const t = d.length === 11 && d[0] === '1' ? d.slice(1) : d; return /^[2-9]\d{9}$/.test(t) ? t : null; };
-const normTag = x => { const t = String(x || '').trim().replace(/^\$/, ''); return /^[A-Za-z][A-Za-z0-9_-]{0,19}$/.test(t) ? t : null; };
+const normTag = x => { const t = String(x || '').trim().replace(/\s+/g, '').replace(/^\$+/, ''); return /^[A-Za-z0-9][A-Za-z0-9_-]{0,19}$/.test(t) && /[A-Za-z]/.test(t) ? t : null; }; // Cash App tags can start with a digit
 const ABC = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const cashCode = pre => { const d = new Date(), ymd = String(d.getUTCFullYear()).slice(2) + String(d.getUTCMonth() + 1).padStart(2, '0') + String(d.getUTCDate()).padStart(2, '0'); let r = ''; for (let i = 0; i < 6; i++) r += ABC[crypto.randomInt(0, ABC.length)]; return `${pre}-${ymd}-${r}`; };
 const CASH_MIN = 500, CASH_MAX = 50000;
