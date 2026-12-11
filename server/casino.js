@@ -12,6 +12,7 @@
 'use strict';
 const crypto = require('crypto');
 const E = require('./casino-engine');
+const RL = require('./casino-roulette'); // Rio Blaze Fireball roulette (Dec 11 2026)
 // Money is play money counted in CENTS (Dec 10 2026, Steve: bets $0.25 to $5 in quarters; buy-in $5 minimum and up).
 const BETS = Array.from({ length: 20 }, (_, i) => 25 * (i + 1)), BUYINS = [500, 1000, 2000, 5000, 10000], BUYIN_MIN = 500, BUYIN_MAX = 100000;
 // payback measured at pay scale k (400k spins each, 1-dollar bets): [k, perfect skill, never skill]. k for a setting is read off this table.
@@ -24,6 +25,8 @@ const KTABS = {
   // fire (Rio Firecrackers, Dec 11 2026): base pays scale with k (~0.41 x k); the firecracker hold & spin adds ~0.33 (800k-spin sims, two seeds), firecracker state carried spin to spin
   fire: [[1.0, 0.716, 0.306], [1.1, 0.757, 0.306], [1.2, 0.798, 0.306], [1.3, 0.839, 0.306], [1.4, 0.88, 0.306], [1.5, 0.921, 0.306], [1.6, 0.962, 0.306], [1.7, 1.003, 0.306]], // Dec 11 2026: colored coins feed their string (bonus ~0.306)
   dragon: [[0.95, 0.8182, 0.1808], [1.05, 0.8853, 0.1808], [1.15, 0.9524, 0.1808], [1.25, 1.0195, 0.1808], [1.35, 1.0866, 0.1808]],
+  // roulette (Rio Blaze Fireball): [k, straight-up payback with the move, without]; k scales the fireball cash values. Outside bets pay fixed odds (97.3%).
+  roulette: [[0.7,0.8848,0.1821],[0.8,0.9056,0.2029],[0.9,0.9265,0.2238],[1,0.9473,0.2446],[1.1,0.9681,0.2654],[1.2,0.9889,0.2862],[1.3,1.0096,0.3069]], // 150k-hold sims each (Dec 11 2026)
   reef: [[24, 0.6292, 0.0042], [27, 0.682, 0.0031], [30, 0.7501, 0.0041], [33, 0.8247, 0.0037], [36, 0.9065, 0.0033], [39, 0.994, 0.003], [42, 1.086, 0.0027]] };
 // Rio Link progressive jackpots, SHARED by every slot game (Dec 11 2026; before this only Padre Reef had pools): pools hold the prize for
 // a $1 bet (cents); a hit pays pool x bet / $1 and resets to the seed. Every bet in every game feeds them (1.5% of bets in all).
@@ -33,8 +36,9 @@ const JP_SEED = { grand: 100000, major: 10000, minor: 2500, mini: 1000 }, JP_RAT
 const seedPools = saved => { const o = {}; for (const x in JP_SEED) o[x] = Math.max(JP_SEED[x], (saved && +saved[x]) || 0); return o; };
 const KTAB = KTABS.stampede;
 function lerpTab(x, from, to, game) { const T = KTABS[game || 'stampede']; for (let i = 1; i < T.length; i++) { const a = T[i - 1], b = T[i]; if (x <= b[from] || i === T.length - 1) { const t = (x - a[from]) / (b[from] - a[from]); return a[to] + t * (b[to] - a[to]); } } }
-const GAMES = Object.keys(KTABS);
+const GAMES = Object.keys(KTABS).filter(g => g !== 'roulette'); // roulette has its own route (/casino/roulette)
 const SKILLED_RTP = 1.095;
+const RL_MAX = 2500; // roulette table max per spin: $25 (chips $0.25 up)
 const SKILL_SECS = 30; // nudge round: 30 s to move the right reel the right way (Steve, Dec 10 2026)
 
 function memoryDb() { const P = new Map(), L = [], cfg = {}, GS = new Map(), C = [], FS = new Map();
@@ -150,7 +154,7 @@ function createCasino(o) {
   // every money move and new player is reported to My Apps (/api/v1/casino-event, same shared key), which writes Activity and pushes his phone.
   // Fire-and-forget: a slow or down My Apps never slows a spin. Off when MYAPPS_URL is empty (tests) unless running on Render.
   const MYAPPS = env.MYAPPS_URL !== undefined ? String(env.MYAPPS_URL || '') : (process.env.RENDER ? 'https://my-apps-management.onrender.com' : '');
-  const $d = c => '$' + (c / 100).toFixed(2), gameName = g => (E.games[g] || {}).name || g;
+  const $d = c => '$' + (c / 100).toFixed(2), gameName = g => g === 'roulette' ? 'Rio Blaze Fireball' : (E.games[g] || {}).name || g;
   const tell = (type, title, detail, key) => { if (!MYAPPS || !env.CASINO_KEY || !o.fetch && typeof fetch === 'undefined') return;
     try { (o.fetch || fetch)(MYAPPS.replace(/\/$/, '') + '/api/v1/casino-event', { method: 'POST', headers: { 'content-type': 'application/json', 'x-casino-key': env.CASINO_KEY },
       body: JSON.stringify({ type, title: String(title).slice(0, 80), detail: String(detail || '').slice(0, 160), key: key || undefined }), signal: AbortSignal.timeout(6000) }).catch(() => {}); } catch (e) {} };
@@ -176,7 +180,7 @@ function createCasino(o) {
       if (!u.startsWith('/casino/')) return false;
       try {
         if (u === '/casino/admin/summary') { if (!admin(req)) return bad(res, 403, 'key'), true;
-          const t = await db.totals(); ok(res, { settings, skilledRtp: settings.rtp, unskilledRtp: +lerpTab(k('stampede'), 0, 2).toFixed(3), cents: true, games: (await db.gameStats()).filter(x => !x.game.startsWith('cash:')).map(x => Object.assign(x, { name: (E.games[x.game] || {}).name || x.game, house: x.bet - x.won, rtpActual: x.bet ? +(x.won / x.bet).toFixed(4) : null })), bets: BETS, buyins: BUYINS,
+          const t = await db.totals(); ok(res, { settings, skilledRtp: settings.rtp, unskilledRtp: +lerpTab(k('stampede'), 0, 2).toFixed(3), cents: true, games: (await db.gameStats()).filter(x => !x.game.startsWith('cash:')).map(x => Object.assign(x, { name: gameName(x.game.replace('cash:', '')), house: x.bet - x.won, rtpActual: x.bet ? +(x.won / x.bet).toFixed(4) : null })), bets: BETS, buyins: BUYINS,
             jackpots: jp, totals: Object.assign(t, { house: t.bet - t.won, rtpActual: t.bet ? +(t.won / t.bet).toFixed(4) : null }), players: await db.players(50, 'play'), recent: await db.recent(40),
             cashBooks: await (async () => { const c = await db.totals('cash'), gs = (await db.gameStats()).filter(x => x.game.startsWith('cash:')).map(x => { const g = x.game.slice(5); return Object.assign(x, { game: g, name: (E.games[g] || {}).name || g, house: x.bet - x.won, rtpActual: x.bet ? +(x.won / x.bet).toFixed(4) : null }); });
               return { totals: Object.assign(c, { house: c.bet - c.won, rtpActual: c.bet ? +(c.won / c.bet).toFixed(4) : null }), games: gs, jackpots: jpc, players: await db.players(50, 'cash'), noNeg: !!settings.noNeg, bank: settings.bank || 0 }; })() }); return true; }
@@ -290,7 +294,7 @@ function createCasino(o) {
           if (isCash) { const full = await db.byPhone(p0.phone, 'cash'); if (!full || !pinOk(String(b.old || ''), full.pin_hash)) return bad(res, 400, 'your current PIN is wrong'), true; if (ph !== p0.phone) return bad(res, 400, "a cash account's phone can't change"), true; }
           const q = await db.setPin(t, ph, pinHash(pin)); if (!q) return bad(res, 409, 'that phone is already used by another player'), true;
           await db.log(p0.id, 'pin-set', 0, q.balance, { phone4: ph.slice(-4) }); ok(res, { player: pub(q) }); return true; }
-        if (isCash && (u === '/casino/spin' || u.startsWith('/casino/cash/'))) { if (!settings.cash) return bad(res, 403, 'cash play is off'), true; if (!inTexas(b.lat, b.lng)) return bad(res, 451, 'cash play is only open inside Texas'), true; }
+        if (isCash && (u === '/casino/spin' || u === '/casino/roulette' || u.startsWith('/casino/cash/'))) { if (!settings.cash) return bad(res, 403, 'cash play is off'), true; if (!inTexas(b.lat, b.lng)) return bad(res, 451, 'cash play is only open inside Texas'), true; }
         if (u === '/casino/ref') { let code = p0.ref_code; for (let i = 0; !code && i < 8; i++) code = await db.setRef(t, newJoin()); if (!code) return bad(res, 500, 'try again'), true;
           const st2 = await db.refStats(p0.id), cash = p0.mode === 'cash'; ok(res, { code, link: SLOTS + '?' + (cash ? 'join=' : 'ref=') + code, bonus: refBonus(), joined: st2.joined, earned: st2.earned, cash }); return true; }
         if (u === '/casino/cash/mine') { ok(res, { rows: (await db.cashMine(p0.id)).map(cashPub), player: pub(p0) }); return true; }
@@ -348,6 +352,31 @@ function createCasino(o) {
           let sk = null; if (SK) { pending.set(t, { game: gkey, reel: SK.reel, moves: [[SK.reel, SK.dir]], gain: SK.gain, wins: SK.final.wins, exp: now + (SKILL_SECS + 2) * 1000 }); sk = { secs: SKILL_SECS, reel: SK.reel, dir: SK.dir }; } // dir shown to the player (Dec 11 2026, Steve: "Need to show direction on the win")
           if (won >= bet * 20) await db.log(p.id, 'bigwin', won, p.balance, { bet, game: gid, free: free.length });
           ok(res, { game: gid, base, free, hold: F.hold || null, wheel: F.wheel || null, link: D.link, fish: D.fish, freeTotal, won, skill: sk, jackWins, jackpots: pools, player: pub(p) }); return true; }
+        // Rio Blaze Fireball roulette: {t, bets:{key:cents}} -> wheel stop, bonus numbers, fireball hold & spin; regular wins wait for the ball move
+        if (u === '/casino/roulette') { const bets = {}; let tot = 0;
+          for (const kk0 in (b.bets || {})) { const a = +b.bets[kk0]; if (!RL.cover(kk0) || !Number.isInteger(a) || a < 25 || a % 25) return bad(res, 400, 'bad bet ' + kk0), true; bets[kk0] = a; tot += a; }
+          if (!tot) return bad(res, 400, 'place a bet'), true; if (tot > RL_MAX) return bad(res, 400, 'table max is $' + RL_MAX / 100), true; if (Object.keys(bets).length > 60) return bad(res, 400, 'too many bets'), true;
+          const now = Date.now(); if (now - (last.get(t) || 0) < 250) return bad(res, 429, 'slow down'), true; last.set(t, now); { const q = pending.get(t); if (q && now <= q.exp) return bad(res, 409, 'move the ball to finish the last win first'), true; pending.delete(t); }
+          const p1 = await db.add(t, { balance: -tot, bet: tot, spins: 1 }); if (!p1) return bad(res, 402, 'not enough credits'), true;
+          const kk = Math.max(0.25, k('roulette')), pools = isCash ? jpc : jp, gkey = (isCash ? 'cash:' : '') + 'roulette';
+          const draw = () => { const R0 = RL.spin(rand, bets, kk), P = Object.assign({}, pools), hits = []; let fire = 0;
+            if (R0.fire) { const s = R0.fire.stake, take = pot => { const a = Math.round(P[pot] * s / 100); P[pot] = JP_SEED[pot]; return a; };
+              const lastC = R0.fire.steps[R0.fire.steps.length - 1].cells; lastC.forEach(c => { if (c && c.kind === 'jack') { c.pv = take(c.tag); hits.push({ pot: c.tag, amount: c.pv }); } });
+              if (R0.fire.full) { R0.fire.grandAmt = take('grand'); hits.push({ pot: 'grand', amount: R0.fire.grandAmt }); }
+              R0.fire.total = R0.fire.cashAmt + hits.reduce((a, h) => a + h.amount, 0); fire = R0.fire.total; }
+            return { R0, P, hits, all: R0.base + fire, fire }; };
+          let D = draw();
+          if (isCash && settings.noNeg) { const c = await db.totals('cash'), room = c.bet - c.won - (c.credited || 0) + (settings.bank || 0) + tot;
+            for (let i = 0; i < 400 && D.all > room; i++) D = draw(); if (D.all > room) { let n = 0; while (D.all > 0 && n++ < 3000) D = draw(); } }
+          const R0 = D.R0, SK = RL.skillize(rand, R0);
+          Object.assign(pools, D.P); for (const x in JP_RATE) pools[x] += tot * JP_RATE[x];
+          if (D.hits.length || now - lastSave > 5000) { lastSave = now; await db.setCfg(Object.assign({}, settings, { jp, jpc })); }
+          const won = D.fire; let p = p1; if (won > 0) p = await db.add(t, { balance: won, won });
+          for (const j of D.hits) { await db.log(p.id, 'jackpot-' + j.pot, j.amount, p.balance, { bet: tot, game: 'roulette' }); tell('jackpot', `${p.name} won the ${j.pot.toUpperCase()} ${$d(j.amount)} in Rio Blaze Fireball`, isCash ? 'Real cash' : 'Play money'); }
+          await db.gameAdd(gkey, { bet: tot, won, spins: 1 });
+          let sk = null; if (SK) { pending.set(t, { game: gkey, reel: 0, moves: [[0, SK.dir]], gain: R0.base, wins: R0.hits, exp: now + (SKILL_SECS + 2) * 1000 }); sk = { secs: SKILL_SECS, dir: SK.dir, short: SK.short, at: SK.n }; }
+          if (won + R0.base >= tot * 20) await db.log(p.id, 'bigwin', won + R0.base, p.balance, { bet: tot, game: 'roulette' });
+          ok(res, { game: 'roulette', n: R0.n, idx: R0.idx, bonus: R0.bonus, hits: R0.hits, base: R0.base, fire: R0.fire, won, skill: sk, jackpots: pools, player: pub(p) }); return true; }
         // nudge answer {reel, dir:'up'|'down'}: right = paid and done; wrong = try again until the 30 s run out; {giveup} or time up = forfeit
         if (u === '/casino/skill') { const q = pending.get(t); if (!q) return bad(res, 410, 'no skill round'), true;
           if (Date.now() > q.exp || b.giveup) { pending.delete(t); ok(res, { hit: false, over: true, moves: q.moves, gain: q.gain, player: pub(p0) }); return true; }
