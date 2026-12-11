@@ -3,18 +3,23 @@
 // signed with CASINO_KEY, which My Apps holds as APP_SECRET_CASINO).
 //   POST /casino/join {name}            -> {t, name, balance}
 //   GET  /casino/me?t=                  -> player
-//   POST /casino/buyin {t, amount}      -> play-money buy-in (BUYINS)
+//   POST /casino/buyin {t, amount}      -> play-money buy-in in cents: whole dollars, $5 to $1,000
 //   POST /casino/cashout {t}            -> cash out the whole balance (counted as paid out)
 //   POST /casino/spin {t, bet}          -> base spin + every free game it awards + maybe a skill round
-//   POST /casino/skill {t, cell:[c,r]}  -> answer the skill round (find the wild) within SKILL_SECS
+//   POST /casino/skill {t, reel, dir}   -> nudge skill round: move the right reel up/down within 30 s (retries allowed); spins wait for it
 //   GET  /casino/admin/summary          -> books, players, settings        (header x-casino-key)
 //   POST /casino/admin/settings {rtp}   -> payout for a perfect-skill player, 0.80..0.99 (header x-casino-key)
 'use strict';
 const crypto = require('crypto');
 const E = require('./casino-engine');
-const BETS = [40, 80, 120, 200, 400, 800, 2000], BUYINS = [1000, 5000, 10000, 25000, 100000];
-const SKILLED_RTP = 1.095; // perfect-skill payback at k = 1 (base 0.663 + free 0.270 + skill 0.162), 300k spins
-const SKILL_SECS = 6;
+// Money is play money counted in CENTS (Dec 10 2026, Steve: bets $0.25 to $5 in quarters; buy-in $5 minimum and up).
+const BETS = Array.from({ length: 20 }, (_, i) => 25 * (i + 1)), BUYINS = [500, 1000, 2000, 5000, 10000], BUYIN_MIN = 500, BUYIN_MAX = 100000;
+// payback measured at pay scale k (400k spins each, 1-dollar bets): [k, perfect skill, never skill]. k for a setting is read off this table.
+// (nudge round, moves worth >= 3x bet, every ~18 spins)
+const KTAB = [[0.60, 0.6579, 0.5522], [0.66, 0.7365, 0.6070], [0.72, 0.8116, 0.6629], [0.78, 0.9090, 0.7164], [0.84, 0.9948, 0.7723]];
+function lerpTab(x, from, to) { for (let i = 1; i < KTAB.length; i++) { const a = KTAB[i - 1], b = KTAB[i]; if (x <= b[from] || i === KTAB.length - 1) { const t = (x - a[from]) / (b[from] - a[from]); return a[to] + t * (b[to] - a[to]); } } }
+const SKILLED_RTP = 1.095;
+const SKILL_SECS = 30; // nudge round: 30 s to move the right reel the right way (Steve, Dec 10 2026)
 
 function memoryDb() { const P = new Map(), L = [], cfg = {};
   return { kind: 'memory', async init() {},
@@ -54,7 +59,7 @@ function pgDb(url) { const { Pool } = require('pg'); const local = /localhost|12
 function createCasino(o) {
   const db = o.db || (o.url ? pgDb(o.url) : memoryDb()), key = o.key || '', rand = o.rng || (() => crypto.randomInt(0, 2 ** 32) / 2 ** 32);
   const pending = new Map(), last = new Map(); let settings = { rtp: 0.94 };
-  const k = () => settings.rtp / SKILLED_RTP;
+  const k = () => lerpTab(settings.rtp, 1, 0);
   const pub = p => p && ({ name: p.name, balance: p.balance, bought: p.bought, cashed: p.cashed, bet: p.bet, won: p.won, spins: p.spins });
   const ok = (res, body) => { res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(body)); };
   const bad = (res, code, msg) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify({ error: msg })); };
@@ -67,34 +72,36 @@ function createCasino(o) {
       if (!u.startsWith('/casino/')) return false;
       try {
         if (u === '/casino/admin/summary') { if (!admin(req)) return bad(res, 403, 'key'), true;
-          const t = await db.totals(); ok(res, { settings, skilledRtp: settings.rtp, unskilledRtp: +(settings.rtp * 0.917 / SKILLED_RTP).toFixed(3), bets: BETS, buyins: BUYINS,
+          const t = await db.totals(); ok(res, { settings, skilledRtp: settings.rtp, unskilledRtp: +lerpTab(k(), 0, 2).toFixed(3), cents: true, bets: BETS, buyins: BUYINS,
             totals: Object.assign(t, { house: t.bet - t.won, rtpActual: t.bet ? +(t.won / t.bet).toFixed(4) : null }), players: await db.players(50), recent: await db.recent(40) }); return true; }
         if (u === '/casino/admin/settings' && req.method === 'POST') { if (!admin(req)) return bad(res, 403, 'key'), true; const b = await body(req), r = +b.rtp;
           if (!(r >= 0.8 && r <= 0.99)) return bad(res, 400, 'rtp must be 0.80 to 0.99'), true; settings = { rtp: Math.round(r * 1000) / 1000, at: new Date().toISOString() }; await db.setCfg(settings); ok(res, { settings }); return true; }
-        if (u === '/casino/me') { const t = new URL(req.url, 'http://x').searchParams.get('t'); const p = t && await db.get(t); if (!p) return bad(res, 404, 'player'), true; ok(res, { player: pub(p), bets: BETS, buyins: BUYINS, skillSecs: SKILL_SECS }); return true; }
+        if (u === '/casino/me') { const t = new URL(req.url, 'http://x').searchParams.get('t'); const p = t && await db.get(t); if (!p) return bad(res, 404, 'player'), true; ok(res, { player: pub(p), bets: BETS, buyins: BUYINS, buyinMin: BUYIN_MIN, buyinMax: BUYIN_MAX, cents: true, skillSecs: SKILL_SECS }); return true; }
         if (req.method !== 'POST') return bad(res, 405, 'post'), true;
         const b = await body(req);
         if (u === '/casino/join') { const name = String(b.name || '').replace(/[^\w .'-]/g, '').trim().slice(0, 20); if (!name) return bad(res, 400, 'name'), true;
           const tok = crypto.randomBytes(18).toString('base64url'), p = await db.create(name, tok); ok(res, { t: tok, player: pub(p) }); return true; }
         const p0 = b.t && await db.get(String(b.t)); if (!p0) return bad(res, 404, 'player'), true; const t = String(b.t);
-        if (u === '/casino/buyin') { const a = +b.amount; if (!BUYINS.includes(a)) return bad(res, 400, 'amount'), true; const p = await db.add(t, { balance: a, bought: a }); await db.log(p.id, 'buyin', a, p.balance); ok(res, { player: pub(p) }); return true; }
+        if (u === '/casino/buyin') { const a = +b.amount; if (!(Number.isInteger(a) && a % 100 === 0 && a >= BUYIN_MIN && a <= BUYIN_MAX)) return bad(res, 400, 'buy-in is whole dollars, $5 to $1,000'), true; const p = await db.add(t, { balance: a, bought: a }); await db.log(p.id, 'buyin', a, p.balance); ok(res, { player: pub(p) }); return true; }
         if (u === '/casino/cashout') { const a = p0.balance; if (a <= 0) return bad(res, 400, 'nothing to cash out'), true; const p = await db.add(t, { balance: -a, cashed: a }); if (!p) return bad(res, 409, 'busy'), true; await db.log(p.id, 'cashout', a, p.balance); ok(res, { player: pub(p), cashed: a }); return true; }
         if (u === '/casino/spin') { const bet = +b.bet; if (!BETS.includes(bet)) return bad(res, 400, 'bet'), true;
-          const now = Date.now(); if (now - (last.get(t) || 0) < 250) return bad(res, 429, 'slow down'), true; last.set(t, now); pending.delete(t);
+          const now = Date.now(); if (now - (last.get(t) || 0) < 250) return bad(res, 429, 'slow down'), true; last.set(t, now); { const q = pending.get(t); if (q && now <= q.exp) return bad(res, 409, 'move a reel to finish the skill round first'), true; pending.delete(t); }
           const p1 = await db.add(t, { balance: -bet, bet, spins: 1 }); if (!p1) return bad(res, 402, 'not enough credits'), true;
           const kk = k(), base = E.spin(rand, bet, false, kk), free = []; let left = base.fg, freeTotal = 0, n = 0;
           while (left > 0 && n < 300) { left--; n++; const f = E.spin(rand, bet, true, kk); free.push(f); freeTotal += f.total; left += f.fg; }
           const won = base.total + freeTotal; let p = p1; if (won > 0) p = await db.add(t, { balance: won, won });
-          let sk = null; if (base.total === 0 && !base.fg) { const q = E.skill(base.grid, base.mult, bet, kk); if (q) { pending.set(t, { cells: q.cells, gain: q.gain, exp: now + (SKILL_SECS + 1.5) * 1000 }); sk = { secs: SKILL_SECS }; } }
+          let sk = null; if (!base.fg) { const q = E.nudge(base, bet, kk); if (q) { pending.set(t, { moves: q.moves, gain: q.gain, exp: now + (SKILL_SECS + 2) * 1000 }); sk = { secs: SKILL_SECS }; } }
           if (won >= bet * 20) await db.log(p.id, 'bigwin', won, p.balance, { bet, free: free.length });
           ok(res, { base, free, freeTotal, won, skill: sk, player: pub(p) }); return true; }
-        if (u === '/casino/skill') { const q = pending.get(t); pending.delete(t); if (!q) return bad(res, 410, 'no skill round'), true;
-          const c = Array.isArray(b.cell) ? b.cell : [], hit = Date.now() <= q.exp && q.cells.some(([x, y]) => x === +c[0] && y === +c[1]);
-          let p = p0; if (hit) p = await db.add(t, { balance: q.gain, won: q.gain, skill_won: q.gain });
-          ok(res, { hit, cells: q.cells, win: hit ? q.gain : 0, gain: q.gain, player: pub(p) }); return true; }
+        // nudge answer {reel, dir:'up'|'down'}: right = paid and done; wrong = try again until the 30 s run out; {giveup} or time up = forfeit
+        if (u === '/casino/skill') { const q = pending.get(t); if (!q) return bad(res, 410, 'no skill round'), true;
+          if (Date.now() > q.exp || b.giveup) { pending.delete(t); ok(res, { hit: false, over: true, moves: q.moves, gain: q.gain, player: pub(p0) }); return true; }
+          const hit = q.moves.some(([c, d]) => c === +b.reel && d === b.dir); if (!hit) { ok(res, { hit: false, retry: true, left: Math.max(0, Math.round((q.exp - 2000 - Date.now()) / 1000)) }); return true; }
+          pending.delete(t); const p = await db.add(t, { balance: q.gain, won: q.gain, skill_won: q.gain });
+          ok(res, { hit: true, win: q.gain, moves: q.moves, player: pub(p) }); return true; }
         bad(res, 404, 'not found'); return true;
       } catch (e) { console.error('casino', u, e.message); bad(res, 500, 'server'); return true; }
     }
   };
 }
-module.exports = { createCasino, BETS, BUYINS, SKILLED_RTP };
+module.exports = { createCasino, BETS, BUYINS, SKILLED_RTP, KTAB, lerpTab };

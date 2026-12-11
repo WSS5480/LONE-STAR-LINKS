@@ -20,7 +20,9 @@ function pick(r, w) { let t = 0; for (const k in w) t += w[k]; let x = r() * t; 
 function spin(r, bet, free, k) { k = k || 1;
   const grid = [], mult = [];
   for (let c = 0; c < 5; c++) { const col = [], mc = []; for (let row = 0; row < 4; row++) { let s = pick(r, W[c]); if (s === 'COIN' && col.includes('COIN')) s = pick(r, W[c]); col.push(s); mc.push(s === 'WILD' && free ? (r() < 0.6 ? 2 : 3) : 1); } grid.push(col); mult.push(mc); }
-  return evaluate(grid, mult, bet, free, k);
+  const out = evaluate(grid, mult, bet, free, k);
+  // the symbol just above and just below each reel's window (shown peeking in; the nudge skill round moves them in)
+  out.above = W.map(w => pick(r, w)); out.below = W.map(w => pick(r, w)); return out;
 }
 // line wins + scatter for a given screen
 function evaluate(grid, mult, bet, free, k) { k = k || 1;
@@ -36,16 +38,18 @@ function evaluate(grid, mult, bet, free, k) { k = k || 1;
   total += scat;
   return { grid, mult, wins, scat, coins, fg, total };
 }
-// SKILL ROUND ("Find the wild"): after a base spin, one cell on reels 2-4 would turn the most into a win if it were a WILD.
-// When that adds at least the bet, the player gets a few seconds to find it. Right cell = the extra win; wrong or too slow = nothing.
-const SKILL_SHARE = 0.5;
-function skill(grid, mult, bet, k) { const before = evaluate(grid, mult, bet, false, k).total - 0; let best = 0, cells = [];
-  for (let c = 1; c <= 3; c++) for (let row = 0; row < 4; row++) { const g = grid[c][row]; if (g === 'WILD' || g === 'COIN') continue;
-    const g2 = grid.map(col => col.slice()); g2[c][row] = 'WILD'; const gain = Math.round((evaluate(g2, mult, bet, false, k).total - before) * SKILL_SHARE);
-    if (gain > best) { best = gain; cells = [[c, row]]; } else if (gain === best && gain > 0) cells.push([c, row]); }
-  return best >= bet ? { gain: best, cells } : null; }
+// SKILL ROUND ("Nudge to win", Dec 10 2026, Steve: "Must move the wheel to win ... 30 seconds"): after a base spin, moving ONE reel
+// one step up or down can make a bigger win. When the best move adds at least the bet, the player must find and make it
+// (30 s; wrong moves can be retried) before playing on. Moves that change the number of coins are not counted.
+function shifted(grid, above, below, c, dir) { const g2 = grid.map(col => col.slice()); g2[c] = dir === 'up' ? [grid[c][1], grid[c][2], grid[c][3], below[c]] : [above[c], grid[c][0], grid[c][1], grid[c][2]]; return g2; }
+function nudge(res, bet, k) { const coins = g => g.reduce((a, col) => a + col.filter(x => x === 'COIN').length, 0), c0 = coins(res.grid);
+  const lines = g => { const e = evaluate(g, res.mult, bet, false, k); return e.total - e.scat; }, before = lines(res.grid); let best = 0, moves = [];
+  for (let c = 0; c < 5; c++) for (const dir of ['up', 'down']) { const g2 = shifted(res.grid, res.above, res.below, c, dir); if (coins(g2) !== c0) continue; const gain = lines(g2) - before;
+    if (gain > best) { best = gain; moves = [[c, dir]]; } else if (gain === best && gain > 0) moves.push([c, dir]); }
+  return best >= bet * NUDGE_MIN ? { gain: best, moves } : null; }
+const NUDGE_MIN = 3; // a nudge round only when the move is worth at least 3x the bet
 // a full bought spin including the free games it awards (for RTP checks); skilled = finds the wild every time
-function play(r, bet, k, skilled) { const base = spin(r, bet, false, k); let sk = 0; if (skilled && base.total === 0) { const q = skill(base.grid, base.mult, bet, k); if (q) sk = q.gain; } let won = base.total + sk, left = base.fg, freeWon = 0, spins = 0;
+function play(r, bet, k, skilled) { const base = spin(r, bet, false, k); let sk = 0; if (skilled && !base.fg) { const q = nudge(base, bet, k); if (q) sk = q.gain; } let won = base.total + sk, left = base.fg, freeWon = 0, spins = 0;
   while (left > 0 && spins < 400) { left--; spins++; const f = spin(r, bet, true, k); freeWon += f.total; left += f.fg; }
   return { won: won + freeWon, base: base.total, free: freeWon, skill: sk, hit: base.total + sk > 0, fg: base.fg > 0 }; }
 const BASE_RTP = 0.917; // measured over 1.5M paid spins at k = 1 (free games included)
@@ -53,4 +57,4 @@ function rtp(n, seed, k, skilled) { const r = rng(seed || 99); let paid = 0, won
   for (let i = 0; i < n; i++) { const p = play(r, 100, k, skilled); paid += 100; won += p.won; base += p.base; free += p.free; sk += p.skill; if (p.skill) offers++; if (p.hit) hits++; if (p.fg) fgs++; if (p.won >= 1500) big++; }
   return { rtp: won / paid, base: base / paid, free: free / paid, skill: sk / paid, skillEvery: n / Math.max(1, offers), hit: hits / n, fgEvery: n / Math.max(1, fgs), bigEvery: n / Math.max(1, big) }; }
 
-module.exports = { SYM, PAY, SCAT, RETRIG, BASE_RTP, rng, spin, evaluate, skill, play, rtp, setWeights, get W() { return W; } };
+module.exports = { SYM, PAY, SCAT, RETRIG, BASE_RTP, rng, spin, evaluate, nudge, shifted, play, rtp, setWeights, get W() { return W; } };

@@ -434,3 +434,10 @@ Found with the new `tools/swing-check.js` (real trackball strokes through the ga
 - `server/casino.js` (+ wiring in server.js, CORS now GET/POST + x-casino-key): routes /casino/join, me, buyin (1k/5k/10k/25k/100k), cashout (whole balance), spin (bets 40..2000; server resolves base + all free games; 250 ms rate limit), skill; admin summary/settings with header x-casino-key = env CASINO_KEY (set by Claude on Render, value not written anywhere else; My Apps holds the same as APP_SECRET_CASINO). Tables casino_players, casino_ledger (buy-ins, cash-outs, wins >= 20x bet), setting in games_config 'casino' {rtp} (default 0.94, allowed 0.80-0.99).
 - Tests: `npm test` in server runs rooms.test (115) + casino.test (56).
 - Client: RIO-SHOWDOWN slots_site -> /slots/ (art from Scenario: bison, eagle, cougar, wolf, elk, wild, coin, bg).
+
+## 2026-12-10 ~8:20 PM — Casino: dollars, quarter bets, $5 buy-ins, "Move the wheel" skill round
+- Steve: "Bet amounts start at .25 … up by .25 up to $5 max", "Buy in starts at $5 min and up", "Add the skill. Must move the wheel to win. Don't allow someone to continue without moving the right direction to win. 30 seconds."
+- Play money is now counted in CENTS: BETS 25..500 step 25; buy-in any whole-dollar amount $5..$1,000 (quick buttons $5/10/20/50/100). Any balances from the first hour (credits) now read as cents.
+- Skill round replaced: `nudge()` in casino-engine.js — the symbols just above/below each reel come with every spin (`above`, `below`, shown peeking in on the page). If moving ONE reel one step up/down adds >= 3x the bet (moves that change the coin count don't count), the player must make that move: wrong moves spring back and can be retried, /casino/spin answers 409 until it's made or 30 s pass (then forfeited). About 1 in 18 spins.
+- Payout knob recalibrated (KTAB in casino.js, 400k spins per point): setting = payback for a player who makes the move; one who lets it time out gets roughly 0.78x of the setting.
+- Tests: casino.test 92 pass (409 lock, retries, right move pays).
