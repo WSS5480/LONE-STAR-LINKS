@@ -57,7 +57,8 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   ok((await get('/casino/me?t=' + pj.t)).player.balance === 1000 && prf.link.includes('?ref='), 'play-money share gives $10 play credits');
   // books never merge; house-never-negative switch
   ok((await post('/casino/admin/settings', { noNeg: true, bank: 0 }, K)).settings.noNeg === true, 'never-negative switch on');
-  await post('/casino/admin/cash/act', { id: (await post('/casino/cash/deposit', at({ amount: 50000 }))).row.id, action: 'credit', received: 50000 }, K);
+  const d1 = await post('/casino/cash/deposit', at({ amount: 50000 })), d2 = await post('/casino/cash/deposit', at({ amount: 1000 })); ok(d2.again && d2.row.code === d1.row.code && d2.row.amount === 50000, 'one open deposit at a time: same code comes back');
+  await post('/casino/admin/cash/act', { id: d1.row.id, action: 'credit', received: 50000 }, K);
   let minHouse = 0; for (let i = 0; i < 120; i++) { const r = await post('/casino/spin', at({ bet: 500, game: ['stampede', 'mustang', 'ridge', 'reef'][i % 4] })); if (r.status === 429) { await new Promise(z => setTimeout(z, 260)); continue; } if (r.status) break;
     if (r.skill) { for (const dir of ['up', 'down']) { const a = await post('/casino/skill', at({ reel: r.skill.reel, dir })); if (a.hit) break; } }
     const sm = await get('/casino/admin/summary', K); minHouse = Math.min(minHouse, sm.cashBooks.totals.house); await new Promise(z => setTimeout(z, 255)); }

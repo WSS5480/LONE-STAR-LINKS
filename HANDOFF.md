@@ -58,6 +58,7 @@ Dec 8 2026: FOUR nines now (36 holes). Added **Mesa Roja** (desert canyon: Rimro
 
 ## 5. Decisions (date, decision, reason)
 
+- Dec 11 2026 12:40 AM — Each Add cash tap made a new pending deposit (Steve saw 5 x $10 for one player). Now one open deposit per player: /casino/cash/deposit returns the existing pending one (again: true) until it is credited, canceled or 24 h old. Nothing was ever credited without the owner.
 - Dec 10 2026 11:50 PM — Steve tested with his own Cash App ($dubya100) as both casino and player: Cash App cannot pay yourself, so the deposits never got sent. Sign-up now refuses the casino own $cashtag; deposits (incl. first deposits) still pending after 24 h are marked expired when the owner opens the cash list.
 - Dec 10 2026 11:40 PM — Steve: the Cash App amount "must match back". /casino/admin/cash/act credit now needs received (cents) equal to the deposit amount, else 400 (cancel and have the player resend the exact amount). Note: testing the deposit link with your own Cash App opens your own QR (My Code) because you cannot pay yourself; another phone gets the pay screen with the amount.
 - Dec 10 2026 11:30 PM — Steve: the Cash App button opened Cash App without the amount and casino $cashtag. Deposit links are now cash.app/$TAG/20 (whole dollars, no .00). Cash App links can prefill the amount but not the note (Square forum), so the client copies the DP- code on tap.
