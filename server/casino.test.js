@@ -13,7 +13,7 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
     ok(r.player.balance === bal - 100 + r.won, 'balance after spin'); bal = r.player.balance;
     if (r.skill) { skills++; await new Promise(z => setTimeout(z, 260)); ok((await post('/casino/spin', { t: j.t, bet: 100 })).status === 409, 'must finish the nudge first');
       ok(r.skill.reel >= 0 && r.skill.reel < 5, 'skill names the reel'); let a = null; for (let c = r.skill.reel; c <= r.skill.reel && !(a && a.hit); c++) for (const dir of ['up', 'down']) { a = await post('/casino/skill', { t: j.t, reel: c, dir }); if (a.hit) break; ok(a.retry, 'wrong move = retry'); }
-      ok(a.hit && a.player.balance === bal + a.win && a.win >= 300, 'right move pays'); bal = a.player.balance; ok((await post('/casino/skill', { t: j.t, reel: 0, dir: 'up' })).status === 410, 'skill once'); }
+      ok(a.hit && a.player.balance === bal + a.win && a.win > 0 && Array.isArray(a.wins), 'right move pays'); bal = a.player.balance; ok((await post('/casino/skill', { t: j.t, reel: 0, dir: 'up' })).status === 410, 'skill once'); }
     await new Promise(z => setTimeout(z, 255)); }
   const c = await post('/casino/cashout', { t: j.t }); ok(c.cashed === bal && c.player.balance === 0, 'cash out all');
   ok((await fetch(B + '/casino/admin/summary').then(r => r.status)) === 403, 'admin needs key');

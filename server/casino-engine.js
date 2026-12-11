@@ -8,6 +8,30 @@ function rng(seed) { let s = (seed >>> 0) || 7; return () => { s ^= s << 13; s >
 function pick(r, w) { let t = 0; for (const k in w) t += w[k]; let x = r() * t; for (const k in w) { x -= w[k]; if (x < 0) return k; } return Object.keys(w)[0]; }
 const NUDGE_MIN = 3; // a "Move the wheel" round only when the move is worth at least 3x the bet
 
+// SKILL RULE (Dec 10 2026, Steve: "need to move a reel for a win except in bonus"): a winning regular spin is shown ONE CLICK AWAY from
+// its result. The player must move the named reel the right way (up or down) to land it; only then do the line/way wins pay.
+// Scatter pays, jackpot lines and bonuses never need a move. evalLines(grid, mult) -> {total, scat, wins}; W = the reel weights.
+function makeSkill(def, W, evalLines) {
+  const coins = g => g.reduce((a, col) => a + col.filter(x => x === 'COIN').length, 0);
+  return function skillize(r, res) { const sc = res.scat || 0, lw = res.total - sc; if (lw <= 0 || (res.jack && res.jack.length)) return null;
+    const NC = res.grid.length, NR = res.grid[0].length, c0 = coins(res.grid), opts = []; for (let c = 0; c < NC; c++) for (const dir of ['up', 'down']) opts.push([c, dir]);
+    for (let i = opts.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [opts[i], opts[j]] = [opts[j], opts[i]]; }
+    let best = null;
+    for (const [c, dir] of opts) { if ((res.expanded || []).includes(c) || (res.fg && res.grid[c].includes('COIN'))) continue;
+      for (let tries = 0; tries < 8; tries++) { const X = pick(r, W[c]); if (X === 'COIN' || X === 'WILD') continue;
+        const G = res.grid[c], m = res.mult[c], D = res.grid.map(col => col.slice()), mD = res.mult.map(col => col.slice()), A = res.above.slice(), B = res.below.slice();
+        if (dir === 'up') { D[c] = [X].concat(G.slice(0, NR - 1)); mD[c] = [1].concat(m.slice(0, NR - 1)); B[c] = G[NR - 1]; }
+        else { D[c] = G.slice(1).concat([X]); mD[c] = m.slice(1).concat([1]); A[c] = G[0]; }
+        if (coins(D) !== c0) continue; const e = evalLines(D, mD); if (e.jack && e.jack.length) continue; const dl = e.total - (e.scat || 0);
+        if (!best || dl < best.dl) best = { c, dir, D, mD, A, B, dl }; if (best.dl === 0) break; }
+      if (best && best.dl === 0) break; }
+    if (!best) return null;
+    const fin = { grid: res.grid, mult: res.mult, wins: res.wins, total: res.total };
+    if (res.cv) { const cv = res.cv.map(col => col.slice()), v = res.cv[best.c]; cv[best.c] = best.dir === 'up' ? [null].concat(v.slice(0, NR - 1)) : v.slice(1).concat([null]); res.cv = cv; }
+    // nothing on the line pays until the move is made: the reels show the spin one click short, no wins marked
+    res.grid = best.D; res.mult = best.mD; res.above = best.A; res.below = best.B; res.wins = []; res.total = sc;
+    return { reel: best.c, dir: best.dir, gain: lw, final: fin }; }; }
+
 function makeGame(def) {
   const { PAY, SCAT, RETRIG, W } = def;
   // one spin. free: free game; sticky: reels already locked wild (mustang free games)
@@ -77,12 +101,14 @@ function makeGame(def) {
   function freeGames(r, bet, k, left, sticky) { const free = []; let total = 0, n = 0;
     while (left > 0 && n < 300) { left--; n++; const f = spin(r, bet, true, k, sticky); free.push(f); total += f.total; left += f.fg; if (def.expand) f.expanded.forEach(c => { if (!sticky.includes(c)) sticky.push(c); }); }
     return { free, total }; }
-  function play(r, bet, k, skilled) { const base = spin(r, bet, false, k); let sk = 0; if (skilled && !base.fg) { const q = nudge(base, bet, k); if (q) sk = q.gain; }
-    const f = feature(r, bet, k, base); return { won: base.total + sk + f.total, base: base.total, free: f.total, skill: sk, hit: base.total + sk > 0, fg: base.fg > 0 }; }
+  // skilled player lands every move: pays the whole spin; unskilled: only scatter pays and bonuses
+  function play(r, bet, k, skilled) { const base = spin(r, bet, false, k); const f = feature(r, bet, k, base), lw = base.total - base.scat;
+    return { won: (skilled ? base.total : base.scat) + f.total, base: base.total, free: f.total, skill: lw, hit: base.total > 0, fg: base.fg > 0 }; }
   function rtp(n, seed, k, skilled) { const r = rng(seed || 99); let paid = 0, won = 0, base = 0, free = 0, sk = 0, offers = 0, hits = 0, fgs = 0, big = 0;
     for (let i = 0; i < n; i++) { const p = play(r, 100, k, skilled); paid += 100; won += p.won; base += p.base; free += p.free; sk += p.skill; if (p.skill) offers++; if (p.hit) hits++; if (p.fg) fgs++; if (p.won >= 1500) big++; }
     return { rtp: won / paid, base: base / paid, free: free / paid, skill: sk / paid, skillEvery: n / Math.max(1, offers), hit: hits / n, fgEvery: n / Math.max(1, fgs), bigEvery: n / Math.max(1, big) }; }
-  return { id: def.id, name: def.name, PAY, SCAT, RETRIG, W, spin, evaluate, nudge, shifted, feature, hold, play, rtp };
+  const skillize = makeSkill(def, W, (g, m) => evaluate(g, m, 100, false, 1));
+  return { id: def.id, name: def.name, PAY, SCAT, RETRIG, W, spin, evaluate, nudge, shifted, feature, hold, play, rtp, skillize };
 }
 
 const HOLD = { P: 0.035, PM: 0.012, MARK0: 1, PX: 0.04, GRAND: 1000, JP: { mini: 10, minor: 25, major: 100 },
@@ -135,15 +161,16 @@ function makeLines(def) { const { PAY, W } = def;
   function feature() { return { free: [], total: 0 }; }
   // RTP check with jackpots paid at their seed values (per $1: grand 1000, major 100, minor 10)
   const SEED = { grand: 1000, major: 100, minor: 10 };
-  function play(r, bet, k, skilled) { const base = spin(r, bet, false, k); let sk = 0; if (skilled) { const q = nudge(base, bet, k); if (q) sk = q.gain; }
-    const jp = base.jack.reduce((a, j) => a + SEED[j.pot] * bet, 0); return { won: base.total + sk + jp, base: base.total, jack: jp, free: 0, skill: sk, hit: base.total + sk + jp > 0, fg: false }; }
+  function play(r, bet, k, skilled) { const base = spin(r, bet, false, k); const jp = base.jack.reduce((a, j) => a + SEED[j.pot] * bet, 0), auto = base.jack.length ? base.total : 0;
+    return { won: (skilled ? base.total : auto) + jp, base: base.total, jack: jp, free: 0, skill: base.jack.length ? 0 : base.total, hit: base.total + jp > 0, fg: false }; }
   function rtp(n, seed, k, skilled) { const r = rng(seed || 99); let paid = 0, won = 0, base = 0, jack = 0, sk = 0, offers = 0, hits = 0, jh = { grand: 0, major: 0, minor: 0 };
     for (let i = 0; i < n; i++) { const p = play(r, 100, k, skilled); paid += 100; won += p.won; base += p.base; jack += p.jack; sk += p.skill; if (p.skill) offers++; if (p.hit) hits++; }
     return { rtp: won / paid, base: base / paid, jack: jack / paid, skill: sk / paid, skillEvery: n / Math.max(1, offers), hit: hits / n }; }
-  return { id: def.id, name: def.name, lines: true, PAY, W, spin, evaluate, nudge, shifted, feature, play, rtp, SEED };
+  const skillize = makeSkill(def, W, (g) => evaluate(g, 100, 1));
+  return { id: def.id, name: def.name, lines: true, PAY, W, spin, evaluate, nudge, shifted, feature, play, rtp, SEED, skillize };
 }
 const REEF = { id: 'reef', name: 'Padre Reef Reels',
-  PAY: { CAP: 50, SQUID: 20, SHRIMP: 15, POPPER: 10, WORM: 5, STAR: 3, SHELL: 2, BAR: 1 },
+  PAY: { CAP: 150, SQUID: 60, SHRIMP: 45, POPPER: 30, WORM: 15, STAR: 9, SHELL: 6, BAR: 3 }, // x3 Dec 10 2026: every line win now needs the skill move, so the lines carry the payout
   W: [0, 1, 2].map(() => ({ BOAT: 1.2, REEL: 2.5, SONAR: 5.5, CAP: 4, SQUID: 6, SHRIMP: 7, POPPER: 8, WORM: 10, STAR: 12, SHELL: 13, BAR: 15 })) };
 games.reef = makeLines(REEF);
 module.exports = Object.assign({ HOLD, WHEEL, rng, games, makeGame, makeLines, NUDGE_MIN, JACK }, games.stampede);

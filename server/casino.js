@@ -17,11 +17,11 @@ const BETS = Array.from({ length: 20 }, (_, i) => 25 * (i + 1)), BUYINS = [500, 
 // payback measured at pay scale k (400k spins each, 1-dollar bets): [k, perfect skill, never skill]. k for a setting is read off this table.
 // (nudge round, moves worth >= 3x bet). One table per game.
 const KTABS = {
-  stampede: [[0.6,0.7447,0.6376],[0.66,0.8074,0.6769],[0.72,0.8667,0.7172],[0.78,0.9489,0.7553],[0.84,1.0194,0.7956]],
-  mustang: [[0.85,0.7141,0.6517],[0.95,0.8082,0.7282],[1.05,0.9027,0.8048],[1.15,0.99,0.8813],[1.25,1.1042,0.9581]],
-  ridge: [[0.86,0.7865,0.588],[0.94,0.8699,0.6354],[1.02,0.9494,0.6823],[1.1,1.0236,0.7305],[1.18,1.0961,0.778]],
+  stampede: [[0.9,0.8349,0.2586],[1,0.9013,0.2605],[1.1,0.9678,0.2625],[1.2,1.0336,0.2644],[1.3,1.0993,0.2664]],
+  mustang: [[1.05,0.8048,0.2068],[1.2,0.9198,0.2363],[1.35,1.035,0.2659],[1.5,1.1497,0.2954],[1.65,1.2645,0.325]],
+  ridge: [[1.2,0.7899,0.1691],[1.35,0.8793,0.1807],[1.5,0.9683,0.1924],[1.65,1.0573,0.204],[1.8,1.1467,0.2157]],
   // reef: jackpots counted at their seeds (adds ~0.043); progressive growth (JP_RATE, 1.5% of bets) comes on top, so k is read at setting - 0.015
-  reef: [[0.62, 0.7052, 0.2283], [0.69, 0.7799, 0.2492], [0.76, 0.8600, 0.2701], [0.83, 0.9352, 0.2910], [0.90, 1.0105, 0.3119]] };
+  reef: [[0.85,0.8065,0.0447],[0.95,0.8961,0.0447],[1.05,0.9858,0.0447],[1.15,1.0755,0.0448],[1.25,1.1652,0.0448]] };
 // Padre Reef Reels progressive jackpots: pools hold the prize for a $1 bet (cents); a hit pays pool x bet / $1 and resets to the seed
 const JP_SEED = { grand: 100000, major: 10000, minor: 1000 }, JP_RATE = { grand: 0.008, major: 0.004, minor: 0.003 };
 const KTAB = KTABS.stampede;
@@ -103,6 +103,8 @@ function createCasino(o) {
           const now = Date.now(); if (now - (last.get(t) || 0) < 250) return bad(res, 429, 'slow down'), true; last.set(t, now); { const q = pending.get(t); if (q && now <= q.exp) return bad(res, 409, 'move a reel to finish the skill round first'), true; pending.delete(t); }
           const p1 = await db.add(t, { balance: -bet, bet, spins: 1 }); if (!p1) return bad(res, 402, 'not enough credits'), true;
           const kk = k(gid), base = G.spin(rand, bet, false, kk), F = G.feature(rand, bet, kk, base), free = F.free, freeTotal = F.total;
+          // skill rule: the spin's line/way wins wait for the right reel move (bonuses, scatter and jackpot lines pay without one)
+          const SK = G.skillize(rand, base);
           // progressive jackpots (reef): every bet feeds the pools; a jackpot line pays the pool scaled to the bet, then the pool resets
           const jackWins = []; if (G.lines) { for (const x in JP_RATE) jp[x] += bet * JP_RATE[x];
             for (const h of base.jack) { const amt = Math.round(jp[h.pot] * bet / 100); jackWins.push({ pot: h.pot, amount: amt, cells: h.cells }); jp[h.pot] = JP_SEED[h.pot]; base.total += amt; }
@@ -110,7 +112,7 @@ function createCasino(o) {
           const won = base.total + freeTotal; let p = p1; if (won > 0) p = await db.add(t, { balance: won, won });
           for (const j of jackWins) await db.log(p.id, 'jackpot-' + j.pot, j.amount, p.balance, { bet, game: gid });
           await db.gameAdd(gid, { bet, won, spins: 1 });
-          let sk = null; if (!base.fg) { const q = G.nudge(base, bet, kk); if (q) { const reel = q.moves[0][0]; pending.set(t, { game: gid, reel, moves: q.moves.filter(m => m[0] === reel), gain: q.gain, exp: now + (SKILL_SECS + 2) * 1000 }); sk = { secs: SKILL_SECS, reel }; } }
+          let sk = null; if (SK) { pending.set(t, { game: gid, reel: SK.reel, moves: [[SK.reel, SK.dir]], gain: SK.gain, wins: SK.final.wins, exp: now + (SKILL_SECS + 2) * 1000 }); sk = { secs: SKILL_SECS, reel: SK.reel }; }
           if (won >= bet * 20) await db.log(p.id, 'bigwin', won, p.balance, { bet, game: gid, free: free.length });
           ok(res, { game: gid, base, free, hold: F.hold || null, wheel: F.wheel || null, freeTotal, won, skill: sk, jackWins, jackpots: G.lines ? jp : undefined, player: pub(p) }); return true; }
         // nudge answer {reel, dir:'up'|'down'}: right = paid and done; wrong = try again until the 30 s run out; {giveup} or time up = forfeit
@@ -118,7 +120,7 @@ function createCasino(o) {
           if (Date.now() > q.exp || b.giveup) { pending.delete(t); ok(res, { hit: false, over: true, moves: q.moves, gain: q.gain, player: pub(p0) }); return true; }
           const hit = q.moves.some(([c, d]) => c === +b.reel && d === b.dir); if (!hit) { ok(res, { hit: false, retry: true, left: Math.max(0, Math.round((q.exp - 2000 - Date.now()) / 1000)) }); return true; }
           pending.delete(t); const p = await db.add(t, { balance: q.gain, won: q.gain, skill_won: q.gain }); await db.gameAdd(q.game || 'stampede', { won: q.gain, skill_won: q.gain });
-          ok(res, { hit: true, win: q.gain, moves: q.moves, player: pub(p) }); return true; }
+          ok(res, { hit: true, win: q.gain, moves: q.moves, wins: q.wins, player: pub(p) }); return true; }
         bad(res, 404, 'not found'); return true;
       } catch (e) { console.error('casino', u, e.message); bad(res, 500, 'server'); return true; }
     }
