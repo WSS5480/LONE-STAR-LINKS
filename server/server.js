@@ -46,7 +46,7 @@ async function startServer(o) {
   } else pushSend = o.pushSend || null;
   const rooms = createRooms(Object.assign({ Golf, Net, store, pushSend }, o.rooms || {}));
   // Stampede Gold (play-money slot): own tables; admin key CASINO_KEY (My Apps holds it as APP_SECRET_CASINO)
-  const casino = createCasino({ url: env.DATABASE_URL, key: env.CASINO_KEY || '', rng: o.casinoRng });
+  const casino = createCasino({ url: env.DATABASE_URL, key: env.CASINO_KEY || '', rng: o.casinoRng, env, fetch: o.fetch });
   await casino.init();
 
   const server = http.createServer(async (req, res) => {
