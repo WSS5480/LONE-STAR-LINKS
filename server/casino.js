@@ -17,9 +17,9 @@ const BETS = Array.from({ length: 20 }, (_, i) => 25 * (i + 1)), BUYINS = [500, 
 // payback measured at pay scale k (400k spins each, 1-dollar bets): [k, perfect skill, never skill]. k for a setting is read off this table.
 // (nudge round, moves worth >= 3x bet). One table per game.
 const KTABS = {
-  stampede: [[0.60, 0.6579, 0.5522], [0.66, 0.7365, 0.6070], [0.72, 0.8116, 0.6629], [0.78, 0.9090, 0.7164], [0.84, 0.9948, 0.7723]],
-  mustang: [[0.85, 0.7141, 0.6517], [0.95, 0.8082, 0.7282], [1.05, 0.9027, 0.8048], [1.15, 0.9900, 0.8813], [1.25, 1.1042, 0.9581]],
-  ridge: [[0.70, 0.6471, 0.5157], [0.78, 0.7447, 0.5741], [0.86, 0.8373, 0.6340], [0.94, 0.9321, 0.6928], [1.02, 1.0236, 0.7510]],
+  stampede: [[0.6,0.7447,0.6376],[0.66,0.8074,0.6769],[0.72,0.8667,0.7172],[0.78,0.9489,0.7553],[0.84,1.0194,0.7956]],
+  mustang: [[0.85,0.7841,0.7224],[0.95,0.8601,0.7811],[1.05,0.9368,0.8399],[1.15,1.0061,0.8986],[1.25,1.1019,0.9577]],
+  ridge: [[0.7,0.7269,0.5983],[0.78,0.8072,0.6406],[0.86,0.8829,0.6844],[0.94,0.961,0.7271],[1.02,1.0355,0.7692]],
   // reef: jackpots counted at their seeds (adds ~0.043); progressive growth (JP_RATE, 1.5% of bets) comes on top, so k is read at setting - 0.015
   reef: [[0.62, 0.7052, 0.2283], [0.69, 0.7799, 0.2492], [0.76, 0.8600, 0.2701], [0.83, 0.9352, 0.2910], [0.90, 1.0105, 0.3119]] };
 // Padre Reef Reels progressive jackpots: pools hold the prize for a $1 bet (cents); a hit pays pool x bet / $1 and resets to the seed
@@ -112,7 +112,7 @@ function createCasino(o) {
           await db.gameAdd(gid, { bet, won, spins: 1 });
           let sk = null; if (!base.fg) { const q = G.nudge(base, bet, kk); if (q) { const reel = q.moves[0][0]; pending.set(t, { game: gid, reel, moves: q.moves.filter(m => m[0] === reel), gain: q.gain, exp: now + (SKILL_SECS + 2) * 1000 }); sk = { secs: SKILL_SECS, reel }; } }
           if (won >= bet * 20) await db.log(p.id, 'bigwin', won, p.balance, { bet, game: gid, free: free.length });
-          ok(res, { game: gid, base, free, freeTotal, won, skill: sk, jackWins, jackpots: G.lines ? jp : undefined, player: pub(p) }); return true; }
+          ok(res, { game: gid, base, free, hold: F.hold || null, freeTotal, won, skill: sk, jackWins, jackpots: G.lines ? jp : undefined, player: pub(p) }); return true; }
         // nudge answer {reel, dir:'up'|'down'}: right = paid and done; wrong = try again until the 30 s run out; {giveup} or time up = forfeit
         if (u === '/casino/skill') { const q = pending.get(t); if (!q) return bad(res, 410, 'no skill round'), true;
           if (Date.now() > q.exp || b.giveup) { pending.delete(t); ok(res, { hit: false, over: true, moves: q.moves, gain: q.gain, player: pub(p0) }); return true; }

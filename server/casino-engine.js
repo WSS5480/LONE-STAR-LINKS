@@ -17,6 +17,7 @@ function makeGame(def) {
     for (let c = 0; c < 5; c++) { const col = [], mc = []; for (let row = 0; row < 4; row++) { let s = pick(r, WW[c]); if (s === 'COIN' && col.includes('COIN')) s = pick(r, WW[c]); col.push(s); const mv = s === 'WILD' ? (free ? def.multFree : def.multBase) : null; mc.push(mv ? mv[r() < (def.multP || 0.6) ? 0 : 1] : 1); } grid.push(col); mult.push(mc); }
     if (def.expand) for (let c = 1; c <= 3; c++) if (sticky.includes(c) || grid[c].includes('WILD')) { grid[c] = ['WILD', 'WILD', 'WILD', 'WILD']; mult[c] = [1, 1, 1, 1]; expanded.push(c); }
     const out = evaluate(grid, mult, bet, free, k); out.expanded = expanded;
+    if (def.hold && !free) out.cv = grid.map(col => col.map(s => s === 'COIN' ? coinVal(r, true) : null));
     // the symbol just above and just below each reel's window (shown peeking in; the nudge skill round moves them in)
     out.above = W.map(w => pick(r, w)); out.below = W.map(w => pick(r, w)); return out;
   }
@@ -42,8 +43,32 @@ function makeGame(def) {
       const g2 = shifted(res.grid, res.above, res.below, c, dir); if (coins(g2) !== c0) continue; const gain = lines(g2) - before;
       if (gain > best) { best = gain; moves = [[c, dir]]; } else if (gain === best && gain > 0) moves.push([c, dir]); }
     return best >= bet * NUDGE_MIN ? { gain: best, moves } : null; }
+  // COIN ROUNDUP (Dec 10 2026, from Steve's photo + video of Vegas hold & spin bonuses): 3+ COINs start a hold & spin ON the reels.
+  // Every COIN carries a cash value (shown on the reels in the base game too). Coins lock; 3 respins, any new coin resets to 3.
+  // 2x/3x marks sit on open spots — a coin landing on a mark is multiplied. A gold EXTRA SPIN tile adds a respin.
+  // SPLIT coins drop copies of their value into up to 2 open neighbours. MINI/MINOR/MAJOR coins; all 20 spots filled = GRAND.
+  const coinVal = (r, start) => { const H = def.hold, t = pick(r, start ? H.START : H.COIN); if (t[0] === 'v') return { kind: 'cash', v: +t.slice(1) };
+    if (t === 'split') return { kind: 'split', v: +pick(r, H.SPLITV) }; return { kind: 'jack', tag: t, v: H.JP[t] }; };
+  function hold(r, bet, k, base) { const H = def.hold, NR = 4, N = 5 * NR, cells = Array(N).fill(null), mark = Array(N).fill(1), steps = [];
+    const open = () => cells.map((c, i) => c ? -1 : i).filter(i => i >= 0);
+    const snap = () => cells.map((c, i) => c ? { kind: c.kind, v: c.v, tag: c.tag, m: c.m } : null);
+    const mk = () => r() < 0.65 ? 2 : 3;
+    function land(i, c, add) { c.m = c.kind === 'jack' ? 1 : mark[i]; mark[i] = 1; cells[i] = c; add.push(i);
+      if (c.kind === 'split') { const c0 = Math.floor(i / NR), r0 = i % NR, nb = [[c0 - 1, r0], [c0 + 1, r0], [c0, r0 - 1], [c0, r0 + 1]].filter(([a, b]) => a >= 0 && a < 5 && b >= 0 && b < NR).map(([a, b]) => a * NR + b).filter(j => !cells[j]);
+        for (let n = 0; n < 2 && nb.length; n++) { const j = nb.splice(Math.floor(r() * nb.length), 1)[0]; cells[j] = { kind: 'cash', v: c.v, m: mark[j] }; mark[j] = 1; add.push(j); } } }
+    const add0 = []; base.grid.forEach((col, c) => col.forEach((s, row) => { if (s === 'COIN') land(c * NR + row, Object.assign({}, (base.cv && base.cv[c][row]) || coinVal(r, true)), add0); }));
+    const m0 = open(); for (let n = 0; n < H.MARK0; n++) { const i = m0.splice(Math.floor(r() * m0.length), 1)[0]; mark[i] = mk(); }
+    steps.push({ add: add0, marks: mark.slice(), left: 3, cells: snap() });
+    let left = 3, guard = 0; while (left > 0 && open().length && guard++ < 200) { left--; const add = []; let extra = -1;
+      for (const i of open()) if (r() < H.P) land(i, coinVal(r, false), add);
+      for (const i of open()) if (mark[i] === 1 && r() < H.PM) mark[i] = mk();
+      if (add.length) left = 3;
+      const o = open(); if (o.length && r() < H.PX) { extra = o[Math.floor(r() * o.length)]; left++; }
+      steps.push({ add, extra, marks: mark.slice(), left, cells: snap() }); }
+    const full = !open().length; let sum = full ? H.GRAND : 0; cells.forEach(c => { if (c) sum += c.v * c.m; });
+    return { steps, full, coins: cells.filter(Boolean).length, total: Math.round(sum * bet) }; } // coin values are plain multiples of the bet (no k), like a real cabinet
   // a bought spin with every free game it awards; mustang free games keep expanded reels wild to the end
-  function feature(r, bet, k, base) { const free = []; let left = base.fg, total = 0, n = 0; const sticky = def.expand ? base.expanded.slice() : [];
+  function feature(r, bet, k, base) { if (def.hold) { if (!base.fg) return { free: [], total: 0 }; const h = hold(r, bet, k, base); return { free: [], hold: h, total: h.total }; } const free = []; let left = base.fg, total = 0, n = 0; const sticky = def.expand ? base.expanded.slice() : [];
     while (left > 0 && n < 300) { left--; n++; const f = spin(r, bet, true, k, sticky); free.push(f); total += f.total; left += f.fg; if (def.expand) f.expanded.forEach(c => { if (!sticky.includes(c)) sticky.push(c); }); }
     return { free, total }; }
   function play(r, bet, k, skilled) { const base = spin(r, bet, false, k); let sk = 0; if (skilled && !base.fg) { const q = nudge(base, bet, k); if (q) sk = q.gain; }
@@ -51,22 +76,26 @@ function makeGame(def) {
   function rtp(n, seed, k, skilled) { const r = rng(seed || 99); let paid = 0, won = 0, base = 0, free = 0, sk = 0, offers = 0, hits = 0, fgs = 0, big = 0;
     for (let i = 0; i < n; i++) { const p = play(r, 100, k, skilled); paid += 100; won += p.won; base += p.base; free += p.free; sk += p.skill; if (p.skill) offers++; if (p.hit) hits++; if (p.fg) fgs++; if (p.won >= 1500) big++; }
     return { rtp: won / paid, base: base / paid, free: free / paid, skill: sk / paid, skillEvery: n / Math.max(1, offers), hit: hits / n, fgEvery: n / Math.max(1, fgs), bigEvery: n / Math.max(1, big) }; }
-  return { id: def.id, name: def.name, PAY, SCAT, RETRIG, W, spin, evaluate, nudge, shifted, feature, play, rtp };
+  return { id: def.id, name: def.name, PAY, SCAT, RETRIG, W, spin, evaluate, nudge, shifted, feature, hold, play, rtp };
 }
 
-const STAMPEDE = { id: 'stampede', name: 'Stampede Gold', multFree: [2, 3],
+const HOLD = { P: 0.035, PM: 0.012, MARK0: 1, PX: 0.04, GRAND: 1000, JP: { mini: 10, minor: 25, major: 100 },
+  START: { v1: 30, v2: 25, v3: 16, v5: 10, v8: 6, v10: 4, v15: 2, v25: 1, mini: 1.5, minor: 0.5 },
+  COIN: { v1: 30, v2: 25, v3: 16, v5: 10, v8: 6, v10: 4, v15: 2, v25: 1, mini: 2, minor: 0.8, major: 0.15, split: 3 },
+  SPLITV: { 1: 4, 2: 4, 3: 3, 5: 2, 10: 1 } };
+const STAMPEDE = { id: 'stampede', hold: HOLD, name: 'Stampede Gold', multFree: [2, 3],
   PAY: { BISON: [0.2, 0.8, 2, 6], EAGLE: [0, 0.48, 1.2, 4], COUGAR: [0, 0.4, 1, 3], WOLF: [0, 0.32, 0.8, 2], ELK: [0, 0.24, 0.6, 1.6],
     A: [0, 0.16, 0.4, 1], K: [0, 0.16, 0.4, 1], Q: [0, 0.08, 0.24, 0.6], J: [0, 0.08, 0.24, 0.6], T: [0, 0.08, 0.2, 0.4], N: [0, 0.08, 0.2, 0.4] },
   SCAT: { 3: [2, 8], 4: [10, 15], 5: [50, 20] }, RETRIG: { 2: 5, 3: 8, 4: 15, 5: 20 },
   W: [0, 1, 2, 3, 4].map(c => Object.assign({ BISON: 6, EAGLE: 5, COUGAR: 6, WOLF: 7, ELK: 8, A: 10, K: 10, Q: 11, J: 11, T: 12, N: 12 }, c >= 1 && c <= 3 ? { WILD: 6 } : {}, { COIN: 2.6 })) };
-const MUSTANG = { id: 'mustang', name: 'Mustang Wilds', expand: true,
+const MUSTANG = { id: 'mustang', hold: HOLD, name: 'Mustang Wilds', expand: true,
   PAY: { STALLION: [0.2, 1, 2.5, 8], PALOMINO: [0, 0.6, 1.5, 5], HAT: [0, 0.4, 1, 3], BOOTS: [0, 0.32, 0.8, 2.4], LASSO: [0, 0.24, 0.6, 1.6],
     A: [0, 0.16, 0.4, 1], K: [0, 0.16, 0.4, 1], Q: [0, 0.08, 0.24, 0.6], J: [0, 0.08, 0.24, 0.6], T: [0, 0.08, 0.2, 0.4] },
   SCAT: { 3: [2, 7], 4: [8, 10], 5: [40, 12] }, RETRIG: { 3: 4, 4: 6, 5: 8 },
   W: [0, 1, 2, 3, 4].map(c => Object.assign({ STALLION: 5, PALOMINO: 6, HAT: 7, BOOTS: 8, LASSO: 9, A: 11, K: 11, Q: 12, J: 12, T: 13 }, c >= 1 && c <= 3 ? { WILD: 0.75 } : {}, { COIN: 2.4 })) };
 
 // Sunset Ridge Wilds: every WILD carries a multiplier, 2x or 3x in the base game and 3x or 5x in free games (they multiply together on a way)
-const RIDGE = { id: 'ridge', name: 'RGV Sunset Ridge Wilds', multBase: [2, 3], multFree: [3, 5], multP: 0.7,
+const RIDGE = { id: 'ridge', hold: HOLD, name: 'RGV Sunset Ridge Wilds', multBase: [2, 3], multFree: [3, 5], multP: 0.7,
   PAY: { BULL: [0.2, 0.8, 2, 6], BEAR: [0, 0.48, 1.2, 4], RAM: [0, 0.4, 1, 3], MOOSE: [0, 0.32, 0.8, 2], LYNX: [0, 0.24, 0.6, 1.6],
     A: [0, 0.16, 0.4, 1], K: [0, 0.16, 0.4, 1], Q: [0, 0.08, 0.24, 0.6], J: [0, 0.08, 0.24, 0.6], T: [0, 0.08, 0.2, 0.4] },
   SCAT: { 3: [2, 8], 4: [10, 12], 5: [50, 15] }, RETRIG: { 3: 5, 4: 8, 5: 10 },
@@ -107,4 +136,4 @@ const REEF = { id: 'reef', name: 'Padre Reef Reels',
   PAY: { CAP: 50, SQUID: 20, SHRIMP: 15, POPPER: 10, WORM: 5, STAR: 3, SHELL: 2, BAR: 1 },
   W: [0, 1, 2].map(() => ({ BOAT: 1.2, REEL: 2.5, SONAR: 5.5, CAP: 4, SQUID: 6, SHRIMP: 7, POPPER: 8, WORM: 10, STAR: 12, SHELL: 13, BAR: 15 })) };
 games.reef = makeLines(REEF);
-module.exports = Object.assign({ rng, games, makeGame, makeLines, NUDGE_MIN, JACK }, games.stampede);
+module.exports = Object.assign({ HOLD, rng, games, makeGame, makeLines, NUDGE_MIN, JACK }, games.stampede);

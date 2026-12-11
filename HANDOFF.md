@@ -58,6 +58,7 @@ Dec 8 2026: FOUR nines now (36 holes). Added **Mesa Roja** (desert canyon: Rimro
 
 ## 5. Decisions (date, decision, reason)
 
+- Dec 10 2026 9:05 PM — COIN ROUNDUP replaces free games on stampede/mustang/ridge (casino-engine.js hold(); HOLD table). From Steve's photo + video of Vegas hold & spin: base COINs carry cash values (out.cv), 3+ coins start it, coins lock, 3 respins reset by any new coin, 2x/3x marks on open spots multiply the coin that lands there, +1 SPIN tiles, SPLIT coins, MINI/MINOR/MAJOR 10/25/100x, all 20 = GRAND 1000x. Coin values are plain bet multiples (no k); KTABS recalibrated (400k spins each). Avg bonus ~30x bet, about 1 in 135 spins.
 - Dec 10 2026 8:05 PM — Casino skill round now names the reel: server picks one reel (skill.reel) and only moves on that reel count; client lights that reel, dims the others, shows "MOVE REEL N!". Steve asked "Be specific to the reel to move". Next: free games more realistic/fun — Steve sending a video.
 - Dec 6 2026 — Original game "Lone Star Links" (not locked), course "Resaca Ranch". Reason: Golden Tee is someone else's trademark.
 - Dec 6 2026 — Three.js r170 vendored as the ES module build; game code is ES modules + two classic scripts (engine, net). Reason: no npm at build time, relative URLs for `/golf/`.
