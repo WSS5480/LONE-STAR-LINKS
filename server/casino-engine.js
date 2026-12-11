@@ -176,4 +176,49 @@ const REEF = { id: 'reef', name: 'Padre Reef Reels', knob: 'BAR',
   PAY: { CAP: 100, SQUID: 50, SHRIMP: 25, POPPER: 15, WORM: 10, STAR: 5, SHELL: 3, BAR: 2 },
   W: [0, 1, 2].map(() => ({ BOAT: 0.5, REEL: 1.1, SONAR: 2.6, CAP: 2.6, SQUID: 3.2, SHRIMP: 4.2, POPPER: 5.5, WORM: 7, STAR: 10, SHELL: 14, BAR: 36 })) };
 games.reef = makeLines(REEF);
-module.exports = Object.assign({ HOLD, WHEEL, rng, games, makeGame, makeLines, NUDGE_MIN, JACK }, games.stampede);
+
+// ---------------------------------------------------------------- Dragon of the Rio (Dec 11 2026) ----------------------------------------
+// From Steve's video of a 5x3, 50-line fireball game, with our own theme. 5 reels x 3 rows, 50 lines (bet split across the lines).
+// DRAGON lands stacked (a whole reel of dragons). WILD (dragon pearl) on reels 2-4 stands in for any symbol but COIN.
+// COIN = fireball carrying a cash value (x bet) or MINI/MINOR; 6+ fireballs start a hold & spin on all 15 spots: 3 respins, new
+// fireball resets to 3, a MAJOR fireball can land in the bonus, all 15 = GRAND. Same skill rule as the other games.
+const LINES50 = (() => { const all = []; const rec = (p) => { if (p.length === 5) { all.push(p.slice()); return; } const last = p[p.length - 1];
+    for (const d of [0, -1, 1]) { const r = last + d; if (r >= 0 && r <= 2) { p.push(r); rec(p); p.pop(); } } }; for (const r0 of [1, 0, 2]) rec([r0]);
+  const score = p => p.reduce((a, r, i) => a + (i ? Math.abs(r - p[i - 1]) : 0), 0); return all.sort((a, b) => score(a) - score(b)).slice(0, 50); })();
+function makeDragon(def) { const { PAY, W } = def, NC = 5, NR = 3, NL = 50;
+  const coinVal = (r, start) => { const H = def.hold, t = pick(r, start ? H.START : H.COIN); if (t[0] === 'v') return { kind: 'cash', v: +t.slice(1) }; return { kind: 'jack', tag: t, v: H.JP[t] }; };
+  function evaluate(grid, mult, bet, free, k) { k = k || 1; const wins = []; let total = 0; const lb = bet / NL;
+    LINES50.forEach((ln, li) => { let s = null, n = 0; for (let c = 0; c < NC; c++) { const g = grid[c][ln[c]]; if (g === 'COIN') break;
+        if (g === 'WILD' && c > 0) { n++; continue; } if (s === null) { s = g; n++; continue; } if (g === s) n++; else break; }
+      if (!s || s === 'WILD' || n < 3 || !PAY[s]) return; const win = Math.round(PAY[s][n - 3] * lb * k); if (win > 0) { wins.push({ s, n, ways: 1, mult: 1, win, line: li, cells: ln.slice(0, n).map((r, c) => [c, r]) }); total += win; } });
+    const coins = grid.reduce((a, col) => a + col.filter(x => x === 'COIN').length, 0);
+    return { grid, mult: grid.map(col => col.map(() => 1)), wins, scat: 0, coins, fg: coins >= def.hold.TRIGGER ? 1 : 0, total }; }
+  function spin(r, bet, free, k) { const grid = [], expanded = [];
+    for (let c = 0; c < NC; c++) { if (r() < def.STACK) { grid.push(['DRAGON', 'DRAGON', 'DRAGON']); expanded.push(c); continue; }
+      const col = []; for (let row = 0; row < NR; row++) col.push(pick(r, W[c])); grid.push(col); }
+    const out = evaluate(grid, null, bet, false, k); out.expanded = expanded; out.stacks = expanded.slice();
+    out.cv = grid.map(col => col.map(s => s === 'COIN' ? coinVal(r, true) : null));
+    out.above = W.map(w => pick(r, w)); out.below = W.map(w => pick(r, w)); out.jack = []; return out; }
+  function hold(r, bet, k, base) { const H = def.hold, N = NC * NR, cells = Array(N).fill(null), steps = [], mark = Array(N).fill(1);
+    const open = () => cells.map((c, i) => c ? -1 : i).filter(i => i >= 0), snap = () => cells.map(c => c ? { kind: c.kind, v: c.v, tag: c.tag, m: 1 } : null);
+    const add0 = []; base.grid.forEach((col, c) => col.forEach((s, row) => { if (s === 'COIN') { const i = c * NR + row; cells[i] = Object.assign({}, (base.cv && base.cv[c][row]) || coinVal(r, true)); add0.push(i); } }));
+    steps.push({ add: add0, marks: mark.slice(), left: 3, cells: snap() }); let left = 3, guard = 0;
+    while (left > 0 && open().length && guard++ < 200) { left--; const add = []; for (const i of open()) if (r() < H.P) { cells[i] = coinVal(r, false); add.push(i); } if (add.length) left = 3; steps.push({ add, extra: -1, marks: mark.slice(), left, cells: snap() }); }
+    const full = !open().length; let sum = full ? H.GRAND : 0; cells.forEach(c => { if (c) sum += c.v; });
+    return { steps, full, coins: cells.filter(Boolean).length, total: Math.round(sum * bet) }; }
+  function feature(r, bet, k, base) { if (!base.fg) return { free: [], total: 0 }; const h = hold(r, bet, k, base); return { free: [], hold: h, total: h.total }; }
+  function shifted(grid, above, below, c, dir) { const g2 = grid.map(col => col.slice()); g2[c] = dir === 'up' ? [grid[c][1], grid[c][2], below[c]] : [above[c], grid[c][0], grid[c][1]]; return g2; }
+  function play(r, bet, k, skilled) { const base = spin(r, bet, false, k), f = feature(r, bet, k, base); return { won: (skilled ? base.total : 0) + f.total, base: base.total, free: f.total, skill: base.total, hit: base.total > 0, fg: base.fg > 0 }; }
+  function rtp(n, seed, k, skilled) { const r = rng(seed || 99); let paid = 0, won = 0, base = 0, free = 0, hits = 0, fgs = 0; for (let i = 0; i < n; i++) { const p = play(r, 5000, k, skilled); paid += 5000; won += p.won; base += p.base; free += p.free; if (p.hit) hits++; if (p.fg) fgs++; }
+    return { rtp: won / paid, base: base / paid, free: free / paid, hit: hits / n, fgEvery: n / Math.max(1, fgs) }; }
+  const skillize = makeSkill(def, W, (g, m) => evaluate(g, m, 5000, false, 1));
+  return { id: def.id, name: def.name, dragon: true, PAY, W, spin, evaluate, shifted, feature, hold, play, rtp, skillize, nudge: () => null }; }
+const DRAGON = { id: 'dragon', name: 'Dragon of the Rio', STACK: 0.1,
+  // pays per line, in line bets (bet / 50), for 3 / 4 / 5 of a kind
+  PAY: { DRAGON: [50, 200, 1000], KOI: [30, 100, 400], LANTERN: [25, 80, 300], INGOT: [20, 60, 200], TURTLE: [15, 50, 150], A: [10, 30, 100], K: [10, 30, 100], Q: [8, 25, 80], J: [8, 25, 80] },
+  W: [0, 1, 2, 3, 4].map(c => Object.assign({ DRAGON: 2, KOI: 4, LANTERN: 5, INGOT: 6, TURTLE: 7, A: 10, K: 10, Q: 11, J: 11 }, c >= 1 && c <= 3 ? { WILD: 5 } : {}, { COIN: 10 })),
+  hold: { TRIGGER: 6, P: 0.06, GRAND: 1000, JP: { mini: 10, minor: 25, major: 100 },
+    START: { v1: 30, v2: 24, v3: 16, v5: 10, v8: 6, v10: 4, v15: 2, v25: 1, mini: 1.5, minor: 0.5 },
+    COIN: { v1: 30, v2: 24, v3: 16, v5: 10, v8: 6, v10: 4, v15: 2, v25: 1, mini: 2, minor: 0.8, major: 0.15 } } };
+games.dragon = makeDragon(DRAGON);
+module.exports = Object.assign({ HOLD, WHEEL, LINES50, rng, games, makeGame, makeLines, makeDragon, NUDGE_MIN, JACK }, games.stampede);
