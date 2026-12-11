@@ -62,6 +62,7 @@ function memoryDb() { const P = new Map(), L = [], cfg = {}, GS = new Map(), C =
     async cashList(n) { return C.slice(-n).reverse().map(x => ({ ...x })); },
     async cashGet(id) { const x = C.find(y => y.id === +id); return x ? { ...x } : null; },
     async cashMine(pid) { return C.filter(x => x.player_id === pid).slice(-20).reverse().map(x => ({ ...x })); },
+    async cashKind(id, kind, note) { const x = C.find(y => y.id === +id); if (!x || x.status !== 'credited') return null; x.kind = kind; x.note = note; return { ...x }; },
     async cashSet(id, from, d) { const x = C.find(y => y.id === +id); if (!x || x.status !== from) return null; Object.assign(x, d); return { ...x }; } };
 }
 const cnum = r => r && Object.assign(r, { id: +r.id, player_id: +r.player_id, amount: +r.amount });
@@ -109,6 +110,7 @@ function pgDb(url) { const { Pool } = require('pg'); const local = /localhost|12
     async cashList(n) { const r = await pool.query('SELECT * FROM casino_cash ORDER BY id DESC LIMIT $1', [n]); return r.rows.map(cnum); },
     async cashGet(id) { const r = await pool.query('SELECT * FROM casino_cash WHERE id = $1', [id]); return cnum(r.rows[0]) || null; },
     async cashMine(pid) { const r = await pool.query('SELECT * FROM casino_cash WHERE player_id = $1 ORDER BY id DESC LIMIT 20', [pid]); return r.rows.map(cnum); },
+    async cashKind(id, kind, note) { const r = await pool.query("UPDATE casino_cash SET kind = $2, note = $3 WHERE id = $1 AND status = 'credited' RETURNING *", [id, kind, note]); return cnum(r.rows[0]) || null; },
     async cashSet(id, from, d) { const r = await pool.query('UPDATE casino_cash SET status = $3, note = coalesce($4, note), done_at = now() WHERE id = $1 AND status = $2 RETURNING *', [id, from, d.status, d.note || null]); return cnum(r.rows[0]) || null; },
     async get(t) { const r = await pool.query(`SELECT ${COLS} FROM casino_players WHERE t = $1`, [t]); return num(r.rows[0]) || null; },
     async add(t, d) { const keys = Object.keys(d), sets = keys.map((k, i) => `${k} = ${k} + $${i + 2}`).join(', ');
@@ -220,6 +222,15 @@ function createCasino(o) {
             ok(res, { row: y }); return true; }
           if (x.kind === 'payout' && b.action === 'paid') { const y = await db.cashSet(x.id, 'pending', { status: 'paid', note: note || ('Cash App payout ' + x.code) }); if (!y) return bad(res, 409, 'already done'), true;
             await db.log(x.player_id, 'cash-payout-paid', x.amount, 0, { code: x.code, cashtag: x.cashtag, note: y.note }); tell('payout_paid', `Payout paid: ${x.name} ${$d(x.amount)} to $${x.cashtag}`, `Cash App ${x.code}`, x.code + '-paid'); ok(res, { row: y }); return true; }
+          // CHANGE cash <-> free credit on a credited row (Dec 11 2026, Steve: "i need to be able to edit the cash from cash to credit. i make mistakes"):
+          // the player's balance stays the same; the books move the amount between deposits (bought) and free credits (credited)
+          if (b.action === 'tocredit' || b.action === 'tocash') { if (x.status !== 'credited') return bad(res, 409, 'only a credited row can be changed'), true;
+            const isCredit = x.kind === 'owner-promo' || x.kind === 'referral', isCash = ['deposit', 'first-deposit', 'owner-deposit'].includes(x.kind);
+            if (b.action === 'tocredit' ? !isCash : !isCredit) return bad(res, 400, b.action === 'tocredit' ? 'that row is already a free credit' : 'that row is already cash'), true;
+            const pm = /^(\d) payments of/.exec(x.note || ''), amt = pm ? x.amount * +pm[1] : x.amount, nk = b.action === 'tocredit' ? 'owner-promo' : 'owner-deposit';
+            const y = await db.cashKind(x.id, nk, `${b.action === 'tocredit' ? 'changed to free credit' : 'changed to cash received'} by owner (was ${x.kind})${x.note ? ' · ' + x.note : ''}`); if (!y) return bad(res, 409, 'already changed'), true;
+            const q = await db.addById(x.player_id, b.action === 'tocredit' ? { bought: -amt, credited: amt } : { bought: amt, credited: -amt }); await db.log(x.player_id, 'cash-retype', amt, q ? q.balance : 0, { code: x.code, from: x.kind, to: nk });
+            tell('credit', `${x.code} for ${x.name} ${$d(amt)} is now ${b.action === 'tocredit' ? 'a free credit' : 'cash received'}`, 'Changed by you in My Apps'); ok(res, { row: y, amount: amt }); return true; }
           // UNDO a credited row (Dec 11 2026, Steve: "i need to correct cash taken it is only 40.00"): takes the money back off the player
           // (as much of it as is still on their balance) and out of the books (deposits out of bought, free credits out of credited). Row shows "voided".
           if (b.action === 'void') { if (x.status !== 'credited') return bad(res, 409, 'only a credited row can be undone'), true;

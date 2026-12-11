@@ -76,6 +76,14 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   ok((await post('/casino/admin/credit', { id: cp.id, amount: 1000, kind: 'deposit' }, K)).player.balance === b0 + 1500, 'owner adds cash received');
   ok((await get('/casino/admin/cash', K)).rows.some(x => /^MD-/.test(x.code) && x.note === 'birthday'), 'owner credits in the audit log');
   ok((await post('/casino/admin/credit', { id: cp.id, amount: 500 })).status === 403, 'owner credit needs the key');
+  // owner changes a credited row from cash to free credit and back; balance unchanged, books move (Dec 11 2026)
+  { const sm0 = await get('/casino/admin/summary', K), t0 = sm0.cashBooks.totals, b0 = (await post('/casino/cash/mine', at({}))).player.balance;
+    const row = (await get('/casino/admin/cash', K)).rows.find(x => x.kind === 'owner-deposit' && x.status === 'credited');
+    const r1 = await post('/casino/admin/cash/act', { id: row.id, action: 'tocredit' }, K); ok(r1.row && r1.row.kind === 'owner-promo', 'cash changed to free credit');
+    const t1 = (await get('/casino/admin/summary', K)).cashBooks.totals; ok(t1.bought === t0.bought - row.amount && t1.credited === t0.credited + row.amount, 'books moved from deposits to credits');
+    ok((await post('/casino/admin/cash/act', { id: row.id, action: 'tocredit' }, K)).status === 400, 'already a credit');
+    ok((await post('/casino/admin/cash/act', { id: row.id, action: 'tocash' }, K)).row.kind === 'owner-deposit', 'and back to cash');
+    const t2 = (await get('/casino/admin/summary', K)).cashBooks.totals; ok(t2.bought === t0.bought && t2.credited === t0.credited, 'books back where they were'); }
   // free credits are kept out of winnings (Dec 11 2026)
   const sm1 = await get('/casino/admin/summary', K), cp1 = sm1.cashBooks.players.find(x => x.name === 'Rio');
   ok(cp1.won === cp.won && cp1.credited === (cp.credited || 0) + 500 && cp1.bought === cp.bought + 1000, 'promo credit is booked as credited, not won');
