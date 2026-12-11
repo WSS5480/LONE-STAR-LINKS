@@ -211,7 +211,9 @@ function createCasino(o) {
         if (u === '/casino/cash/deposit') { if (!isCash) return bad(res, 400, 'not a cash account'), true; const a = +b.amount; if (!(Number.isInteger(a) && a % 100 === 0 && a >= CASH_MIN && a <= CASH_MAX)) return bad(res, 400, 'deposit is whole dollars, $5 to $500'), true;
           // one open deposit per player: tapping Add cash again shows the same code instead of piling up new ones (Steve, Dec 10 2026)
           const open = (await db.cashMine(p0.id)).find(y => y.status === 'pending' && y.kind !== 'payout' && Date.now() - new Date(y.created_at).getTime() < 24 * 3600e3);
-          if (open) { const ot = ownerTagOf(); ok(res, { row: cashPub(open), ownerTag: ot, link: ot ? `https://cash.app/$${ot}/${open.amount % 100 ? (open.amount / 100).toFixed(2) : open.amount / 100}` : null, again: true }); return true; }
+          // picking a different amount replaces the waiting deposit (the old one is canceled, kept in the audit log)
+          if (open && open.amount !== a) { await db.cashSet(open.id, 'pending', { status: 'canceled', note: `replaced by player with a ${(a / 100).toFixed(2)} deposit` }); }
+          else if (open) { const ot = ownerTagOf(); ok(res, { row: cashPub(open), ownerTag: ot, link: ot ? `https://cash.app/$${ot}/${open.amount % 100 ? (open.amount / 100).toFixed(2) : open.amount / 100}` : null, again: true }); return true; }
           const amt = a; const x = await db.cashNew({ kind: 'deposit', code: noteCode(), player_id: p0.id, name: p0.name, phone: p0.phone, cashtag: p0.cashtag, amount: amt }); await db.log(p0.id, 'cash-deposit-request', amt, p0.balance, { code: x.code });
           const ot = ownerTagOf(); ok(res, { row: cashPub(x), ownerTag: ot, link: ot ? `https://cash.app/$${ot}/${amt / 100}` : null }); return true; }
         if (u === '/casino/cash/payout') { if (!isCash) return bad(res, 400, 'not a cash account'), true; const a = +b.amount, tag = p0.cashtag; if (!tag) return bad(res, 400, 'no Cash App on this account'), true;

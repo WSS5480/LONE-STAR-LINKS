@@ -58,6 +58,7 @@ Dec 8 2026: FOUR nines now (36 holes). Added **Mesa Roja** (desert canyon: Rimro
 
 ## 5. Decisions (date, decision, reason)
 
+- Dec 11 2026 1:20 AM — A player stuck with a $10.56 deposit (made during the cents window) could not change it: the one-open-deposit rule always returned it. Now picking a different amount cancels the waiting deposit ("replaced by player", kept in the log) and makes a new one; the same amount still returns the same code.
 - Dec 11 2026 1:15 AM — Odd-cents amounts removed: with cash.app/$tag/20.37 the Cash App pay sheet opened blank and closed. Deposits are whole dollars again (link cash.app/$tag/20, the karaoke format); the short FC note code stays.
 - Dec 11 2026 1:05 AM — Deposit tie-back (Steve: "the note should have a code to tie back"): Cash App links fill the amount but never the note, so each open deposit now gets a short note code (FC + 4 chars, e.g. FC7K3Q) the player types in the required note, and its own odd cents (uniqueCents: $20.37) so a payment matches exactly one open deposit even without a note. Link = cash.app/$tag/20.37. Received must match to the cent. Payout codes stay PO-yyMMdd-XXXXXX.
 - Dec 11 2026 12:40 AM — Each Add cash tap made a new pending deposit (Steve saw 5 x $10 for one player). Now one open deposit per player: /casino/cash/deposit returns the existing pending one (again: true) until it is credited, canceled or 24 h old. Nothing was ever credited without the owner.
