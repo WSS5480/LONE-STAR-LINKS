@@ -9,7 +9,7 @@
   },
   "scripts": {
     "start": "node server.js",
-    "test": "node rooms.test.js && node casino.test.js && node casino-cash.test.js && node casino-link.test.js && node casino-pin.test.js"
+    "test": "node rooms.test.js && node casino.test.js && node casino-cash.test.js && node casino-link.test.js && node casino-pin.test.js && node casino-alerts.test.js"
   },
   "dependencies": {
     "pg": "^8.13.1",
