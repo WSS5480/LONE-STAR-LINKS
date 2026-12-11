@@ -52,7 +52,8 @@ function memoryDb() { const P = new Map(), L = [], cfg = {}, GS = new Map(), C =
     async setRef(t, code) { const p = P.get(t); if (!p) return null; for (const q of P.values()) if (q.ref_code === code) return null; p.ref_code = code; return code; },
     async byRef(code) { for (const p of P.values()) if (p.ref_code === code) return { ...p }; return null; },
     async refStats(id) { let n = 0; for (const p of P.values()) if (p.referred_by === id) n++; const e = L.filter(x => x.player_id === id && x.kind === 'referral-bonus').reduce((a, x) => a + x.amount, 0); return { joined: n, earned: e }; },
-    async byPhone(ph) { for (const p of P.values()) if (p.mode === 'cash' && p.phone === ph) return { ...p }; return null; },
+    async byPhone(ph, mode) { mode = mode || 'cash'; for (const p of P.values()) if ((p.mode || 'play') === mode && p.phone === ph) return { ...p }; return null; },
+    async setPin(t, ph, h) { const p = P.get(t); if (!p) return null; for (const q of P.values()) if (q !== p && (q.mode || 'play') === (p.mode || 'play') && q.phone === ph) return null; p.phone = ph; p.pin_hash = h; return { ...p }; },
     async setCashtag(t, tag) { const p = P.get(t); if (p) p.cashtag = tag; },
     async cashNew(r) { const x = Object.assign({ id: C.length + 1, status: 'pending', created_at: new Date(), done_at: null, note: null }, r); C.push(x); return { ...x }; },
     async cashList(n) { return C.slice(-n).reverse().map(x => ({ ...x })); },
@@ -75,6 +76,7 @@ function pgDb(url) { const { Pool } = require('pg'); const local = /localhost|12
       await pool.query("ALTER TABLE casino_players ADD COLUMN IF NOT EXISTS mode text NOT NULL DEFAULT 'play', ADD COLUMN IF NOT EXISTS phone text, ADD COLUMN IF NOT EXISTS cashtag text, ADD COLUMN IF NOT EXISTS pin_hash text, ADD COLUMN IF NOT EXISTS ref_code text, ADD COLUMN IF NOT EXISTS referred_by bigint");
       await pool.query('CREATE UNIQUE INDEX IF NOT EXISTS casino_players_ref ON casino_players (ref_code) WHERE ref_code IS NOT NULL');
       await pool.query("CREATE UNIQUE INDEX IF NOT EXISTS casino_players_cash_phone ON casino_players (phone) WHERE mode = 'cash'");
+      await pool.query("CREATE UNIQUE INDEX IF NOT EXISTS casino_players_play_phone ON casino_players (phone) WHERE mode = 'play' AND phone IS NOT NULL");
       // cash deposits and payouts: every row has a code (DP-/PO-) that goes in the Cash App note, for audit
       await pool.query(`CREATE TABLE IF NOT EXISTS casino_cash (id bigserial PRIMARY KEY, kind text NOT NULL, code text UNIQUE NOT NULL, player_id bigint NOT NULL, name text, phone text, cashtag text,
         amount bigint NOT NULL, status text NOT NULL DEFAULT 'pending', note text, created_at timestamptz NOT NULL DEFAULT now(), done_at timestamptz)`);
@@ -88,7 +90,8 @@ function pgDb(url) { const { Pool } = require('pg'); const local = /localhost|12
     async setRef(t, code) { try { const r = await pool.query('UPDATE casino_players SET ref_code = $2 WHERE t = $1 AND ref_code IS NULL RETURNING ref_code', [t, code]); return r.rows[0] ? r.rows[0].ref_code : null; } catch (e) { return null; } },
     async byRef(code) { const r = await pool.query(`SELECT ${COLS} FROM casino_players WHERE ref_code = $1`, [code]); return num(r.rows[0]) || null; },
     async refStats(id) { const a = await pool.query('SELECT count(*)::int AS n FROM casino_players WHERE referred_by = $1', [id]); const b2 = await pool.query("SELECT coalesce(sum(amount),0) AS e FROM casino_ledger WHERE player_id = $1 AND kind = 'referral-bonus'", [id]); return { joined: a.rows[0].n, earned: +b2.rows[0].e }; },
-    async byPhone(ph) { const r = await pool.query(`SELECT ${COLS}, t, pin_hash FROM casino_players WHERE mode = 'cash' AND phone = $1`, [ph]); return num(r.rows[0]) || null; },
+    async byPhone(ph, mode) { const r = await pool.query(`SELECT ${COLS}, t, pin_hash FROM casino_players WHERE mode = $2 AND phone = $1`, [ph, mode || 'cash']); return num(r.rows[0]) || null; },
+    async setPin(t, ph, h) { try { const r = await pool.query(`UPDATE casino_players SET phone = $2, pin_hash = $3 WHERE t = $1 RETURNING ${COLS}`, [t, ph, h]); return num(r.rows[0]) || null; } catch (e) { return null; } },
     async setCashtag(t, tag) { await pool.query('UPDATE casino_players SET cashtag = $2 WHERE t = $1', [t, tag]); },
     async cashNew(x) { const r = await pool.query('INSERT INTO casino_cash (kind, code, player_id, name, phone, cashtag, amount) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *', [x.kind, x.code, x.player_id, x.name, x.phone, x.cashtag, x.amount]); return cnum(r.rows[0]); },
     async cashList(n) { const r = await pool.query('SELECT * FROM casino_cash ORDER BY id DESC LIMIT $1', [n]); return r.rows.map(cnum); },
@@ -203,6 +206,11 @@ function createCasino(o) {
           // REFERRALS (Dec 10 2026): every player can share a code; each new player who joins with it gives the sharer a bonus (play credits here)
           if (rf && refBonus()) { const q = await db.addById(rf.id, { balance: refBonus(), won: refBonus() }); await db.log(rf.id, 'referral-bonus', refBonus(), q ? q.balance : 0, { from: p.id, name }); }
           ok(res, { t: tok, player: pub(p) }); return true; }
+        // PLAY-MONEY SIGN IN on another device (Dec 11 2026, Steve: "need pin login to use on different devices"): phone + PIN set from the account screen
+        if (u === '/casino/login') { const ph = normPhone(b.phone), pin = String(b.pin || ''); if (!ph || !/^\d{4,6}$/.test(pin)) return bad(res, 400, 'enter your phone number and PIN'), true;
+          const key = 'p' + ph, tr = codes.get(key) || { n: 0, at: Date.now() }; if (Date.now() - tr.at > 15 * 60000) { tr.n = 0; tr.at = Date.now(); } if (tr.n >= 6) return bad(res, 429, 'too many tries — wait 15 minutes'), true;
+          const p = await db.byPhone(ph, 'play'); if (!p || !pinOk(pin, p.pin_hash)) { tr.n++; codes.set(key, tr); return bad(res, 400, 'phone or PIN is wrong'), true; } codes.delete(key);
+          ok(res, { t: p.t, player: pub(p) }); return true; }
         // sign-up with the casino's sign-up code (QR from My Apps) + phone + Cash App $cashtag + a PIN; sign back in with phone + PIN
         if (u === '/casino/cash/signup' || u === '/casino/cash/login') { if (!settings.cash) return bad(res, 403, 'cash play is off'), true;
           if (!b.adult || !b.texan) return bad(res, 400, `you must be ${minAge}+ and a Texas resident`), true; if (!inTexas(b.lat, b.lng)) return bad(res, 451, 'cash play is only open inside Texas'), true;
@@ -222,6 +230,11 @@ function createCasino(o) {
           ok(res, { t: p.t, player: pub(p) }); return true; }
         const p0 = b.t && await db.get(String(b.t)); if (!p0) return bad(res, 404, 'player'), true; const t = String(b.t);
         const isCash = p0.mode === 'cash';
+        // set or change the phone + PIN used to sign in on other devices (cash accounts must give their current PIN to change it)
+        if (u === '/casino/pin') { const ph = normPhone(b.phone), pin = String(b.pin || ''); if (!ph) return bad(res, 400, 'enter a 10-digit phone number'), true; if (!/^\d{4,6}$/.test(pin)) return bad(res, 400, 'PIN is 4 to 6 digits'), true;
+          if (isCash) { const full = await db.byPhone(p0.phone, 'cash'); if (!full || !pinOk(String(b.old || ''), full.pin_hash)) return bad(res, 400, 'your current PIN is wrong'), true; if (ph !== p0.phone) return bad(res, 400, "a cash account's phone can't change"), true; }
+          const q = await db.setPin(t, ph, pinHash(pin)); if (!q) return bad(res, 409, 'that phone is already used by another player'), true;
+          await db.log(p0.id, 'pin-set', 0, q.balance, { phone4: ph.slice(-4) }); ok(res, { player: pub(q) }); return true; }
         if (isCash && (u === '/casino/spin' || u.startsWith('/casino/cash/'))) { if (!settings.cash) return bad(res, 403, 'cash play is off'), true; if (!inTexas(b.lat, b.lng)) return bad(res, 451, 'cash play is only open inside Texas'), true; }
         if (u === '/casino/ref') { let code = p0.ref_code; for (let i = 0; !code && i < 8; i++) code = await db.setRef(t, newJoin()); if (!code) return bad(res, 500, 'try again'), true;
           const st2 = await db.refStats(p0.id), cash = p0.mode === 'cash'; ok(res, { code, link: SLOTS + '?' + (cash ? 'join=' : 'ref=') + code, bonus: refBonus(), joined: st2.joined, earned: st2.earned, cash }); return true; }
