@@ -110,7 +110,7 @@ function createCasino(o) {
           const won = base.total + freeTotal; let p = p1; if (won > 0) p = await db.add(t, { balance: won, won });
           for (const j of jackWins) await db.log(p.id, 'jackpot-' + j.pot, j.amount, p.balance, { bet, game: gid });
           await db.gameAdd(gid, { bet, won, spins: 1 });
-          let sk = null; if (!base.fg) { const q = G.nudge(base, bet, kk); if (q) { pending.set(t, { game: gid, moves: q.moves, gain: q.gain, exp: now + (SKILL_SECS + 2) * 1000 }); sk = { secs: SKILL_SECS }; } }
+          let sk = null; if (!base.fg) { const q = G.nudge(base, bet, kk); if (q) { const reel = q.moves[0][0]; pending.set(t, { game: gid, reel, moves: q.moves.filter(m => m[0] === reel), gain: q.gain, exp: now + (SKILL_SECS + 2) * 1000 }); sk = { secs: SKILL_SECS, reel }; } }
           if (won >= bet * 20) await db.log(p.id, 'bigwin', won, p.balance, { bet, game: gid, free: free.length });
           ok(res, { game: gid, base, free, freeTotal, won, skill: sk, jackWins, jackpots: G.lines ? jp : undefined, player: pub(p) }); return true; }
         // nudge answer {reel, dir:'up'|'down'}: right = paid and done; wrong = try again until the 30 s run out; {giveup} or time up = forfeit

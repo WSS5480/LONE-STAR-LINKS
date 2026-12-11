@@ -58,6 +58,7 @@ Dec 8 2026: FOUR nines now (36 holes). Added **Mesa Roja** (desert canyon: Rimro
 
 ## 5. Decisions (date, decision, reason)
 
+- Dec 10 2026 8:05 PM — Casino skill round now names the reel: server picks one reel (skill.reel) and only moves on that reel count; client lights that reel, dims the others, shows "MOVE REEL N!". Steve asked "Be specific to the reel to move". Next: free games more realistic/fun — Steve sending a video.
 - Dec 6 2026 — Original game "Lone Star Links" (not locked), course "Resaca Ranch". Reason: Golden Tee is someone else's trademark.
 - Dec 6 2026 — Three.js r170 vendored as the ES module build; game code is ES modules + two classic scripts (engine, net). Reason: no npm at build time, relative URLs for `/golf/`.
 - Dec 6 2026 — Stroke limit 2×par+1, gimmes off, OB = stroke and distance, water = drop on the pin–entry line behind the hazard. Reason: spec + real rules.
