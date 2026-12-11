@@ -141,10 +141,10 @@ const games = { stampede: makeGame(STAMPEDE), mustang: makeGame(MUSTANG), ridge:
 
 // ---------------------------------------------------------------- 3x3 line game (Padre Reef Reels) ----------------------------------------
 // 3 reels x 3 rows, 5 lines (3 rows + 2 diagonals). 3 of a kind on a line pays PAY x bet x k. Three jackpot symbols:
-// BOAT = GRAND, REEL = MAJOR, SONAR = MINOR (progressive pools on the server; the prize is the pool's "$1 value" x bet / $1).
+// BOAT = GRAND, REEL = MAJOR, SONAR = MINI (shared Rio Link progressive pools on the server; the prize is the pool's "$1 value" x bet / $1).
 // BAR pays when any 3 BARs line up. Same "Move the wheel" nudge round (jackpot lines are never made by a nudge).
 const LINES = [[[0, 0], [1, 0], [2, 0]], [[0, 1], [1, 1], [2, 1]], [[0, 2], [1, 2], [2, 2]], [[0, 0], [1, 1], [2, 2]], [[0, 2], [1, 1], [2, 0]]];
-const JACK = { BOAT: 'grand', REEL: 'major', SONAR: 'minor' };
+const JACK = { BOAT: 'grand', REEL: 'major', SONAR: 'mini' }; // Dec 11 2026: SONAR is the shared MINI (same 10x seed as before)
 function makeLines(def) { const { PAY, W } = def;
   function evaluate(grid, bet, k) { const wins = [], jack = []; let total = 0;
     LINES.forEach((ln, li) => { const s = grid[ln[0][0]][ln[0][1]]; if (!ln.every(([c, r]) => grid[c][r] === s)) return;
@@ -161,7 +161,7 @@ function makeLines(def) { const { PAY, W } = def;
     return best >= bet * NUDGE_MIN ? { gain: best, moves } : null; }
   function feature() { return { free: [], total: 0 }; }
   // RTP check with jackpots paid at their seed values (per $1: grand 1000, major 100, minor 10)
-  const SEED = { grand: 1000, major: 100, minor: 10 };
+  const SEED = { grand: 1000, major: 100, mini: 10 };
   function play(r, bet, k, skilled) { const base = spin(r, bet, false, k); const jp = base.jack.reduce((a, j) => a + SEED[j.pot] * bet, 0), auto = base.jack.length ? base.total : 0;
     return { won: (skilled ? base.total : auto) + jp, base: base.total, jack: jp, free: 0, skill: base.jack.length ? 0 : base.total, hit: base.total + jp > 0, fg: false }; }
   function rtp(n, seed, k, skilled) { const r = rng(seed || 99); let paid = 0, won = 0, base = 0, jack = 0, sk = 0, offers = 0, hits = 0, jh = { grand: 0, major: 0, minor: 0 };
@@ -221,4 +221,27 @@ const DRAGON = { id: 'dragon', name: 'Dragon of the Rio', STACK: 0.1,
     START: { v1: 30, v2: 24, v3: 16, v5: 10, v8: 6, v10: 4, v15: 2, v25: 1, mini: 1.5, minor: 0.5 },
     COIN: { v1: 30, v2: 24, v3: 16, v5: 10, v8: 6, v10: 4, v15: 2, v25: 1, mini: 2, minor: 0.8, major: 0.15 } } };
 games.dragon = makeDragon(DRAGON);
-module.exports = Object.assign({ HOLD, WHEEL, LINES50, rng, games, makeGame, makeLines, makeDragon, NUDGE_MIN, JACK }, games.stampede);
+
+// ---------------------------------------------------------------- Rio Link (Dec 11 2026, Steve: "Need progressive that all games have matching
+// and can win. Spin the wheels and other progressive ways to win") ------------------------------------------------------------------------
+// One set of GRAND / MAJOR / MINOR / MINI pools shared by every slot game (play and cash pools stay apart on the server).
+// Any paid spin in any game can light the Rio Link JACKPOT WHEEL (1 in LINK.P spins); it always lands on a jackpot.
+// Seeds, in x bet: GRAND 1000, MAJOR 100, MINOR 25, MINI 10 (the same values the hold & spin and Sunset Wheel jackpots already used).
+const LINK_SEEDX = { grand: 1000, major: 100, minor: 25, mini: 10 };
+const LINK = { P: 1 / 1000, SEG: ['mini', 'minor', 'mini', 'major', 'mini', 'minor', 'mini', 'grand', 'mini', 'minor', 'mini', 'major', 'mini', 'minor', 'mini', 'minor'],
+  W: { mini: 70, minor: 22, major: 7, grand: 1 } };
+function linkWheel(r) { if (r() >= LINK.P) return null; const pot = pick(r, LINK.W), idx = LINK.SEG.map((s, i) => s === pot ? i : -1).filter(i => i >= 0);
+  return { pot, i: idx[Math.floor(r() * idx.length)] }; }
+const LINK_COST = (() => { const w = LINK.W, t = Object.values(w).reduce((a, b) => a + b, 0); let e = 0; for (const k in w) e += w[k] / t * LINK_SEEDX[k]; return LINK.P * e; })();
+// PADRE REEF "CAST THE LINES" bonus (Dec 11 2026, Steve: "Reef bonus should be a boat with fishing lines catching fish as they swim by
+// with $ amounts"): 1 in FISH.P reef spins the boat drops 3 lines; 12 fish swim by, each carrying a cash value (x bet); 5 get hooked.
+// A hooked fish can be a gold MINI or MINOR jackpot fish (paid from the shared pools).
+const FISH = { P: 1 / 250, SWIM: 12, CATCH: 5, V: { 1: 20, 2: 25, 3: 20, 5: 15, 8: 8, 10: 6, 15: 3, 25: 2, 50: 1 }, GOLD: { mini: 0.015, minor: 0.003 } };
+function fishBonus(r) { if (r() >= FISH.P) return null; const fish = [], hooked = new Set();
+  while (hooked.size < FISH.CATCH) hooked.add(1 + Math.floor(r() * (FISH.SWIM - 1))); // the first fish always gets away (it shows how it works)
+  for (let i = 0; i < FISH.SWIM; i++) { const f = { lane: Math.floor(r() * 3), v: +pick(r, FISH.V), caught: hooked.has(i), kind: ['red', 'trout', 'mahi'][Math.floor(r() * 3)] };
+    if (f.caught) { const g = r(); if (g < FISH.GOLD.minor) f.pot = 'minor'; else if (g < FISH.GOLD.minor + FISH.GOLD.mini) f.pot = 'mini'; } fish.push(f); }
+  return { fish }; }
+const FISH_COST = (() => { const t = Object.values(FISH.V).reduce((a, b) => a + b, 0); let ev = 0; for (const v in FISH.V) ev += FISH.V[v] / t * v;
+  const gold = FISH.GOLD.mini + FISH.GOLD.minor, per = (1 - gold) * ev + FISH.GOLD.mini * LINK_SEEDX.mini + FISH.GOLD.minor * LINK_SEEDX.minor; return FISH.P * FISH.CATCH * per; })();
+module.exports = Object.assign({ LINK, LINK_SEEDX, LINK_COST, linkWheel, FISH, FISH_COST, fishBonus, HOLD, WHEEL, LINES50, rng, games, makeGame, makeLines, makeDragon, NUDGE_MIN, JACK }, games.stampede);
