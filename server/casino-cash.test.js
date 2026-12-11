@@ -61,6 +61,13 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
     ok((await post('/casino/admin/cash/act', { id: row.id, action: 'credit', received: 2500 }, K)).status === 400, '2.5 payments refused');
     const cr = await post('/casino/admin/cash/act', { id: row.id, action: 'credit', received: 3000 }, K); ok(cr.row && /3 payments/.test(cr.row.note), 'three payments with one code credited, noted');
     ok((await post('/casino/cash/mine', at({}))).player.balance === b0 + 3000, 'balance gets all three payments'); }
+  // owner undoes that credited deposit: $30 back off the balance and out of deposits (Dec 11 2026)
+  { const sm = await get('/casino/admin/summary', K), bt = sm.cashBooks.totals.bought, row = (await get('/casino/admin/cash', K)).rows.find(x => /3 payments/.test(x.note || ''));
+    const b1 = (await post('/casino/cash/mine', at({}))).player.balance, u = await post('/casino/admin/cash/act', { id: row.id, action: 'void' }, K);
+    ok(u.row && u.row.status === 'voided' && u.amount === 3000, 'credited deposit undone (all 3 payments)');
+    ok((await post('/casino/cash/mine', at({}))).player.balance === b1 - Math.min(3000, b1), 'taken back off the balance');
+    ok((await get('/casino/admin/summary', K)).cashBooks.totals.bought === bt - 3000, 'deposits total corrected');
+    ok((await post('/casino/admin/cash/act', { id: row.id, action: 'void' }, K)).status === 409, 'cannot undo twice'); }
   const pj = await post('/casino/join', { name: 'Play1' }), prf = await post('/casino/ref', { t: pj.t }); await post('/casino/join', { name: 'Play2', ref: prf.code });
   ok((await get('/casino/me?t=' + pj.t)).player.balance === 1000 && prf.link.includes('?ref='), 'play-money share gives $10 play credits');
   // owner adds money from My Apps

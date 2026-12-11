@@ -220,6 +220,14 @@ function createCasino(o) {
             ok(res, { row: y }); return true; }
           if (x.kind === 'payout' && b.action === 'paid') { const y = await db.cashSet(x.id, 'pending', { status: 'paid', note: note || ('Cash App payout ' + x.code) }); if (!y) return bad(res, 409, 'already done'), true;
             await db.log(x.player_id, 'cash-payout-paid', x.amount, 0, { code: x.code, cashtag: x.cashtag, note: y.note }); tell('payout_paid', `Payout paid: ${x.name} ${$d(x.amount)} to $${x.cashtag}`, `Cash App ${x.code}`, x.code + '-paid'); ok(res, { row: y }); return true; }
+          // UNDO a credited row (Dec 11 2026, Steve: "i need to correct cash taken it is only 40.00"): takes the money back off the player
+          // (as much of it as is still on their balance) and out of the books (deposits out of bought, free credits out of credited). Row shows "voided".
+          if (b.action === 'void') { if (x.status !== 'credited') return bad(res, 409, 'only a credited row can be undone'), true;
+            const isCredit = x.kind === 'owner-promo' || x.kind === 'referral'; if (!isCredit && !['deposit', 'first-deposit', 'owner-deposit'].includes(x.kind)) return bad(res, 400, 'this row cannot be undone'), true;
+            const y = await db.cashSet(x.id, 'credited', { status: 'voided', note: 'undone by owner' + (note ? ': ' + note : '') }); if (!y) return bad(res, 409, 'already changed'), true;
+            const pl = await db.getById(x.player_id), pm = /^(\d) payments of/.exec(x.note || ''), amt = pm ? x.amount * +pm[1] : x.amount, take = Math.min(amt, Math.max(0, pl ? pl.balance : 0));
+            const q = await db.addById(x.player_id, isCredit ? { balance: -take, credited: -amt } : { balance: -take, bought: -amt }); await db.log(x.player_id, 'cash-undo', -amt, q ? q.balance : 0, { code: x.code, kind: x.kind, took: take, note });
+            tell('credit', `You undid ${x.code}: ${x.name} ${$d(amt)}`, take < amt ? `Only ${$d(take)} was left on the balance` : 'Taken back off the balance'); ok(res, { row: y, took: take, amount: amt }); return true; }
           if (b.action === 'cancel') { const y = await db.cashSet(x.id, 'pending', { status: 'canceled', note }); if (!y) return bad(res, 409, 'already done'), true;
             if (x.kind === 'payout') { const p = await db.addById(x.player_id, { balance: x.amount, cashed: -x.amount }); await db.log(x.player_id, 'cash-payout-canceled', x.amount, p ? p.balance : 0, { code: x.code, note }); }
             ok(res, { row: y }); return true; }
