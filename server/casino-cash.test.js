@@ -64,6 +64,11 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   ok((await post('/casino/admin/credit', { id: cp.id, amount: 1000, kind: 'deposit' }, K)).player.balance === b0 + 1500, 'owner adds cash received');
   ok((await get('/casino/admin/cash', K)).rows.some(x => /^MD-/.test(x.code) && x.note === 'birthday'), 'owner credits in the audit log');
   ok((await post('/casino/admin/credit', { id: cp.id, amount: 500 })).status === 403, 'owner credit needs the key');
+  // free credits are kept out of winnings (Dec 11 2026)
+  const sm1 = await get('/casino/admin/summary', K), cp1 = sm1.cashBooks.players.find(x => x.name === 'Rio');
+  ok(cp1.won === cp.won && cp1.credited === (cp.credited || 0) + 500 && cp1.bought === cp.bought + 1000, 'promo credit is booked as credited, not won');
+  ok(sm1.cashBooks.totals.credited >= 500 && sm1.cashBooks.totals.won === sm0.cashBooks.totals.won, 'books total credits apart from winnings');
+  const prc = (await get('/casino/admin/summary', K)).players.find(x => x.credited >= 1000); ok(prc && prc.won === 0, 'share & earn bonus is credited, not won');
   // books never merge; house-never-negative switch
   ok((await post('/casino/admin/settings', { noNeg: true, bank: 0 }, K)).settings.noNeg === true, 'never-negative switch on');
   const d1 = await post('/casino/cash/deposit', at({ amount: 50000 })), d2 = await post('/casino/cash/deposit', at({ amount: 1000 })); ok(d2.row.code !== d1.row.code && d2.row.amount === 1000, 'different amount replaces the waiting deposit');
