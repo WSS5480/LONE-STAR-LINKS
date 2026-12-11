@@ -21,7 +21,7 @@ const KTABS = {
   mustang: [[1.05,0.8048,0.2068],[1.2,0.9198,0.2363],[1.35,1.035,0.2659],[1.5,1.1497,0.2954],[1.65,1.2645,0.325]],
   ridge: [[1.2,0.7899,0.1691],[1.35,0.8793,0.1807],[1.5,0.9683,0.1924],[1.65,1.0573,0.204],[1.8,1.1467,0.2157]],
   // reef: jackpots counted at their seeds (adds ~0.043); progressive growth (JP_RATE, 1.5% of bets) comes on top, so k is read at setting - 0.015
-  reef: [[0.85,0.8065,0.0447],[0.95,0.8961,0.0447],[1.05,0.9858,0.0447],[1.15,1.0755,0.0448],[1.25,1.1652,0.0448]] };
+  reef: [[30, 0.7501, 0.0041], [33, 0.8247, 0.0037], [36, 0.9065, 0.0033], [39, 0.994, 0.003], [42, 1.086, 0.0027]] };
 // Padre Reef Reels progressive jackpots: pools hold the prize for a $1 bet (cents); a hit pays pool x bet / $1 and resets to the seed
 const JP_SEED = { grand: 100000, major: 10000, minor: 1000 }, JP_RATE = { grand: 0.008, major: 0.004, minor: 0.003 };
 const KTAB = KTABS.stampede;

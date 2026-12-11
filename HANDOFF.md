@@ -58,6 +58,7 @@ Dec 8 2026: FOUR nines now (36 holes). Added **Mesa Roja** (desert canyon: Rimro
 
 ## 5. Decisions (date, decision, reason)
 
+- Dec 11 2026 2:45 AM — Padre Reef Reels reworked (Steve: "how it pays looks off": wins were odd amounts like $5.89 and only 1 spin in 13 won). Pays are now exactly the table x bet (CAP 100, SQUID 50, SHRIMP 25, POPPER 15, WORM 10, STAR 5, SHELL 3, BAR 2); the payout setting moves the BAR reel weight (REEF.knob = BAR, k ~30-42) instead of scaling pays; about 1 spin in 3 wins. Reef KTAB is exact math (linearity), jackpots at seed; k read at setting - 0.015 for pool growth.
 - Dec 11 2026 2:30 AM — POST /casino/admin/credit {id, amount cents, kind deposit|promo, note}: owner adds money from My Apps. deposit = balance + bought (paid in); promo = balance + won (house cost). Cash accounts get a credited casino_cash row kind owner-deposit/owner-promo, code MD-...
 - Dec 11 2026 2:15 AM — ROOT CAUSE of the blank Cash App pay sheet: the saved casino Cash App was "dybya100" (typo for Dubya100); cash.app returns an error for a tag that does not exist, so the sheet opened blank. Saving the owner $cashtag and player sign-up now check https://cash.app/$tag and refuse a 404/410 ("doesn't exist on Cash App"); if Cash App is unreachable the save goes through.
 - Dec 11 2026 2:05 AM — normTag now accepts Cash App tags starting with a digit and strips spaces/extra $ (must contain a letter, 1-20 chars). Steve could not save Rolando tag as the casino Cash App for a test.

@@ -151,8 +151,9 @@ function makeLines(def) { const { PAY, W } = def;
       if (JACK[s]) { jack.push({ pot: JACK[s], line: li, cells: ln }); return; }
       const win = Math.round(PAY[s] * bet * k); if (win > 0) { wins.push({ s, n: 3, ways: 1, mult: 1, win, line: li, cells: ln }); total += win; } });
     return { grid, mult: grid.map(col => col.map(() => 1)), wins, jack, scat: 0, coins: 0, fg: 0, total }; }
-  function spin(r, bet, free, k) { const grid = W.map(w => [pick(r, w), pick(r, w), pick(r, w)]); const out = evaluate(grid, bet, k || 1); out.expanded = [];
-    out.above = W.map(w => pick(r, w)); out.below = W.map(w => pick(r, w)); return out; }
+  function spin(r, bet, free, k) { const WW = def.knob ? W.map(w => Object.assign({}, w, { [def.knob]: k || w[def.knob] })) : W;
+    const grid = WW.map(w => [pick(r, w), pick(r, w), pick(r, w)]); const out = evaluate(grid, bet, def.knob ? 1 : (k || 1)); out.expanded = [];
+    out.above = WW.map(w => pick(r, w)); out.below = WW.map(w => pick(r, w)); return out; }
   function shifted(grid, above, below, c, dir) { const g2 = grid.map(col => col.slice()); g2[c] = dir === 'up' ? [grid[c][1], grid[c][2], below[c]] : [above[c], grid[c][0], grid[c][1]]; return g2; }
   function nudge(res, bet, k) { const before = res.total; let best = 0, moves = [];
     for (let c = 0; c < 3; c++) for (const dir of ['up', 'down']) { const e = evaluate(shifted(res.grid, res.above, res.below, c, dir), bet, k); if (e.jack.length > res.jack.length) continue; const gain = e.total - before;
@@ -169,8 +170,10 @@ function makeLines(def) { const { PAY, W } = def;
   const skillize = makeSkill(def, W, (g) => evaluate(g, 100, 1));
   return { id: def.id, name: def.name, lines: true, PAY, W, spin, evaluate, nudge, shifted, feature, play, rtp, SEED, skillize };
 }
-const REEF = { id: 'reef', name: 'Padre Reef Reels',
-  PAY: { CAP: 150, SQUID: 60, SHRIMP: 45, POPPER: 30, WORM: 15, STAR: 9, SHELL: 6, BAR: 3 }, // x3 Dec 10 2026: every line win now needs the skill move, so the lines carry the payout
-  W: [0, 1, 2].map(() => ({ BOAT: 1.2, REEL: 2.5, SONAR: 5.5, CAP: 4, SQUID: 6, SHRIMP: 7, POPPER: 8, WORM: 10, STAR: 12, SHELL: 13, BAR: 15 })) };
+const REEF = { id: 'reef', name: 'Padre Reef Reels', knob: 'BAR',
+  // Dec 11 2026 (Steve: "reef pays look off"): pays are EXACTLY this table x bet (no odd cents) and wins come about 1 spin in 3.
+  // The payout setting moves the BAR weight on the reels (k = BAR weight, about 30 to 42) instead of shrinking the pays.
+  PAY: { CAP: 100, SQUID: 50, SHRIMP: 25, POPPER: 15, WORM: 10, STAR: 5, SHELL: 3, BAR: 2 },
+  W: [0, 1, 2].map(() => ({ BOAT: 0.5, REEL: 1.1, SONAR: 2.6, CAP: 2.6, SQUID: 3.2, SHRIMP: 4.2, POPPER: 5.5, WORM: 7, STAR: 10, SHELL: 14, BAR: 36 })) };
 games.reef = makeLines(REEF);
 module.exports = Object.assign({ HOLD, WHEEL, rng, games, makeGame, makeLines, NUDGE_MIN, JACK }, games.stampede);
