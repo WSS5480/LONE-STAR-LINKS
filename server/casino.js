@@ -204,9 +204,15 @@ function createCasino(o) {
           ok(res, { player: pub(q) }); return true; }
         if (u === '/casino/admin/cash/act' && req.method === 'POST') { if (!admin(req)) return bad(res, 403, 'key'), true; const b = await body(req), x = await db.cashGet(+b.id); if (!x) return bad(res, 404, 'row'), true;
           const note = String(b.note || '').slice(0, 300) || null;
-          if ((x.kind === 'deposit' || x.kind === 'first-deposit') && b.action === 'credit') { if (b.received === undefined || Math.round(+b.received) !== x.amount) return bad(res, 400, `amount received must match the deposit exactly (${(x.amount / 100).toFixed(2)}) — if it doesn't, cancel and have the player send the exact amount`), true; const y = await db.cashSet(x.id, 'pending', { status: 'credited', note }); if (!y) return bad(res, 409, 'already done'), true;
-            const p = await db.addById(x.player_id, { balance: x.amount, bought: x.amount }); await db.log(x.player_id, 'cash-deposit', x.amount, p ? p.balance : 0, { code: x.code, note });
-            tell('deposit_ok', `Deposit credited: ${x.name} ${$d(x.amount)}`, `Cash App ${x.code}`, x.code + '-ok');
+          if ((x.kind === 'deposit' || x.kind === 'first-deposit') && b.action === 'credit') {
+            // Dec 11 2026 (Steve: "diny cash apped me 3 times for 10 only got 2 to approve"): a player can pay the same note code more than once.
+            // The owner enters the total that came in: it must be the deposit amount times 1 to 5 (each Cash App payment still exactly the amount).
+            const rc = Math.round(+b.received), times = rc > 0 && rc % x.amount === 0 ? rc / x.amount : 0;
+            if (b.received === undefined || !(times >= 1 && times <= 5)) return bad(res, 400, `amount received must be the deposit amount (${(x.amount / 100).toFixed(2)}), or that times 2 to 5 if they sent it more than once with this code — otherwise cancel and have the player send the exact amount`), true;
+            const amt = x.amount * times, note2 = times > 1 ? `${times} payments of ${(x.amount / 100).toFixed(2)} with ${x.code}${note ? ' · ' + note : ''}` : note;
+            const y = await db.cashSet(x.id, 'pending', { status: 'credited', note: note2 }); if (!y) return bad(res, 409, 'already done'), true;
+            const p = await db.addById(x.player_id, { balance: amt, bought: amt }); await db.log(x.player_id, 'cash-deposit', amt, p ? p.balance : 0, { code: x.code, note: note2, times });
+            tell('deposit_ok', `Deposit credited: ${x.name} ${$d(amt)}${times > 1 ? ' (' + times + ' payments)' : ''}`, `Cash App ${x.code}`, x.code + '-ok');
             // cash referral bonus: paid to the sharer only when the new player's first Cash App deposit is confirmed
             if (x.kind === 'first-deposit' && p && p.referred_by && refBonus()) { const rp = await db.getById(p.referred_by); if (rp && rp.mode === 'cash') { const bn = refBonus();
               const rx = await db.cashNew({ kind: 'referral', code: cashCode('RF'), player_id: rp.id, name: rp.name, phone: rp.phone, cashtag: rp.cashtag, amount: bn }); await db.cashSet(rx.id, 'pending', { status: 'credited', note: `referral bonus: ${p.name} joined (${x.code})` });

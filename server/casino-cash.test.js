@@ -56,6 +56,11 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   ok((await post('/casino/cash/mine', at({}))).player.balance === bal0 + 1000, '$10 credit after the friend first deposit');
   ok((await get('/casino/admin/cash', K)).rows.some(x => x.kind === 'referral' && /^RF-/.test(x.code) && x.status === 'credited'), 'referral bonus in the audit log');
   ok((await post('/casino/ref', at({}))).joined === 1 && (await post('/casino/ref', at({}))).earned === 1000, 'share stats');
+  // the same note code paid 3 times (Dec 11 2026): the owner credits the total, 3 x the amount; 2.5 x is refused
+  { const b0 = (await post('/casino/cash/mine', at({}))).player.balance, dq = await post('/casino/cash/deposit', at({ amount: 1000 })), row = (await get('/casino/admin/cash', K)).rows.find(x => x.code === dq.row.code);
+    ok((await post('/casino/admin/cash/act', { id: row.id, action: 'credit', received: 2500 }, K)).status === 400, '2.5 payments refused');
+    const cr = await post('/casino/admin/cash/act', { id: row.id, action: 'credit', received: 3000 }, K); ok(cr.row && /3 payments/.test(cr.row.note), 'three payments with one code credited, noted');
+    ok((await post('/casino/cash/mine', at({}))).player.balance === b0 + 3000, 'balance gets all three payments'); }
   const pj = await post('/casino/join', { name: 'Play1' }), prf = await post('/casino/ref', { t: pj.t }); await post('/casino/join', { name: 'Play2', ref: prf.code });
   ok((await get('/casino/me?t=' + pj.t)).player.balance === 1000 && prf.link.includes('?ref='), 'play-money share gives $10 play credits');
   // owner adds money from My Apps
