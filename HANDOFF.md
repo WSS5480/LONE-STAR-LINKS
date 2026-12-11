@@ -58,6 +58,7 @@ Dec 8 2026: FOUR nines now (36 holes). Added **Mesa Roja** (desert canyon: Rimro
 
 ## 5. Decisions (date, decision, reason)
 
+- Dec 11 2026 2:15 AM — ROOT CAUSE of the blank Cash App pay sheet: the saved casino Cash App was "dybya100" (typo for Dubya100); cash.app returns an error for a tag that does not exist, so the sheet opened blank. Saving the owner $cashtag and player sign-up now check https://cash.app/$tag and refuse a 404/410 ("doesn't exist on Cash App"); if Cash App is unreachable the save goes through.
 - Dec 11 2026 2:05 AM — normTag now accepts Cash App tags starting with a digit and strips spaces/extra $ (must contain a letter, 1-20 chars). Steve could not save Rolando tag as the casino Cash App for a test.
 - Dec 11 2026 1:20 AM — A player stuck with a $10.56 deposit (made during the cents window) could not change it: the one-open-deposit rule always returned it. Now picking a different amount cancels the waiting deposit ("replaced by player", kept in the log) and makes a new one; the same amount still returns the same code.
 - Dec 11 2026 1:15 AM — Odd-cents amounts removed: with cash.app/$tag/20.37 the Cash App pay sheet opened blank and closed. Deposits are whole dollars again (link cash.app/$tag/20, the karaoke format); the short FC note code stays.

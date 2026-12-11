@@ -3,7 +3,8 @@
 const { startServer } = require('./server.js');
 let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; console.log('FAIL', m); } };
 (async () => {
-  const s = await startServer({ port: 0, env: { DATABASE_URL: '', CASINO_KEY: 'test-key', ALLOWED_ORIGINS: '' } });
+  const fakeFetch = async u => ({ status: /nosuchtag/i.test(u) ? 404 : 200 });
+  const s = await startServer({ port: 0, fetch: fakeFetch, env: { DATABASE_URL: '', CASINO_KEY: 'test-key', ALLOWED_ORIGINS: '' } });
   const B = 'http://127.0.0.1:' + s.port, K = { 'x-casino-key': 'test-key' };
   const post = (u, b, h) => fetch(B + u, { method: 'POST', headers: Object.assign({ 'content-type': 'application/json' }, h || {}), body: JSON.stringify(b) }).then(async r => Object.assign(await r.json(), { status: r.status }));
   const get = (u, h) => fetch(B + u, { headers: h || {} }).then(async r => Object.assign(await r.json(), { status: r.status }));
@@ -11,6 +12,7 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   ok((await get('/casino/config')).cash === false, 'cash off by default');
   ok((await post('/casino/cash/signup', who)).status === 403, 'sign-up refused while off');
   const on = await post('/casino/admin/settings', { cash: true }, K); ok(on.settings.cash === true && /^[A-Z2-9]{6}$/.test(on.settings.joinCode), 'owner turns cash on; sign-up code made');
+  ok((await post('/casino/admin/settings', { ownerTag: '$NoSuchTag1' }, K)).status === 400, 'a $cashtag that does not exist on Cash App is refused');
   ok((await post('/casino/admin/settings', { ownerTag: '$FrontierCasino' }, K)).settings.ownerTag === 'FrontierCasino', 'owner sets $cashtag in My Apps');
   ok((await post('/casino/admin/settings', { rtp: 0.9 }, K)).settings.cash === true, 'payout change keeps cash on');
   const code = (await get('/casino/admin/cash', K)).joinCode; ok(code === on.settings.joinCode, 'admin sees sign-up code');
@@ -19,6 +21,7 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   ok((await post('/casino/cash/signup', Object.assign({}, W, { adult: false }))).status === 400, 'must confirm age');
   ok((await post('/casino/cash/signup', Object.assign({}, W, { code: 'AAAAAA' }))).status === 400, 'wrong sign-up code');
   ok((await post('/casino/cash/signup', Object.assign({}, W, { cashtag: '' }))).status === 400, 'Cash App $cashtag required');
+  ok((await post('/casino/cash/signup', Object.assign({}, W, { cashtag: '$NoSuchTag9' }))).status === 400, 'player $cashtag must exist on Cash App');
   ok((await post('/casino/cash/signup', Object.assign({}, W, { cashtag: '$frontiercasino' }))).status === 400, "player can't use the casino's own Cash App");
   ok((await post('/casino/cash/signup', Object.assign({}, W, { amount: 300 }))).status === 400, 'first deposit at least $5');
   const v = await post('/casino/cash/signup', W); ok(v.t && v.player.mode === 'cash' && v.player.cashtag === 'RioPlayer' && v.player.phone4 === '0142', 'signed up');
