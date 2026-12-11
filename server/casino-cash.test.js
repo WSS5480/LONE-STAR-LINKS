@@ -22,7 +22,7 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   ok((await post('/casino/cash/signup', Object.assign({}, W, { cashtag: '$frontiercasino' }))).status === 400, "player can't use the casino's own Cash App");
   ok((await post('/casino/cash/signup', Object.assign({}, W, { amount: 300 }))).status === 400, 'first deposit at least $5');
   const v = await post('/casino/cash/signup', W); ok(v.t && v.player.mode === 'cash' && v.player.cashtag === 'RioPlayer' && v.player.phone4 === '0142', 'signed up');
-  ok(/^FC[A-Z2-9]{4}$/.test(v.row.code) && v.row.kind === 'first-deposit' && v.row.amount > 2000 && v.row.amount < 2100 && v.link === 'https://cash.app/$FrontierCasino/' + (v.row.amount / 100).toFixed(2), 'first deposit: short note code + its own cents');
+  ok(/^FC[A-Z2-9]{4}$/.test(v.row.code) && v.row.kind === 'first-deposit' && v.row.amount === 2000 && v.link === 'https://cash.app/$FrontierCasino/20', 'first deposit: short note code, whole-dollar link');
   ok((await post('/casino/cash/signup', W)).status === 409, 'one account per phone');
   ok((await post('/casino/cash/login', Object.assign({}, who, { pin: '0000' }))).status === 400, 'wrong PIN');
   ok((await post('/casino/cash/login', who)).t === v.t, 'sign back in with phone + PIN');
@@ -49,7 +49,7 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   const bal0 = (await post('/casino/cash/mine', at({}))).player.balance;
   const nv = await post('/casino/cash/signup', Object.assign({}, W, { code: rf.code, phone: '9565550177', cashtag: '$Friend1' })); ok(nv.t, 'friend signs up with the share code');
   ok((await post('/casino/cash/mine', at({}))).player.balance === bal0, 'no bonus before the friend deposits');
-  const fr = (await get('/casino/admin/cash', K)).rows.find(x => x.code === nv.row.code); ok((await post('/casino/admin/cash/act', { id: fr.id, action: 'credit', received: 2000 }, K)).status === 400, 'amount must match to the cent'); await post('/casino/admin/cash/act', { id: fr.id, action: 'credit', received: fr.amount }, K);
+  const fr = (await get('/casino/admin/cash', K)).rows.find(x => x.code === nv.row.code); ok((await post('/casino/admin/cash/act', { id: fr.id, action: 'credit', received: 1500 }, K)).status === 400, 'amount must match'); await post('/casino/admin/cash/act', { id: fr.id, action: 'credit', received: fr.amount }, K);
   ok((await post('/casino/cash/mine', at({}))).player.balance === bal0 + 1000, '$10 credit after the friend first deposit');
   ok((await get('/casino/admin/cash', K)).rows.some(x => x.kind === 'referral' && /^RF-/.test(x.code) && x.status === 'credited'), 'referral bonus in the audit log');
   ok((await post('/casino/ref', at({}))).joined === 1 && (await post('/casino/ref', at({}))).earned === 1000, 'share stats');
@@ -57,7 +57,7 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   ok((await get('/casino/me?t=' + pj.t)).player.balance === 1000 && prf.link.includes('?ref='), 'play-money share gives $10 play credits');
   // books never merge; house-never-negative switch
   ok((await post('/casino/admin/settings', { noNeg: true, bank: 0 }, K)).settings.noNeg === true, 'never-negative switch on');
-  const d1 = await post('/casino/cash/deposit', at({ amount: 50000 })), d2 = await post('/casino/cash/deposit', at({ amount: 1000 })); ok(d2.again && d2.row.code === d1.row.code && d1.row.amount > 50000 && d1.row.amount < 50100, 'one open deposit at a time: same code comes back');
+  const d1 = await post('/casino/cash/deposit', at({ amount: 50000 })), d2 = await post('/casino/cash/deposit', at({ amount: 1000 })); ok(d2.again && d2.row.code === d1.row.code && d1.row.amount === 50000, 'one open deposit at a time: same code comes back');
   await post('/casino/admin/cash/act', { id: d1.row.id, action: 'credit', received: d1.row.amount }, K);
   let minHouse = 0; for (let i = 0; i < 120; i++) { const r = await post('/casino/spin', at({ bet: 500, game: ['stampede', 'mustang', 'ridge', 'reef'][i % 4] })); if (r.status === 429) { await new Promise(z => setTimeout(z, 260)); continue; } if (r.status) break;
     if (r.skill) { for (const dir of ['up', 'down']) { const a = await post('/casino/skill', at({ reel: r.skill.reel, dir })); if (a.hit) break; } }
