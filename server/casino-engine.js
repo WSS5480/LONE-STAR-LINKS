@@ -33,13 +33,15 @@ function makeSkill(def, W, evalLines) {
     return { reel: best.c, dir: best.dir, gain: lw, final: fin }; }; }
 
 function makeGame(def) {
-  const { PAY, SCAT, RETRIG, W } = def;
+  const { PAY, SCAT, RETRIG, W } = def, NR = def.rows || 4; // rows: 4 (1,024 ways) or 3 (243 ways, Lord of the Gulf)
   // one spin. free: free game; sticky: reels already locked wild (mustang free games)
   function spin(r, bet, free, k, sticky) { k = k || 1; sticky = sticky || [];
     const grid = [], mult = [], expanded = [];
     const WW = free && def.WF ? def.WF : W; // a game can use richer reels in free games
-    for (let c = 0; c < 5; c++) { const col = [], mc = []; for (let row = 0; row < 4; row++) { let s = pick(r, WW[c]); if (s === 'COIN' && col.includes('COIN')) s = pick(r, WW[c]); col.push(s); const mv = s === 'WILD' ? (free ? def.multFree : def.multBase) : null; mc.push(mv ? mv[r() < (def.multP || 0.6) ? 0 : 1] : 1); } grid.push(col); mult.push(mc); }
-    if (def.expand) for (let c = 1; c <= 3; c++) if (sticky.includes(c) || grid[c].includes('WILD')) { grid[c] = ['WILD', 'WILD', 'WILD', 'WILD']; mult[c] = [1, 1, 1, 1]; expanded.push(c); }
+    for (let c = 0; c < 5; c++) { const col = [], mc = []; for (let row = 0; row < NR; row++) { let s = pick(r, WW[c]); if (s === 'COIN' && col.includes('COIN')) s = pick(r, WW[c]); col.push(s); const mv = s === 'WILD' ? (free ? def.multFree : def.multBase) : null; mc.push(mv ? mv[r() < (def.multP || 0.6) ? 0 : 1] : 1); } grid.push(col); mult.push(mc); }
+    if (def.expand) for (let c = 1; c <= 3; c++) if (sticky.includes(c) || grid[c].includes('WILD')) { grid[c] = Array(NR).fill('WILD'); mult[c] = Array(NR).fill(1); expanded.push(c); }
+    // TRIDENT STRIKE (Lord of the Gulf free games): the sea god strikes 1-3 of reels 2-5 and they turn all WILD
+    if (free && def.strike) { const n = +pick(r, def.strike), pool = [1, 2, 3, 4]; for (let i = 0; i < n; i++) { const c = pool.splice(Math.floor(r() * pool.length), 1)[0]; grid[c] = Array(NR).fill('WILD'); mult[c] = Array(NR).fill(1); expanded.push(c); } expanded.sort(); }
     const out = evaluate(grid, mult, bet, free, k); out.expanded = expanded;
     if (def.hold && !free) out.cv = grid.map(col => col.map(s => s === 'COIN' ? coinVal(r, true) : null));
     // the symbol just above and just below each reel's window (shown peeking in; the nudge skill round moves them in)
@@ -48,7 +50,7 @@ function makeGame(def) {
   function evaluate(grid, mult, bet, free, k) { k = k || 1;
     const wins = []; let total = 0;
     for (const s of Object.keys(PAY)) { let ways = 1, mw = 1, n = 0; const cells = [];
-      for (let c = 0; c < 5; c++) { let cnt = 0, mm = 0; for (let row = 0; row < 4; row++) { const g = grid[c][row]; if (g === s || (g === 'WILD' && c > 0)) { cnt++; mm += mult[c][row]; cells.push([c, row]); } }
+      for (let c = 0; c < 5; c++) { let cnt = 0, mm = 0; for (let row = 0; row < NR; row++) { const g = grid[c][row]; if (g === s || (g === 'WILD' && c > 0)) { cnt++; mm += mult[c][row]; cells.push([c, row]); } }
         if (!cnt) break; ways *= cnt; mw *= mm / cnt; n++; }
       // ways x average multiplier is exact: the sum over combinations of the product of multipliers = product over reels of the per-reel sums
       const p = n >= 2 ? PAY[s][n - 2] : 0; if (p > 0 && grid[0].includes(s)) { const waysM = ways * mw, win = Math.round(p * bet * waysM * k); if (win > 0) { wins.push({ s, n, ways, mult: Math.round(mw * 100) / 100, win, cells: cells.filter(([c]) => c < n) }); total += win; } } }
@@ -60,7 +62,7 @@ function makeGame(def) {
   }
   // SKILL ROUND "Move the wheel" (Steve, Dec 10 2026): moving ONE reel one step up or down makes a bigger win; the player must make
   // that move (30 s, retries allowed). Moves that change the coin count, and spins with an expanded wild, don't count.
-  function shifted(grid, above, below, c, dir) { const g2 = grid.map(col => col.slice()); g2[c] = dir === 'up' ? [grid[c][1], grid[c][2], grid[c][3], below[c]] : [above[c], grid[c][0], grid[c][1], grid[c][2]]; return g2; }
+  function shifted(grid, above, below, c, dir) { const g2 = grid.map(col => col.slice()); g2[c] = dir === 'up' ? grid[c].slice(1).concat([below[c]]) : [above[c]].concat(grid[c].slice(0, -1)); return g2; }
   function nudge(res, bet, k) { if (res.expanded && res.expanded.length) return null; const coins = g => g.reduce((a, col) => a + col.filter(x => x === 'COIN').length, 0), c0 = coins(res.grid);
     const lines = g => { const e = evaluate(g, res.mult, bet, false, k); return e.total - e.scat; }, before = lines(res.grid); let best = 0, moves = [];
     for (let c = 0; c < 5; c++) for (const dir of ['up', 'down']) { if (def.expand && c >= 1 && c <= 3 && (dir === 'up' ? res.below[c] : res.above[c]) === 'WILD') continue; // a wild moving in would expand: not offered
@@ -137,7 +139,14 @@ const RIDGE = { id: 'ridge', wheel: WHEEL, name: 'RGV Sunset Ridge Wilds', multB
   SCAT: { 3: [2, 8], 4: [10, 12], 5: [50, 15] }, RETRIG: { 3: 5, 4: 8, 5: 10 },
   W: [0, 1, 2, 3, 4].map(c => Object.assign({ BULL: 6, BEAR: 6, RAM: 7, MOOSE: 8, LYNX: 9, A: 11, K: 11, Q: 12, J: 12, T: 13 }, c >= 1 && c <= 3 ? { WILD: 1.1 } : {}, { COIN: 2.4 })) };
 RIDGE.WF = RIDGE.W.map(w => w.WILD ? Object.assign({}, w, { WILD: w.WILD * 3.5 }) : w); // free games: many more multiplier wilds
-const games = { stampede: makeGame(STAMPEDE), mustang: makeGame(MUSTANG), ridge: makeGame(RIDGE) };
+// LORD OF THE GULF (Dec 11 2026, Steve's video of an underwater sea-god slot: "can you make a game this good?"). Our own god, name and art.
+// 5x3, 243 ways. 3+ sunken temples pay and start free games; in every free game the sea god's TRIDENT STRIKE turns 1-3 of reels 2-5 fully WILD.
+const GULF = { id: 'gulf', name: 'Lord of the Gulf', rows: 3, strike: { 1: 72, 2: 24, 3: 4 },
+  PAY: { SEAHORSE: [0.32, 1.6, 4, 12.8], GALLEON: [0, 0.96, 2.4, 8], AMPHORA: [0, 0.64, 1.6, 4.8], HELMET: [0, 0.512, 1.28, 3.84],
+    SCALLOP: [0, 0.256, 0.64, 1.6], CONCH: [0, 0.256, 0.64, 1.6], NAUTILUS: [0, 0.128, 0.384, 0.96], STARFISH: [0, 0.128, 0.384, 0.96] },
+  SCAT: { 3: [2, 8], 4: [8, 10], 5: [40, 12] }, RETRIG: { 3: 5, 4: 8, 5: 10 },
+  W: [0, 1, 2, 3, 4].map(c => Object.assign({ SEAHORSE: 4, GALLEON: 5, AMPHORA: 6, HELMET: 7, SCALLOP: 9, CONCH: 9, NAUTILUS: 10, STARFISH: 10 }, c >= 1 && c <= 3 ? { WILD: 2 } : {}, { COIN: 1.8 })) };
+const games = { stampede: makeGame(STAMPEDE), mustang: makeGame(MUSTANG), ridge: makeGame(RIDGE), gulf: makeGame(GULF) };
 
 // ---------------------------------------------------------------- 3x3 line game (Padre Reef Reels) ----------------------------------------
 // 3 reels x 3 rows, 5 lines (3 rows + 2 diagonals). 3 of a kind on a line pays PAY x bet x k. Three jackpot symbols:
