@@ -1,0 +1,100 @@
+// Stampede Gold casino (play money only: no real money is taken or paid). Server-side spins so the payout setting
+// and the books can't be changed from a phone. Steve sets the payout and reads the books from My Apps (admin routes,
+// signed with CASINO_KEY, which My Apps holds as APP_SECRET_CASINO).
+//   POST /casino/join {name}            -> {t, name, balance}
+//   GET  /casino/me?t=                  -> player
+//   POST /casino/buyin {t, amount}      -> play-money buy-in (BUYINS)
+//   POST /casino/cashout {t}            -> cash out the whole balance (counted as paid out)
+//   POST /casino/spin {t, bet}          -> base spin + every free game it awards + maybe a skill round
+//   POST /casino/skill {t, cell:[c,r]}  -> answer the skill round (find the wild) within SKILL_SECS
+//   GET  /casino/admin/summary          -> books, players, settings        (header x-casino-key)
+//   POST /casino/admin/settings {rtp}   -> payout for a perfect-skill player, 0.80..0.99 (header x-casino-key)
+'use strict';
+const crypto = require('crypto');
+const E = require('./casino-engine');
+const BETS = [40, 80, 120, 200, 400, 800, 2000], BUYINS = [1000, 5000, 10000, 25000, 100000];
+const SKILLED_RTP = 1.095; // perfect-skill payback at k = 1 (base 0.663 + free 0.270 + skill 0.162), 300k spins
+const SKILL_SECS = 6;
+
+function memoryDb() { const P = new Map(), L = [], cfg = {};
+  return { kind: 'memory', async init() {},
+    async cfg() { return cfg.casino || null; }, async setCfg(v) { cfg.casino = v; },
+    async create(name, t) { const p = { id: P.size + 1, name, t, balance: 0, bought: 0, cashed: 0, bet: 0, won: 0, skill_won: 0, spins: 0, created_at: new Date(), last_at: new Date() }; P.set(t, p); return { ...p }; },
+    async get(t) { const p = P.get(t); return p ? { ...p } : null; },
+    async add(t, d) { const p = P.get(t); if (!p) return null; if (d.balance < 0 && p.balance + d.balance < 0) return null; for (const k in d) p[k] += d[k]; p.last_at = new Date(); return { ...p }; },
+    async log(pid, kind, amount, after, detail) { L.push({ player_id: pid, kind, amount, balance_after: after, detail, at: new Date() }); },
+    async totals() { let o = { players: 0, bought: 0, cashed: 0, bet: 0, won: 0, skill_won: 0, spins: 0, balances: 0 }; for (const p of P.values()) { o.players++; o.bought += p.bought; o.cashed += p.cashed; o.bet += p.bet; o.won += p.won; o.skill_won += p.skill_won; o.spins += p.spins; o.balances += p.balance; } return o; },
+    async players(n) { return [...P.values()].map(p => ({ ...p, t: undefined })).sort((a, b) => (b.won - b.bet) - (a.won - a.bet)).slice(0, n); },
+    async recent(n) { return L.slice(-n).reverse(); } };
+}
+function pgDb(url) { const { Pool } = require('pg'); const local = /localhost|127\.0\.0\.1/.test(url);
+  const pool = new Pool({ connectionString: url, max: 3, ssl: local || /sslmode=disable/.test(url) ? false : { rejectUnauthorized: false } });
+  const COLS = 'id, name, balance, bought, cashed, bet, won, skill_won, spins, created_at, last_at', num = r => r && Object.assign(r, { balance: +r.balance, bought: +r.bought, cashed: +r.cashed, bet: +r.bet, won: +r.won, skill_won: +r.skill_won });
+  return { kind: 'postgres',
+    async init() {
+      await pool.query(`CREATE TABLE IF NOT EXISTS casino_players (id bigserial PRIMARY KEY, name text NOT NULL, t text UNIQUE NOT NULL, balance bigint NOT NULL DEFAULT 0,
+        bought bigint NOT NULL DEFAULT 0, cashed bigint NOT NULL DEFAULT 0, bet bigint NOT NULL DEFAULT 0, won bigint NOT NULL DEFAULT 0, skill_won bigint NOT NULL DEFAULT 0,
+        spins int NOT NULL DEFAULT 0, created_at timestamptz NOT NULL DEFAULT now(), last_at timestamptz NOT NULL DEFAULT now())`);
+      await pool.query(`CREATE TABLE IF NOT EXISTS casino_ledger (id bigserial PRIMARY KEY, player_id bigint NOT NULL, kind text NOT NULL, amount bigint NOT NULL, balance_after bigint NOT NULL, detail jsonb, at timestamptz NOT NULL DEFAULT now())`);
+      await pool.query('CREATE INDEX IF NOT EXISTS casino_ledger_at ON casino_ledger (at DESC)');
+      await pool.query('CREATE TABLE IF NOT EXISTS games_config (key text PRIMARY KEY, value jsonb NOT NULL, created_at timestamptz NOT NULL DEFAULT now())'); },
+    async cfg() { const r = await pool.query("SELECT value FROM games_config WHERE key = 'casino'"); return r.rows[0] ? r.rows[0].value : null; },
+    async setCfg(v) { await pool.query("INSERT INTO games_config (key, value) VALUES ('casino', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value", [JSON.stringify(v)]); },
+    async create(name, t) { const r = await pool.query(`INSERT INTO casino_players (name, t) VALUES ($1, $2) RETURNING ${COLS}`, [name, t]); return num(r.rows[0]); },
+    async get(t) { const r = await pool.query(`SELECT ${COLS} FROM casino_players WHERE t = $1`, [t]); return num(r.rows[0]) || null; },
+    async add(t, d) { const keys = Object.keys(d), sets = keys.map((k, i) => `${k} = ${k} + $${i + 2}`).join(', ');
+      const r = await pool.query(`UPDATE casino_players SET ${sets}, last_at = now() WHERE t = $1 AND balance + $${keys.indexOf('balance') + 2} >= 0 RETURNING ${COLS}`, [t, ...keys.map(k => d[k])]); return num(r.rows[0]) || null; },
+    async log(pid, kind, amount, after, detail) { await pool.query('INSERT INTO casino_ledger (player_id, kind, amount, balance_after, detail) VALUES ($1, $2, $3, $4, $5)', [pid, kind, amount, after, detail ? JSON.stringify(detail) : null]); },
+    async totals() { const r = await pool.query('SELECT count(*)::int AS players, coalesce(sum(bought),0) AS bought, coalesce(sum(cashed),0) AS cashed, coalesce(sum(bet),0) AS bet, coalesce(sum(won),0) AS won, coalesce(sum(skill_won),0) AS skill_won, coalesce(sum(spins),0) AS spins, coalesce(sum(balance),0) AS balances FROM casino_players');
+      const o = r.rows[0]; for (const k in o) o[k] = +o[k]; return o; },
+    async players(n) { const r = await pool.query(`SELECT ${COLS} FROM casino_players ORDER BY (won - bet) DESC LIMIT $1`, [n]); return r.rows.map(num); },
+    async recent(n) { const r = await pool.query('SELECT l.kind, l.amount, l.balance_after, l.detail, l.at, p.name FROM casino_ledger l JOIN casino_players p ON p.id = l.player_id ORDER BY l.at DESC LIMIT $1', [n]); return r.rows.map(x => Object.assign(x, { amount: +x.amount, balance_after: +x.balance_after })); } };
+}
+
+function createCasino(o) {
+  const db = o.db || (o.url ? pgDb(o.url) : memoryDb()), key = o.key || '', rand = o.rng || (() => crypto.randomInt(0, 2 ** 32) / 2 ** 32);
+  const pending = new Map(), last = new Map(); let settings = { rtp: 0.94 };
+  const k = () => settings.rtp / SKILLED_RTP;
+  const pub = p => p && ({ name: p.name, balance: p.balance, bought: p.bought, cashed: p.cashed, bet: p.bet, won: p.won, spins: p.spins });
+  const ok = (res, body) => { res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(body)); };
+  const bad = (res, code, msg) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify({ error: msg })); };
+  const body = req => new Promise(r => { let s = ''; req.on('data', d => { s += d; if (s.length > 4096) req.destroy(); }); req.on('end', () => { try { r(JSON.parse(s || '{}')); } catch (e) { r({}); } }); });
+  const admin = req => key && crypto.timingSafeEqual(Buffer.from(String(req.headers['x-casino-key'] || '').padEnd(64).slice(0, 64)), Buffer.from(key.padEnd(64).slice(0, 64)));
+  return {
+    async init() { await db.init(); const c = await db.cfg(); if (c && c.rtp) settings = c; },
+    // returns true when it handled the request
+    async handle(req, res, u) {
+      if (!u.startsWith('/casino/')) return false;
+      try {
+        if (u === '/casino/admin/summary') { if (!admin(req)) return bad(res, 403, 'key'), true;
+          const t = await db.totals(); ok(res, { settings, skilledRtp: settings.rtp, unskilledRtp: +(settings.rtp * 0.917 / SKILLED_RTP).toFixed(3), bets: BETS, buyins: BUYINS,
+            totals: Object.assign(t, { house: t.bet - t.won, rtpActual: t.bet ? +(t.won / t.bet).toFixed(4) : null }), players: await db.players(50), recent: await db.recent(40) }); return true; }
+        if (u === '/casino/admin/settings' && req.method === 'POST') { if (!admin(req)) return bad(res, 403, 'key'), true; const b = await body(req), r = +b.rtp;
+          if (!(r >= 0.8 && r <= 0.99)) return bad(res, 400, 'rtp must be 0.80 to 0.99'), true; settings = { rtp: Math.round(r * 1000) / 1000, at: new Date().toISOString() }; await db.setCfg(settings); ok(res, { settings }); return true; }
+        if (u === '/casino/me') { const t = new URL(req.url, 'http://x').searchParams.get('t'); const p = t && await db.get(t); if (!p) return bad(res, 404, 'player'), true; ok(res, { player: pub(p), bets: BETS, buyins: BUYINS, skillSecs: SKILL_SECS }); return true; }
+        if (req.method !== 'POST') return bad(res, 405, 'post'), true;
+        const b = await body(req);
+        if (u === '/casino/join') { const name = String(b.name || '').replace(/[^\w .'-]/g, '').trim().slice(0, 20); if (!name) return bad(res, 400, 'name'), true;
+          const tok = crypto.randomBytes(18).toString('base64url'), p = await db.create(name, tok); ok(res, { t: tok, player: pub(p) }); return true; }
+        const p0 = b.t && await db.get(String(b.t)); if (!p0) return bad(res, 404, 'player'), true; const t = String(b.t);
+        if (u === '/casino/buyin') { const a = +b.amount; if (!BUYINS.includes(a)) return bad(res, 400, 'amount'), true; const p = await db.add(t, { balance: a, bought: a }); await db.log(p.id, 'buyin', a, p.balance); ok(res, { player: pub(p) }); return true; }
+        if (u === '/casino/cashout') { const a = p0.balance; if (a <= 0) return bad(res, 400, 'nothing to cash out'), true; const p = await db.add(t, { balance: -a, cashed: a }); if (!p) return bad(res, 409, 'busy'), true; await db.log(p.id, 'cashout', a, p.balance); ok(res, { player: pub(p), cashed: a }); return true; }
+        if (u === '/casino/spin') { const bet = +b.bet; if (!BETS.includes(bet)) return bad(res, 400, 'bet'), true;
+          const now = Date.now(); if (now - (last.get(t) || 0) < 250) return bad(res, 429, 'slow down'), true; last.set(t, now); pending.delete(t);
+          const p1 = await db.add(t, { balance: -bet, bet, spins: 1 }); if (!p1) return bad(res, 402, 'not enough credits'), true;
+          const kk = k(), base = E.spin(rand, bet, false, kk), free = []; let left = base.fg, freeTotal = 0, n = 0;
+          while (left > 0 && n < 300) { left--; n++; const f = E.spin(rand, bet, true, kk); free.push(f); freeTotal += f.total; left += f.fg; }
+          const won = base.total + freeTotal; let p = p1; if (won > 0) p = await db.add(t, { balance: won, won });
+          let sk = null; if (base.total === 0 && !base.fg) { const q = E.skill(base.grid, base.mult, bet, kk); if (q) { pending.set(t, { cells: q.cells, gain: q.gain, exp: now + (SKILL_SECS + 1.5) * 1000 }); sk = { secs: SKILL_SECS }; } }
+          if (won >= bet * 20) await db.log(p.id, 'bigwin', won, p.balance, { bet, free: free.length });
+          ok(res, { base, free, freeTotal, won, skill: sk, player: pub(p) }); return true; }
+        if (u === '/casino/skill') { const q = pending.get(t); pending.delete(t); if (!q) return bad(res, 410, 'no skill round'), true;
+          const c = Array.isArray(b.cell) ? b.cell : [], hit = Date.now() <= q.exp && q.cells.some(([x, y]) => x === +c[0] && y === +c[1]);
+          let p = p0; if (hit) p = await db.add(t, { balance: q.gain, won: q.gain, skill_won: q.gain });
+          ok(res, { hit, cells: q.cells, win: hit ? q.gain : 0, gain: q.gain, player: pub(p) }); return true; }
+        bad(res, 404, 'not found'); return true;
+      } catch (e) { console.error('casino', u, e.message); bad(res, 500, 'server'); return true; }
+    }
+  };
+}
+module.exports = { createCasino, BETS, BUYINS, SKILLED_RTP };

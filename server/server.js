@@ -5,11 +5,13 @@
 // connect, e.g. https://rio-showdown.onrender.com ; unset = allow all, for local runs only), GOLF_ENGINE (path to golf.js),
 // VAPID_PUBLIC_KEY + VAPID_PRIVATE_KEY + VAPID_SUBJECT (Web Push turn alerts; push is off when any is missing).
 //   GET /push/key -> {key}  (the VAPID public key, or null when push is off)
+//   /casino/*  -> Stampede Gold play-money slot (see casino.js); CASINO_KEY = admin key for My Apps
 'use strict';
 const http = require('http'), path = require('path');
 const { WebSocketServer } = require('ws');
 const { makeStore } = require('./store');
 const { createRooms } = require('./rooms');
+const { createCasino } = require('./casino');
 
 function loadEngine() {
   const p = process.env.GOLF_ENGINE || path.join(__dirname, '..', 'golf.js');
@@ -43,12 +45,16 @@ async function startServer(o) {
     } catch (e) { console.error('push off:', e.message); pushKey = null; pushSend = null; }
   } else pushSend = o.pushSend || null;
   const rooms = createRooms(Object.assign({ Golf, Net, store, pushSend }, o.rooms || {}));
+  // Stampede Gold (play-money slot): own tables; admin key CASINO_KEY (My Apps holds it as APP_SECRET_CASINO)
+  const casino = createCasino({ url: env.DATABASE_URL, key: env.CASINO_KEY || '', rng: o.casinoRng });
+  await casino.init();
 
-  const server = http.createServer((req, res) => {
+  const server = http.createServer(async (req, res) => {
     const origin = req.headers.origin;
     if (origin && okOrigin(origin)) { res.setHeader('Access-Control-Allow-Origin', origin); res.setHeader('Vary', 'Origin'); }
-    if (req.method === 'OPTIONS') { res.writeHead(204, { 'Access-Control-Allow-Methods': 'GET', 'Access-Control-Allow-Headers': 'content-type' }); return res.end(); }
+    if (req.method === 'OPTIONS') { res.writeHead(204, { 'Access-Control-Allow-Methods': 'GET, POST', 'Access-Control-Allow-Headers': 'content-type, x-casino-key' }); return res.end(); }
     const u = req.url.split('?')[0];
+    if (u.startsWith('/casino/')) { if (origin && !okOrigin(origin) && !req.headers['x-casino-key']) { res.writeHead(403); return res.end(); } return void await casino.handle(req, res, u); }
     if (u === '/healthz' || u === '/') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify(Object.assign({ ok: true, store: store.kind, push: !!pushKey }, rooms.stats()))); }
     if (u === '/push/key') { res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }); return res.end(JSON.stringify({ key: pushKey })); }
     res.writeHead(404, { 'content-type': 'text/plain' }); res.end('not found');
