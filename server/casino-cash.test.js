@@ -43,6 +43,17 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   const po2 = await post('/casino/cash/payout', at({ amount: 500 })); const pr2 = (await get('/casino/admin/cash', K)).rows.find(x => x.code === po2.row.code);
   await post('/casino/admin/cash/act', { id: pr2.id, action: 'cancel', note: 'wrong tag' }, K); me = await post('/casino/cash/mine', at({})); ok(me.player.balance === 500, 'cancel refunds');
   ok((await get('/casino/admin/cash')).status === 403, 'admin needs key');
+  // referrals: share a code, $10 when the new player's first Cash App deposit is confirmed
+  const rf = await post('/casino/ref', at({})); ok(/^[A-Z2-9]{6}$/.test(rf.code) && rf.link.endsWith('?join=' + rf.code) && rf.bonus === 1000 && rf.cash, 'player gets a share code + link');
+  const bal0 = (await post('/casino/cash/mine', at({}))).player.balance;
+  const nv = await post('/casino/cash/signup', Object.assign({}, W, { code: rf.code, phone: '9565550177', cashtag: '$Friend1' })); ok(nv.t, 'friend signs up with the share code');
+  ok((await post('/casino/cash/mine', at({}))).player.balance === bal0, 'no bonus before the friend deposits');
+  const fr = (await get('/casino/admin/cash', K)).rows.find(x => x.code === nv.row.code); await post('/casino/admin/cash/act', { id: fr.id, action: 'credit' }, K);
+  ok((await post('/casino/cash/mine', at({}))).player.balance === bal0 + 1000, '$10 credit after the friend first deposit');
+  ok((await get('/casino/admin/cash', K)).rows.some(x => x.kind === 'referral' && /^RF-/.test(x.code) && x.status === 'credited'), 'referral bonus in the audit log');
+  ok((await post('/casino/ref', at({}))).joined === 1 && (await post('/casino/ref', at({}))).earned === 1000, 'share stats');
+  const pj = await post('/casino/join', { name: 'Play1' }), prf = await post('/casino/ref', { t: pj.t }); await post('/casino/join', { name: 'Play2', ref: prf.code });
+  ok((await get('/casino/me?t=' + pj.t)).player.balance === 1000 && prf.link.includes('?ref='), 'play-money share gives $10 play credits');
   // books never merge; house-never-negative switch
   ok((await post('/casino/admin/settings', { noNeg: true, bank: 0 }, K)).settings.noNeg === true, 'never-negative switch on');
   await post('/casino/admin/cash/act', { id: (await post('/casino/cash/deposit', at({ amount: 50000 }))).row.id, action: 'credit' }, K);
