@@ -24,8 +24,8 @@ const KTABS = {
   // reef: jackpots counted at their seeds; pool growth (1.5%), the Rio Link wheel and Cast the Lines come on top (see k() below). Rows 24/27 added Dec 11 2026
   // fire (Rio Firecrackers, Dec 11 2026): base pays scale with k (~0.41 x k); the firecracker hold & spin adds ~0.33 (800k-spin sims, two seeds), firecracker state carried spin to spin
   fire: [[1.0, 0.716, 0.306], [1.1, 0.757, 0.306], [1.2, 0.798, 0.306], [1.3, 0.839, 0.306], [1.4, 0.88, 0.306], [1.5, 0.921, 0.306], [1.6, 0.962, 0.306], [1.7, 1.003, 0.306]], // Dec 11 2026: colored coins feed their string (bonus ~0.306)
-  // blaze (Rio Blaze Fireball slot, Dec 11 2026): base 0.503 x k, growing fireball hold & spin ~0.227 (700k-spin sims at k 1 and 1.5)
-  blaze: [[0.8, 0.6292, 0.2265], [1.0, 0.7299, 0.2265], [1.2, 0.8306, 0.2265], [1.4, 0.9313, 0.2265], [1.6, 1.0319, 0.2265], [1.8, 1.1326, 0.2265]],
+  // blaze (Rio Blaze Fireball slot): 5x4 + 50 lines since Dec 11 2026 night (Steve's video); base 0.568 x k, growing 8-row fireball hold & spin ~0.305, bonus ~1 in 190 (150k-spin sims)
+  blaze: [[0.6, 0.6458, 0.305], [0.8, 0.7594, 0.305], [1.0, 0.8730, 0.305], [1.2, 0.9866, 0.305], [1.4, 1.1002, 0.305]],
   // gulf (Lord of the Gulf, Dec 11 2026): 243 ways, trident-strike free games ~45% of the return (400k-spin sims at k 0.8/1/1.2)
   gulf: [[0.8, 0.8222, 0.378], [1.0, 1.0286, 0.4725], [1.2, 1.2337, 0.5669]],
   dragon: [[0.95, 0.8182, 0.1808], [1.05, 0.8853, 0.1808], [1.15, 0.9524, 0.1808], [1.25, 1.0195, 0.1808], [1.35, 1.0866, 0.1808]],

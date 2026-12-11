@@ -194,16 +194,20 @@ games.reef = makeLines(REEF);
 const LINES50 = (() => { const all = []; const rec = (p) => { if (p.length === 5) { all.push(p.slice()); return; } const last = p[p.length - 1];
     for (const d of [0, -1, 1]) { const r = last + d; if (r >= 0 && r <= 2) { p.push(r); rec(p); p.pop(); } } }; for (const r0 of [1, 0, 2]) rec([r0]);
   const score = p => p.reduce((a, r, i) => a + (i ? Math.abs(r - p[i - 1]) : 0), 0); return all.sort((a, b) => score(a) - score(b)).slice(0, 50); })();
-function makeDragon(def) { const { PAY, W } = def, NC = 5, NR = 3, NL = 50;
+// 50 lines for a 5x4 window (Rio Blaze Fireball): the 4 straight rows first, then the smoothest zig-zags (each step moves at most one row), fixed order
+const LINES50_4 = (() => { const paths = []; for (let r0 = 0; r0 < 4; r0++) (function go(p) { if (p.length === 5) { paths.push(p.slice()); return; } const last = p[p.length - 1]; for (const d of [0, -1, 1]) { const r = last + d; if (r >= 0 && r < 4) { p.push(r); go(p); p.pop(); } } })([r0]);
+  const cost = p => { let c = 0; for (let i = 1; i < 5; i++) c += Math.abs(p[i] - p[i - 1]); return c; }, key = p => p.join('');
+  return paths.sort((a, b) => cost(a) - cost(b) || key(a).localeCompare(key(b))).slice(0, 50); })();
+function makeDragon(def) { const { PAY, W } = def, NC = 5, NR = def.rows || 3, NL = 50, LINES = NR === 4 ? LINES50_4 : LINES50; // rows 4: Rio Blaze Fireball (5x4, like Steve's video)
   const coinVal = (r, start) => { const H = def.hold, t = pick(r, start ? H.START : H.COIN); if (t[0] === 'v') return { kind: 'cash', v: +t.slice(1) }; return { kind: 'jack', tag: t, v: H.JP[t] }; };
   function evaluate(grid, mult, bet, free, k) { k = k || 1; const wins = []; let total = 0; const lb = bet / NL;
-    LINES50.forEach((ln, li) => { let s = null, n = 0; for (let c = 0; c < NC; c++) { const g = grid[c][ln[c]]; if (g === 'COIN') break;
+    LINES.forEach((ln, li) => { let s = null, n = 0; for (let c = 0; c < NC; c++) { const g = grid[c][ln[c]]; if (g === 'COIN') break;
         if (g === 'WILD' && c > 0) { n++; continue; } if (s === null) { s = g; n++; continue; } if (g === s) n++; else break; }
       if (!s || s === 'WILD' || n < 3 || !PAY[s]) return; const win = Math.round(PAY[s][n - 3] * lb * k); if (win > 0) { wins.push({ s, n, ways: 1, mult: 1, win, line: li, cells: ln.slice(0, n).map((r, c) => [c, r]) }); total += win; } });
     const coins = grid.reduce((a, col) => a + col.filter(x => x === 'COIN').length, 0);
     return { grid, mult: grid.map(col => col.map(() => 1)), wins, scat: 0, coins, fg: coins >= def.hold.TRIGGER ? 1 : 0, total }; }
   function spin(r, bet, free, k) { const grid = [], expanded = [];
-    for (let c = 0; c < NC; c++) { if (r() < def.STACK) { const SS = def.STACKSYM || 'DRAGON'; grid.push([SS, SS, SS]); expanded.push(c); continue; }
+    for (let c = 0; c < NC; c++) { if (r() < def.STACK) { const SS = def.STACKSYM || 'DRAGON'; grid.push(Array(NR).fill(SS)); expanded.push(c); continue; }
       const col = []; for (let row = 0; row < NR; row++) col.push(pick(r, W[c])); grid.push(col); }
     const out = evaluate(grid, null, bet, false, k); out.expanded = expanded; out.stacks = expanded.slice();
     out.cv = grid.map(col => col.map(s => s === 'COIN' ? coinVal(r, true) : null));
@@ -227,7 +231,7 @@ function makeDragon(def) { const { PAY, W } = def, NC = 5, NR = 3, NL = 50;
     const full = !open().length; let sum = full ? H.GRAND : 0; cells.forEach(c => { if (c) sum += c.v; });
     return { steps, full, coins: cells.filter(Boolean).length, total: Math.round(sum * bet) }; }
   function feature(r, bet, k, base) { if (!base.fg) return { free: [], total: 0 }; const h = hold(r, bet, k, base); return { free: [], hold: h, total: h.total }; }
-  function shifted(grid, above, below, c, dir) { const g2 = grid.map(col => col.slice()); g2[c] = dir === 'up' ? [grid[c][1], grid[c][2], below[c]] : [above[c], grid[c][0], grid[c][1]]; return g2; }
+  function shifted(grid, above, below, c, dir) { const g2 = grid.map(col => col.slice()); g2[c] = dir === 'up' ? grid[c].slice(1).concat([below[c]]) : [above[c]].concat(grid[c].slice(0, -1)); return g2; }
   function play(r, bet, k, skilled) { const base = spin(r, bet, false, k), f = feature(r, bet, k, base); return { won: (skilled ? base.total : 0) + f.total, base: base.total, free: f.total, skill: base.total, hit: base.total > 0, fg: base.fg > 0 }; }
   function rtp(n, seed, k, skilled) { const r = rng(seed || 99); let paid = 0, won = 0, base = 0, free = 0, hits = 0, fgs = 0; for (let i = 0; i < n; i++) { const p = play(r, 5000, k, skilled); paid += 5000; won += p.won; base += p.base; free += p.free; if (p.hit) hits++; if (p.fg) fgs++; }
     return { rtp: won / paid, base: base / paid, free: free / paid, hit: hits / n, fgEvery: n / Math.max(1, fgs) }; }
@@ -243,10 +247,10 @@ const DRAGON = { id: 'dragon', name: 'Dragon of the Rio', STACK: 0.1,
 games.dragon = makeDragon(DRAGON);
 // RIO BLAZE FIREBALL (Dec 11 2026, Steve's two machine videos; "call it rio blaze fireball"): 5x3, 50 lines, own RGV border-town
 // symbols, stacked guitars; 6+ fireballs start the FIREBALL HOLD & SPIN whose board grows from 3 rows to 7 (rows unlock at 8/12/16/20 fireballs).
-const BLAZE = { id: 'blaze', name: 'Rio Blaze Fireball', STACK: 0.08, STACKSYM: 'GUITAR',
+const BLAZE = { id: 'blaze', name: 'Rio Blaze Fireball', rows: 4, STACK: 0.08, STACKSYM: 'GUITAR',
   PAY: { GUITAR: [50, 200, 1000], BOOTS: [30, 100, 400], CHILI: [25, 80, 300], CACTUS: [20, 60, 200], A: [10, 30, 100], K: [10, 30, 100], Q: [8, 25, 80], J: [8, 25, 80], T: [6, 20, 60] },
-  W: [0, 1, 2, 3, 4].map(c => Object.assign({ GUITAR: 2, BOOTS: 4, CHILI: 5, CACTUS: 6, A: 9, K: 9, Q: 10, J: 10, T: 11 }, c >= 1 && c <= 3 ? { WILD: 5 } : {}, { COIN: 10 })),
-  hold: { TRIGGER: 6, P: 0.05, GRAND: 1000, JP: { mini: 10, minor: 25, major: 100 }, GROW: { ROWS: 7, UNLOCK: [8, 12, 16, 20] },
+  W: [0, 1, 2, 3, 4].map(c => Object.assign({ GUITAR: 2, BOOTS: 4, CHILI: 5, CACTUS: 6, A: 9, K: 9, Q: 10, J: 10, T: 11 }, c >= 1 && c <= 3 ? { WILD: 5 } : {}, { COIN: 6.8 })),
+  hold: { TRIGGER: 6, P: 0.05, GRAND: 1000, JP: { mini: 10, minor: 25, major: 100 }, GROW: { ROWS: 8, UNLOCK: [10, 14, 18, 22] },
     START: { v1: 30, v2: 24, v3: 16, v5: 10, v8: 6, v10: 4, v15: 2, v25: 1, mini: 1.5, minor: 0.5 },
     COIN: { v1: 30, v2: 24, v3: 16, v5: 10, v8: 6, v10: 4, v15: 2, v25: 1, mini: 2, minor: 0.8, major: 0.15 } } };
 games.blaze = makeDragon(BLAZE);

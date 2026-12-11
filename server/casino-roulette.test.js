@@ -14,10 +14,10 @@ let pass = 0, fail = 0; const T = (n, f) => Promise.resolve().then(f).then(() =>
   await T('bonus grid rules', () => { const r = E.rng(5); for (let i = 0; i < 3000; i++) { const G = RL.bonusGrid(r, 1); assert.strictEqual(G.board.length, 149); assert.strictEqual(G.board.filter(v => v === 'D').length, 8);
       const last = G.drops[G.drops.length - 1]; G.drops.slice(0, -1).forEach(d => assert(d.double)); if (!last.double) assert.strictEqual(G.x, Math.min(2500, G.board[last.i] * G.m)); assert(G.x <= 2500 && G.x >= 30); } });
   await T('blaze growing hold', () => { const G = E.games.blaze, r = E.rng(8); let n = 0, grew = 0;
-    for (let i = 0; i < 40000 && n < 150; i++) { const b = G.spin(r, 5000, false, 1); if (!b.fg) continue; n++; const h = G.hold(r, 5000, 1, b); assert(h.grow); assert.strictEqual(h.steps[0].cells.length, 35);
-      const c0 = h.steps[0].cells.filter(Boolean).length; assert.strictEqual(c0, b.coins); h.steps[0].cells.forEach((c, j) => { if (c) assert(j >= 20); });
-      for (let j = 1; j < h.steps.length; j++) { const st = h.steps[j], pv = h.steps[j - 1]; assert.strictEqual(st.left, st.add.length ? 3 : pv.left - 1); st.add.forEach(x => assert(x >= (7 - pv.rows) * 5)); }
-      const cnt = h.steps[h.steps.length - 1].cells.filter(Boolean).length; [8, 12, 16, 20].forEach((u, q) => { if (cnt >= u) assert(h.rows >= 4 + q); }); if (h.rows > 3) grew++; }
+    for (let i = 0; i < 40000 && n < 150; i++) { const b = G.spin(r, 5000, false, 1); if (!b.fg) continue; n++; const h = G.hold(r, 5000, 1, b); assert(h.grow); assert.strictEqual(h.steps[0].cells.length, 40);
+      const c0 = h.steps[0].cells.filter(Boolean).length; assert.strictEqual(c0, b.coins); h.steps[0].cells.forEach((c, j) => { if (c) assert(j >= 20); }); // 8 rows x 5, reels are rows 4-7
+      for (let j = 1; j < h.steps.length; j++) { const st = h.steps[j], pv = h.steps[j - 1]; assert.strictEqual(st.left, st.add.length ? 3 : pv.left - 1); st.add.forEach(x => assert(x >= (8 - pv.rows) * 5)); }
+      const cnt = h.steps[h.steps.length - 1].cells.filter(Boolean).length; [10, 14, 18, 22].forEach((u, q) => { if (cnt >= u) assert(h.rows >= 5 + q); }); if (h.rows > 4) grew++; }
     assert(n >= 100 && grew > 10); });
   await T('payback near table', () => { const p = RL.payback(1, 8000, E.rng(77)); assert(Math.abs(p.perfect - 0.9876) < 0.04, p.perfect); });
   // route
