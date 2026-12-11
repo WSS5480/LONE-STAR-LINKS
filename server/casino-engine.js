@@ -199,7 +199,18 @@ function makeDragon(def) { const { PAY, W } = def, NC = 5, NR = 3, NL = 50;
     const out = evaluate(grid, null, bet, false, k); out.expanded = expanded; out.stacks = expanded.slice();
     out.cv = grid.map(col => col.map(s => s === 'COIN' ? coinVal(r, true) : null));
     out.above = W.map(w => pick(r, w)); out.below = W.map(w => pick(r, w)); out.jack = []; return out; }
-  function hold(r, bet, k, base) { const H = def.hold, N = NC * NR, cells = Array(N).fill(null), steps = [], mark = Array(N).fill(1);
+  // Rio Blaze Fireball (Dec 11 2026, from Steve's machine videos): the hold & spin board grows. 5 wide, the 3 reel rows open plus
+  // up to 4 locked rows on top; each locked row opens once enough fireballs are on the board (H.GROW.UNLOCK). Cells are row-major on a
+  // 7-row board (row 0 = top); the reels are rows 4-6. 3 spins, reset by every new fireball; fill all 35 for the GRAND.
+  function growHold(r, bet, k, base) { const H = def.hold, G = H.GROW, R7 = G.ROWS, N = NC * R7, cells = Array(N).fill(null), steps = []; let rows = NR;
+    const open = () => { const o = []; for (let i = (R7 - rows) * NC; i < N; i++) if (!cells[i]) o.push(i); return o; }, cnt = () => cells.filter(Boolean).length;
+    const unlock = () => { let u = 0; while (rows < R7 && cnt() >= G.UNLOCK[rows - NR]) { rows++; u++; } return u; }, snap = () => cells.map(c => c ? { kind: c.kind, v: c.v, tag: c.tag, m: 1 } : null);
+    const add0 = []; base.grid.forEach((col, c) => col.forEach((sy, row) => { if (sy === 'COIN') { const i = (R7 - NR + row) * NC + c; cells[i] = Object.assign({}, (base.cv && base.cv[c][row]) || coinVal(r, true)); add0.push(i); } }));
+    steps.push({ add: add0, left: 3, rows, unlocked: unlock(), cells: snap() }); steps[0].rows = rows; let left = 3, guard = 0;
+    while (left > 0 && open().length && guard++ < 300) { left--; const add = []; for (const i of open()) if (r() < H.P) { cells[i] = coinVal(r, false); add.push(i); } if (add.length) left = 3; const u = unlock(); steps.push({ add, left, rows, unlocked: u, cells: snap() }); }
+    const full = cells.every(Boolean); let sum = full ? H.GRAND : 0; cells.forEach(c => { if (c) sum += c.v; });
+    return { grow: true, steps, rows, need: G.UNLOCK, cols: NC, maxRows: R7, full, coins: cnt(), total: Math.round(sum * bet) }; }
+  function hold(r, bet, k, base) { if (def.hold.GROW) return growHold(r, bet, k, base); const H = def.hold, N = NC * NR, cells = Array(N).fill(null), steps = [], mark = Array(N).fill(1);
     const open = () => cells.map((c, i) => c ? -1 : i).filter(i => i >= 0), snap = () => cells.map(c => c ? { kind: c.kind, v: c.v, tag: c.tag, m: 1 } : null);
     const add0 = []; base.grid.forEach((col, c) => col.forEach((s, row) => { if (s === 'COIN') { const i = c * NR + row; cells[i] = Object.assign({}, (base.cv && base.cv[c][row]) || coinVal(r, true)); add0.push(i); } }));
     steps.push({ add: add0, marks: mark.slice(), left: 3, cells: snap() }); let left = 3, guard = 0;
@@ -221,6 +232,15 @@ const DRAGON = { id: 'dragon', name: 'Dragon of the Rio', STACK: 0.1,
     START: { v1: 30, v2: 24, v3: 16, v5: 10, v8: 6, v10: 4, v15: 2, v25: 1, mini: 1.5, minor: 0.5 },
     COIN: { v1: 30, v2: 24, v3: 16, v5: 10, v8: 6, v10: 4, v15: 2, v25: 1, mini: 2, minor: 0.8, major: 0.15 } } };
 games.dragon = makeDragon(DRAGON);
+// RIO BLAZE FIREBALL (Dec 11 2026, Steve's two machine videos; "call it rio blaze fireball"): 5x3, 50 lines, own RGV border-town
+// symbols, stacked guitars; 6+ fireballs start the FIREBALL HOLD & SPIN whose board grows from 3 rows to 7 (rows unlock at 8/12/16/20 fireballs).
+const BLAZE = { id: 'blaze', name: 'Rio Blaze Fireball', STACK: 0.08, STACKSYM: 'GUITAR',
+  PAY: { GUITAR: [50, 200, 1000], BOOTS: [30, 100, 400], CHILI: [25, 80, 300], CACTUS: [20, 60, 200], A: [10, 30, 100], K: [10, 30, 100], Q: [8, 25, 80], J: [8, 25, 80], T: [6, 20, 60] },
+  W: [0, 1, 2, 3, 4].map(c => Object.assign({ GUITAR: 2, BOOTS: 4, CHILI: 5, CACTUS: 6, A: 9, K: 9, Q: 10, J: 10, T: 11 }, c >= 1 && c <= 3 ? { WILD: 5 } : {}, { COIN: 10 })),
+  hold: { TRIGGER: 6, P: 0.05, GRAND: 1000, JP: { mini: 10, minor: 25, major: 100 }, GROW: { ROWS: 7, UNLOCK: [8, 12, 16, 20] },
+    START: { v1: 30, v2: 24, v3: 16, v5: 10, v8: 6, v10: 4, v15: 2, v25: 1, mini: 1.5, minor: 0.5 },
+    COIN: { v1: 30, v2: 24, v3: 16, v5: 10, v8: 6, v10: 4, v15: 2, v25: 1, mini: 2, minor: 0.8, major: 0.15 } } };
+games.blaze = makeDragon(BLAZE);
 
 // ---------------------------------------------------------------- RIO FIRECRACKERS (Dec 11 2026, Steve: "Build this one exactly the same with the
 // fireworks and bonuses" — from his video of a firecracker hold & spin game; our own names, art and numbers) ------------------------------

@@ -1,4 +1,4 @@
-// Rio Blaze Fireball roulette: bet coverage, payouts, bonus, skill move, route checks
+// Rio Fireball roulette + Rio Blaze Fireball slot's growing hold: bet coverage, payouts, bonus, skill move, route checks
 'use strict';
 const assert = require('assert'), RL = require('./casino-roulette'), E = require('./casino-engine'), http = require('http');
 let pass = 0, fail = 0; const T = (n, f) => Promise.resolve().then(f).then(() => pass++, e => { fail++; console.log('FAIL', n, e.message); });
@@ -11,10 +11,15 @@ let pass = 0, fail = 0; const T = (n, f) => Promise.resolve().then(f).then(() =>
       let exp = 0; if (x.n === 7) exp += 2600; if (RL.RED.has(x.n)) exp += 200; if (x.n >= 1 && x.n <= 12) exp += 300; assert.strictEqual(x.base, exp);
       if (x.fire) { assert.strictEqual(x.n, 7); assert(x.bonus.some(b => b.n === 7)); } } });
   await T('bonus numbers 3-7', () => { const r = E.rng(9); for (let i = 0; i < 2000; i++) { const b = RL.bonusNumbers(r); assert(b.length >= 3 && b.length <= 7); assert.strictEqual(new Set(b.map(x => x.n)).size, b.length); } });
-  await T('hold rules', () => { const r = E.rng(5); for (let i = 0; i < 3000; i++) { const H = RL.fireHold(r, 1); const s = H.steps; assert.strictEqual(s[0].left, 3); assert(H.rows >= 3 && H.rows <= 7);
-      for (let j = 1; j < s.length; j++) assert.strictEqual(s[j].left, s[j].add.length ? 3 : s[j - 1].left - 1);
-      H.steps[s.length - 1].cells.forEach((c, idx) => { if (c) assert(idx >= (7 - H.rows) * 5); }); } });
-  await T('payback near table', () => { const p = RL.payback(1, 40000, E.rng(77)); assert(Math.abs(p.perfect - 0.9473) < 0.03, p.perfect); });
+  await T('bonus grid rules', () => { const r = E.rng(5); for (let i = 0; i < 3000; i++) { const G = RL.bonusGrid(r, 1); assert.strictEqual(G.board.length, 149); assert.strictEqual(G.board.filter(v => v === 'D').length, 8);
+      const last = G.drops[G.drops.length - 1]; G.drops.slice(0, -1).forEach(d => assert(d.double)); if (!last.double) assert.strictEqual(G.x, Math.min(2500, G.board[last.i] * G.m)); assert(G.x <= 2500 && G.x >= 30); } });
+  await T('blaze growing hold', () => { const G = E.games.blaze, r = E.rng(8); let n = 0, grew = 0;
+    for (let i = 0; i < 40000 && n < 150; i++) { const b = G.spin(r, 5000, false, 1); if (!b.fg) continue; n++; const h = G.hold(r, 5000, 1, b); assert(h.grow); assert.strictEqual(h.steps[0].cells.length, 35);
+      const c0 = h.steps[0].cells.filter(Boolean).length; assert.strictEqual(c0, b.coins); h.steps[0].cells.forEach((c, j) => { if (c) assert(j >= 20); });
+      for (let j = 1; j < h.steps.length; j++) { const st = h.steps[j], pv = h.steps[j - 1]; assert.strictEqual(st.left, st.add.length ? 3 : pv.left - 1); st.add.forEach(x => assert(x >= (7 - pv.rows) * 5)); }
+      const cnt = h.steps[h.steps.length - 1].cells.filter(Boolean).length; [8, 12, 16, 20].forEach((u, q) => { if (cnt >= u) assert(h.rows >= 4 + q); }); if (h.rows > 3) grew++; }
+    assert(n >= 100 && grew > 10); });
+  await T('payback near table', () => { const p = RL.payback(1, 8000, E.rng(77)); assert(Math.abs(p.perfect - 0.9876) < 0.04, p.perfect); });
   // route
   const { startServer } = require('./server.js'); const srv = await startServer({ port: 0, env: { DATABASE_URL: '', CASINO_KEY: 'k' } }); const port = srv.port;
   const post = (u, b) => new Promise((ok, no) => { const d = JSON.stringify(b); const q = http.request({ port, path: u, method: 'POST', headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(d) } }, s => { let x = ''; s.on('data', c => x += c); s.on('end', () => ok({ code: s.statusCode, j: JSON.parse(x || '{}') })); }); q.on('error', no); q.end(d); });

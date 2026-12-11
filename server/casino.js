@@ -12,7 +12,7 @@
 'use strict';
 const crypto = require('crypto');
 const E = require('./casino-engine');
-const RL = require('./casino-roulette'); // Rio Blaze Fireball roulette (Dec 11 2026)
+const RL = require('./casino-roulette'); // Rio Fireball roulette; Rio Blaze Fireball is the slot (games.blaze) (Dec 11 2026)
 // Money is play money counted in CENTS (Dec 10 2026, Steve: bets $0.25 to $5 in quarters; buy-in $5 minimum and up).
 const BETS = Array.from({ length: 20 }, (_, i) => 25 * (i + 1)), BUYINS = [500, 1000, 2000, 5000, 10000], BUYIN_MIN = 500, BUYIN_MAX = 100000;
 // payback measured at pay scale k (400k spins each, 1-dollar bets): [k, perfect skill, never skill]. k for a setting is read off this table.
@@ -24,9 +24,11 @@ const KTABS = {
   // reef: jackpots counted at their seeds; pool growth (1.5%), the Rio Link wheel and Cast the Lines come on top (see k() below). Rows 24/27 added Dec 11 2026
   // fire (Rio Firecrackers, Dec 11 2026): base pays scale with k (~0.41 x k); the firecracker hold & spin adds ~0.33 (800k-spin sims, two seeds), firecracker state carried spin to spin
   fire: [[1.0, 0.716, 0.306], [1.1, 0.757, 0.306], [1.2, 0.798, 0.306], [1.3, 0.839, 0.306], [1.4, 0.88, 0.306], [1.5, 0.921, 0.306], [1.6, 0.962, 0.306], [1.7, 1.003, 0.306]], // Dec 11 2026: colored coins feed their string (bonus ~0.306)
+  // blaze (Rio Blaze Fireball slot, Dec 11 2026): base 0.503 x k, growing fireball hold & spin ~0.227 (700k-spin sims at k 1 and 1.5)
+  blaze: [[0.8, 0.6292, 0.2265], [1.0, 0.7299, 0.2265], [1.2, 0.8306, 0.2265], [1.4, 0.9313, 0.2265], [1.6, 1.0319, 0.2265], [1.8, 1.1326, 0.2265]],
   dragon: [[0.95, 0.8182, 0.1808], [1.05, 0.8853, 0.1808], [1.15, 0.9524, 0.1808], [1.25, 1.0195, 0.1808], [1.35, 1.0866, 0.1808]],
-  // roulette (Rio Blaze Fireball): [k, straight-up payback with the move, without]; k scales the fireball cash values. Outside bets pay fixed odds (97.3%).
-  roulette: [[0.7,0.8848,0.1821],[0.8,0.9056,0.2029],[0.9,0.9265,0.2238],[1,0.9473,0.2446],[1.1,0.9681,0.2654],[1.2,0.9889,0.2862],[1.3,1.0096,0.3069]], // 150k-hold sims each (Dec 11 2026)
+  // roulette (Rio Fireball): [k, straight-up payback with the move, without]; k scales the fireball cash values. Outside bets pay fixed odds (97.3%).
+  roulette: [[0.4,0.8167,0.1140],[0.6,0.8736,0.1709],[0.8,0.9306,0.2279],[1.0,0.9876,0.2849],[1.2,1.0446,0.3419],[1.4,1.1016,0.3989]], // grid bonus ~89x the chip at k=1 incl. boosters (40k-grid sims x3 k, linear in k)
   reef: [[24, 0.6292, 0.0042], [27, 0.682, 0.0031], [30, 0.7501, 0.0041], [33, 0.8247, 0.0037], [36, 0.9065, 0.0033], [39, 0.994, 0.003], [42, 1.086, 0.0027]] };
 // Rio Link progressive jackpots, SHARED by every slot game (Dec 11 2026; before this only Padre Reef had pools): pools hold the prize for
 // a $1 bet (cents); a hit pays pool x bet / $1 and resets to the seed. Every bet in every game feeds them (1.5% of bets in all).
@@ -154,7 +156,7 @@ function createCasino(o) {
   // every money move and new player is reported to My Apps (/api/v1/casino-event, same shared key), which writes Activity and pushes his phone.
   // Fire-and-forget: a slow or down My Apps never slows a spin. Off when MYAPPS_URL is empty (tests) unless running on Render.
   const MYAPPS = env.MYAPPS_URL !== undefined ? String(env.MYAPPS_URL || '') : (process.env.RENDER ? 'https://my-apps-management.onrender.com' : '');
-  const $d = c => '$' + (c / 100).toFixed(2), gameName = g => g === 'roulette' ? 'Rio Blaze Fireball' : (E.games[g] || {}).name || g;
+  const $d = c => '$' + (c / 100).toFixed(2), gameName = g => g === 'roulette' ? 'Rio Fireball' : (E.games[g] || {}).name || g;
   const tell = (type, title, detail, key) => { if (!MYAPPS || !env.CASINO_KEY || !o.fetch && typeof fetch === 'undefined') return;
     try { (o.fetch || fetch)(MYAPPS.replace(/\/$/, '') + '/api/v1/casino-event', { method: 'POST', headers: { 'content-type': 'application/json', 'x-casino-key': env.CASINO_KEY },
       body: JSON.stringify({ type, title: String(title).slice(0, 80), detail: String(detail || '').slice(0, 160), key: key || undefined }), signal: AbortSignal.timeout(6000) }).catch(() => {}); } catch (e) {} };
@@ -358,13 +360,10 @@ function createCasino(o) {
           if (!tot) return bad(res, 400, 'place a bet'), true; if (tot > RL_MAX) return bad(res, 400, 'table max is $' + RL_MAX / 100), true; if (Object.keys(bets).length > 60) return bad(res, 400, 'too many bets'), true;
           const now = Date.now(); if (now - (last.get(t) || 0) < 250) return bad(res, 429, 'slow down'), true; last.set(t, now); { const q = pending.get(t); if (q && now <= q.exp) return bad(res, 409, 'move the ball to finish the last win first'), true; pending.delete(t); }
           const p1 = await db.add(t, { balance: -tot, bet: tot, spins: 1 }); if (!p1) return bad(res, 402, 'not enough credits'), true;
-          const kk = Math.max(0.25, k('roulette')), pools = isCash ? jpc : jp, gkey = (isCash ? 'cash:' : '') + 'roulette';
-          const draw = () => { const R0 = RL.spin(rand, bets, kk), P = Object.assign({}, pools), hits = []; let fire = 0;
-            if (R0.fire) { const s = R0.fire.stake, take = pot => { const a = Math.round(P[pot] * s / 100); P[pot] = JP_SEED[pot]; return a; };
-              const lastC = R0.fire.steps[R0.fire.steps.length - 1].cells; lastC.forEach(c => { if (c && c.kind === 'jack') { c.pv = take(c.tag); hits.push({ pot: c.tag, amount: c.pv }); } });
-              if (R0.fire.full) { R0.fire.grandAmt = take('grand'); hits.push({ pot: 'grand', amount: R0.fire.grandAmt }); }
-              R0.fire.total = R0.fire.cashAmt + hits.reduce((a, h) => a + h.amount, 0); fire = R0.fire.total; }
-            return { R0, P, hits, all: R0.base + fire, fire }; };
+          const kk = Math.max(0.1, k('roulette')), pools = isCash ? jpc : jp, gkey = (isCash ? 'cash:' : '') + 'roulette';
+          const draw = () => { const R0 = RL.spin(rand, bets, kk), P = Object.assign({}, pools), hits = [], link = E.linkWheel(rand); let lt = 0;
+            if (link) { link.amount = Math.round(P[link.pot] * tot / 100); P[link.pot] = JP_SEED[link.pot]; lt = link.amount; hits.push({ pot: link.pot, amount: lt }); } // Rio Link Jackpot Wheel, same as every game
+            const fire = R0.fire ? R0.fire.total : 0; return { R0, P, hits, link, all: R0.base + fire + lt, fire: fire + lt }; };
           let D = draw();
           if (isCash && settings.noNeg) { const c = await db.totals('cash'), room = c.bet - c.won - (c.credited || 0) + (settings.bank || 0) + tot;
             for (let i = 0; i < 400 && D.all > room; i++) D = draw(); if (D.all > room) { let n = 0; while (D.all > 0 && n++ < 3000) D = draw(); } }
@@ -372,11 +371,11 @@ function createCasino(o) {
           Object.assign(pools, D.P); for (const x in JP_RATE) pools[x] += tot * JP_RATE[x];
           if (D.hits.length || now - lastSave > 5000) { lastSave = now; await db.setCfg(Object.assign({}, settings, { jp, jpc })); }
           const won = D.fire; let p = p1; if (won > 0) p = await db.add(t, { balance: won, won });
-          for (const j of D.hits) { await db.log(p.id, 'jackpot-' + j.pot, j.amount, p.balance, { bet: tot, game: 'roulette' }); tell('jackpot', `${p.name} won the ${j.pot.toUpperCase()} ${$d(j.amount)} in Rio Blaze Fireball`, isCash ? 'Real cash' : 'Play money'); }
+          for (const j of D.hits) { await db.log(p.id, 'jackpot-' + j.pot, j.amount, p.balance, { bet: tot, game: 'roulette' }); tell('jackpot', `${p.name} won the ${j.pot.toUpperCase()} ${$d(j.amount)} in Rio Fireball`, isCash ? 'Real cash' : 'Play money'); }
           await db.gameAdd(gkey, { bet: tot, won, spins: 1 });
           let sk = null; if (SK) { pending.set(t, { game: gkey, reel: 0, moves: [[0, SK.dir]], gain: R0.base, wins: R0.hits, exp: now + (SKILL_SECS + 2) * 1000 }); sk = { secs: SKILL_SECS, dir: SK.dir, short: SK.short, at: SK.n }; }
           if (won + R0.base >= tot * 20) await db.log(p.id, 'bigwin', won + R0.base, p.balance, { bet: tot, game: 'roulette' });
-          ok(res, { game: 'roulette', n: R0.n, idx: R0.idx, bonus: R0.bonus, hits: R0.hits, base: R0.base, fire: R0.fire, won, skill: sk, jackpots: pools, player: pub(p) }); return true; }
+          ok(res, { game: 'roulette', n: R0.n, idx: R0.idx, bonus: R0.bonus, hits: R0.hits, base: R0.base, fire: R0.fire, link: D.link, won, skill: sk, jackpots: pools, player: pub(p) }); return true; }
         // nudge answer {reel, dir:'up'|'down'}: right = paid and done; wrong = try again until the 30 s run out; {giveup} or time up = forfeit
         if (u === '/casino/skill') { const q = pending.get(t); if (!q) return bad(res, 410, 'no skill round'), true;
           if (Date.now() > q.exp || b.giveup) { pending.delete(t); ok(res, { hit: false, over: true, moves: q.moves, gain: q.gain, player: pub(p0) }); return true; }
