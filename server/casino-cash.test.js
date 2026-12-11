@@ -21,7 +21,7 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   ok((await post('/casino/cash/signup', Object.assign({}, W, { cashtag: '' }))).status === 400, 'Cash App $cashtag required');
   ok((await post('/casino/cash/signup', Object.assign({}, W, { amount: 300 }))).status === 400, 'first deposit at least $5');
   const v = await post('/casino/cash/signup', W); ok(v.t && v.player.mode === 'cash' && v.player.cashtag === 'RioPlayer' && v.player.phone4 === '0142', 'signed up');
-  ok(/^DP-/.test(v.row.code) && v.row.kind === 'first-deposit' && v.link === 'https://cash.app/$FrontierCasino/20.00', 'account made with its first Cash App deposit');
+  ok(/^DP-/.test(v.row.code) && v.row.kind === 'first-deposit' && v.link === 'https://cash.app/$FrontierCasino/20', 'account made with its first Cash App deposit');
   ok((await post('/casino/cash/signup', W)).status === 409, 'one account per phone');
   ok((await post('/casino/cash/login', Object.assign({}, who, { pin: '0000' }))).status === 400, 'wrong PIN');
   ok((await post('/casino/cash/login', who)).t === v.t, 'sign back in with phone + PIN');

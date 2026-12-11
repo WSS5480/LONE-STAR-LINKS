@@ -192,7 +192,7 @@ function createCasino(o) {
             const a = +b.amount; if (!(Number.isInteger(a) && a % 100 === 0 && a >= CASH_MIN && a <= CASH_MAX)) return bad(res, 400, 'first deposit is whole dollars, $5 to $500'), true;
             const p = await db.create(name, tok, { mode: 'cash', phone: ph, cashtag: tag, pin_hash: pinHash(pin), referred_by: rf ? rf.id : null }); await db.log(p.id, 'cash-signup', 0, 0, { cashtag: tag });
             const x = await db.cashNew({ kind: 'first-deposit', code: cashCode('DP'), player_id: p.id, name: p.name, phone: ph, cashtag: tag, amount: a }); await db.log(p.id, 'cash-deposit-request', a, 0, { code: x.code, first: true });
-            const ot = ownerTagOf(); ok(res, { t: tok, player: pub(p), row: cashPub(x), ownerTag: ot, link: ot ? `https://cash.app/$${ot}/${(a / 100).toFixed(2)}` : null }); return true; }
+            const ot = ownerTagOf(); ok(res, { t: tok, player: pub(p), row: cashPub(x), ownerTag: ot, link: ot ? `https://cash.app/$${ot}/${a / 100}` : null }); return true; }
           const p = await db.byPhone(ph); if (!p || !pinOk(pin, p.pin_hash)) { tr.n++; codes.set(ph, tr); return bad(res, 400, 'phone or PIN is wrong'), true; } codes.delete(ph);
           ok(res, { t: p.t, player: pub(p) }); return true; }
         const p0 = b.t && await db.get(String(b.t)); if (!p0) return bad(res, 404, 'player'), true; const t = String(b.t);
@@ -203,7 +203,7 @@ function createCasino(o) {
         if (u === '/casino/cash/mine') { ok(res, { rows: (await db.cashMine(p0.id)).map(cashPub), player: pub(p0) }); return true; }
         if (u === '/casino/cash/deposit') { if (!isCash) return bad(res, 400, 'not a cash account'), true; const a = +b.amount; if (!(Number.isInteger(a) && a % 100 === 0 && a >= CASH_MIN && a <= CASH_MAX)) return bad(res, 400, 'deposit is whole dollars, $5 to $500'), true;
           const x = await db.cashNew({ kind: 'deposit', code: cashCode('DP'), player_id: p0.id, name: p0.name, phone: p0.phone, cashtag: p0.cashtag, amount: a }); await db.log(p0.id, 'cash-deposit-request', a, p0.balance, { code: x.code });
-          const ot = ownerTagOf(); ok(res, { row: cashPub(x), ownerTag: ot, link: ot ? `https://cash.app/$${ot}/${(a / 100).toFixed(2)}` : null }); return true; }
+          const ot = ownerTagOf(); ok(res, { row: cashPub(x), ownerTag: ot, link: ot ? `https://cash.app/$${ot}/${a / 100}` : null }); return true; }
         if (u === '/casino/cash/payout') { if (!isCash) return bad(res, 400, 'not a cash account'), true; const a = +b.amount, tag = p0.cashtag; if (!tag) return bad(res, 400, 'no Cash App on this account'), true;
           if (!(Number.isInteger(a) && a >= CASH_MIN && a <= p0.balance)) return bad(res, 400, 'payout is $5 up to your balance'), true; { const q = pending.get(t); if (q && Date.now() <= q.exp) return bad(res, 409, 'finish the skill round first'), true; }
           const p = await db.add(t, { balance: -a, cashed: a }); if (!p) return bad(res, 409, 'balance changed'), true;
