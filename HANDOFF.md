@@ -1,3 +1,78 @@
+# START HERE — Casino & games session handoff (written Dec 11 2026, 7:00 PM CT)
+
+This block is the newest and wins over anything older in this file. Read it fully before touching code.
+The same block sits at the top of HANDOFF.md in both repos: RIO-SHOWDOWN (site) and LONE-STAR-LINKS (games server).
+
+## A. Who and how
+- Steve (Walter Steven Smith) dictates by voice on his phone; terse. Replies phone-length, answer first, numbered items he can answer by number.
+- The session holder is the manager AND coder for: Frontier Casino slots, Rio Fireball roulette, Buzz Bites, Golf (Lone Star Links), Hold the Fort, Rio Showdown. Only spawn agents for big jobs (credit burn); all agents on Opus 5.5.
+- "Always ship updates" (Dec 6 + Dec 11): ship as soon as checks pass, then tell him. This replaces the older "wait for ship it" lines further down in this file.
+- Update HANDOFF.md in the same commit as every change (date, his words, what changed, why).
+- Keep working when he interjects unless he says "stop".
+- Include the Canva "Open generated image" links for any images generated in a turn.
+- End EVERY reply with these links:
+  Rio Blaze Fireball https://rio-showdown.onrender.com/slots/play.html?g=blaze
+  Dragon of the Rio https://rio-showdown.onrender.com/slots/play.html?g=dragon
+  Lord of the Gulf https://rio-showdown.onrender.com/slots/play.html?g=gulf
+  Rio Firecrackers https://rio-showdown.onrender.com/slots/play.html?g=fire
+  Rio Fireball https://rio-showdown.onrender.com/slots/roulette.html
+  Frontier Casino https://rio-showdown.onrender.com/slots/
+  Buzz Bites https://rio-showdown.onrender.com/bees/
+  Golf https://rio-showdown.onrender.com/golf/
+  Hold the Fort https://rio-showdown.onrender.com/fort/
+  Rio Showdown https://rio-showdown.onrender.com
+  Golf repo https://github.com/WSS5480/LONE-STAR-LINKS
+  My Apps https://my-apps-management.onrender.com/
+  Dev Billing https://dev-billing.onrender.com
+
+## B. Hard rules (never break)
+1. Never use real game names, logos or art: Golden Tee, Rampart, PopStroke, Buffalo / Buffalo Wilds, Offshore Angler, Hungry Bees, Dragon Emperor, Ultimate Fast Cash, Lightning Link, Crazy Chickens, Ultimate Fire Link, Fireball Roulette (Evolution), Gods of Olympus. Our names only: Stampede Gold, Mustang Wilds, RGV Sunset Ridge, Padre Reef Reels, Dragon of the Rio, Rio Firecrackers, Rio Blaze Fireball, Rio Fireball (roulette), Lord of the Gulf, Buzz Bites. New names go on the attorney list for David Solis.
+2. Never show secrets in chat: the Scenario key (lives only at C:\Users\steve\Documents\Rio Showdown Art\scenario-key.txt), DATABASE_URL, CASINO_KEY / APP_SECRET_CASINO.
+3. Cash play stays OFF until the owner switch is on. Free credits / share & earn are credited, never "won".
+4. PC access: only the granted folder (Documents\Rio Showdown Art). Downloads on his PC need his OK (he approved art downloads, "1a and 1b").
+5. Flag for David: skill vs chance (roulette = chance + skill move; bonuses pay with no move), "Rio Fireball" being close to Evolution's "Fireball Roulette", Cash App terms.
+6. Game standards list (section "Standards for every game build" below): own look per game, Canva art, Vegas-quality bonuses, own music, shared Rio Link jackpots, skill move on every regular win, phone + PIN, full-screen phone layout, payouts explained.
+
+## C. Where things live
+- Site repo RIO-SHOWDOWN (github.com/WSS5480/RIO-SHOWDOWN), Render static site srv-dcaej7t9el5s739537jg.
+  Working copy of the slot files: /home/claude/slots/site (slots.js, play.html, roulette.html, roulette.js, index.html, art/). Ship = copy changed files into slots_site/ (art into slots_site/art/) of a clone (/tmp/rio-ship), run `node build.js`, commit, push main.
+- Games server repo LONE-STAR-LINKS (/home/claude/lone-star-links, code in server/), Render web service srv-dcb1is2vcj2c73bmkg20. Push: `git -c push.negotiate=true push -q origin HEAD:main`. Run `npm test` in server/ first (last run: all suites pass, 0 failed).
+- Render workspace tea-d9vtr0u1egvs73fd7de0. Verify each ship with Render list_deploys (status live, right commit).
+- Commit trailer:
+  Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+  Claude-Session: https://claude.ai/code/session_01GQBUzUWaVYmdwXpRLQC3PS
+
+## D. How the casino is built
+- One page per slot: play.html?g=<id> driven by GAMES config in slots.js (art, rows, help, theme). Server math in server/casino-engine.js (makeGame for ways games, makeDragon for line + hold & spin games), routes in server/casino.js, roulette in server/casino-roulette.js.
+- Rows (checked against the real machines Dec 11): Stampede / Mustang / Ridge 5x4 (1,024 ways); Rio Blaze Fireball 5x4, 50 lines, bonus board grows to 8 rows (unlock at 10/14/18/22 fireballs); Dragon, Firecrackers 5x3, 50 lines; Lord of the Gulf 5x3, 243 ways; Padre Reef 3x3, 5 lines.
+- Payback: KTABS in casino.js, rows [k, perfect-skill RTP, no-skill RTP]; k read at setting − 0.015 − LINK_COST. Re-simulate after any pay / weight change.
+- Shared panel template on every game: MENU | CREDIT | WIN | BET | BET CHANGE, AUTO + SPIN (body.dcab block, showMenu/showBetPick).
+- Rio Link jackpots shared by all slots (GRAND/MAJOR/MINOR/MINI).
+- Layout: fitApp() grows reels into spare height (--rh); Blaze uses flFit() + real cell height in cellH() so exactly 4 rows show on every screen (fixed Dec 11 after his tablet screenshot).
+
+## E. Art pipeline (read before making art)
+- Scenario is OUT of credits (1496/1500) — gen.ps1 returns 429. Needs a plan top-up if he wants it.
+- Canva generate-image gives 200px previews only. Full size: scratch Canva design DAHdd-wVVqA (58+ pages): read-design open_transaction → edit-design add_page → read design_content for new page ids → insert_fill per page → commit → export-design png → write `name|url` lines to $HOME/mnt/Rio Showdown Art/dl.txt with device_bash → run C:\Users\steve\Documents\Rio Showdown Art\dl.ps1 via desktop-commander start_process (saves cv_<name>.png, skips existing) → device_stage_files → /mnt/user-data/uploads/Rio Showdown Art/cv_*.png → process with /tmp/art2/proc.py / proc2.py (PIL: 512px webp symbols, bg resize, lum / flood key).
+- Canva create-design (AI) has a quota and misspells logo text; generate-image has cooldowns.
+
+## F. Local testing
+- Site: `setsid nohup python3 -m http.server 8765` in /home/claude/slots/site. Forced server wrappers on :8899: /tmp/forcedF.js (blaze bonus), /tmp/forcedG.js (gulf), /tmp/forcedR.js (roulette). Pages read window.__API.
+- Playwright: `NODE_PATH=$(npm root -g) node <script>`. Scripts: /tmp/fl1.js (blaze bonus), /tmp/fk2.js, /tmp/fk3.js, /tmp/fk4.js (firecrackers screens; fill is out of FULL 63), /tmp/gl1.js, /tmp/rt1.js, /tmp/fe2e.js.
+- Always check phone 393x852 AND wide/tablet 1146x808 (he plays on both). The /tmp files and servers vanish when the cloud box restarts; restart servers before testing.
+
+## G. Where today ended (Dec 11 2026, ~7 PM CT)
+- Rio Blaze Fireball: rebuilt to his video (plaques, open 5x4 reels, growing 8-row fireball board, WINNER plaque); reel window fixed to 4 full rows on every screen. Live.
+- Rio Firecrackers, from his video ScreenRecording_12-11-2026_14-53-44_1.mp4 in uploads: red cabinet + page, big GRAND/MAJOR plaques, four tall strings (fkSVG in slots.js: braided glossy cracker tubes in the string color, round gold medallion + dragon head, colored light beam behind). Fill = sparkles lighting from the TOP down; full = white-hot sparks + ACTIVE. Fire burns only at the fuse end (bottom) of each string — he rejected fire climbing upward ("starts and burns upward") and then "Now just no fire" when it was removed, so it is back at the bottom only. Live at commit 3a22f6d.
+  His last screenshot (IMG_7940, tablet) showed strings shrunk during the skill round; head/medallion now scale by vh too. Re-check on a tablet during a skill move.
+- Live commits: site 3a22f6d, games server 5d5df58.
+
+## H. Open items (numbered for Steve)
+1. Firecrackers symbols still sit on purple tiles (old art). His video has red tiles + panda/fan/bell/coin symbols. Needs new Canva full-size art (our own designs) when credits allow: fk_lion, fk_drum, fk_fan, fk_coins, fk_wild, fk_coin, fkL_A/K/Q/J/T, fk_bg, fk_bgw.
+2. Firecrackers bonus board: video shows ZONE-colored tiles with coins and "POSITIONS FILLED / SPIN REMAINING" bar — compare ours to frames 70–110 s and match.
+3. His answer still needed on free-credit cash-out rules: 1 leave as is / 2 play-through / 3 play money only.
+4. Earlier unanswered: golf short putts, next golf course, Buzz Bites extras, rotate the Scenario key, attorney list review with David.
+5. Scenario credits top-up if he wants option 1a art.
+
 # HANDOFF — Lone Star Links (working title) — original 3D arcade golf for phones
 
 Keep this file in the repo root and update it in the same commit as every change.
