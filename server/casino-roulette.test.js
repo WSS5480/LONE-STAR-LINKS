@@ -30,4 +30,8 @@ let pass = 0, fail = 0; const T = (n, f) => Promise.resolve().then(f).then(() =>
       if (x.j.skill) { assert.strictEqual(RL.WHEEL[(x.j.idx + (x.j.skill.dir === 'up' ? -1 : 1) + 37) % 37], x.j.skill.at);
         const wrong = await post('/casino/skill', { t: j.t, reel: 0, dir: x.j.skill.dir === 'up' ? 'down' : 'up' }); assert.strictEqual(wrong.j.hit, false);
         const right = await post('/casino/skill', { t: j.t, reel: 0, dir: x.j.skill.dir }); assert.strictEqual(right.j.hit, true); assert.strictEqual(right.j.player.balance, bal0 + x.j.base); done++; } } assert(done >= 3); });
+  await T('firecrackers: a fully burnt string starts the bonus', () => { const g = E.games.fire, F = E.FIRE.hold.FULL; assert.strictEqual(F, 120); const r = E.rng(5); let n = 0;
+    for (let i = 0; i < 4000 && n < 5; i++) { const b = g.spinFire(r, 100, 1, { fill: [F - 1, 0, 0, 0] }); if (b.fg) continue; const f = g.featureFire(r, 100, 1, b);
+      if (b._st.fill[0] >= F) { assert(f.hold, 'bonus started'); assert.strictEqual(f.hold.by, 'string'); assert.deepStrictEqual(f.hold.active, ['triple']); assert.deepStrictEqual(f.st.fill, [0, 0, 0, 0]); n++; }
+      else assert(!f.hold, 'no bonus without a burnt string or 6 coins'); } assert(n >= 1); });
   await srv.close(); console.log(`${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0); })();

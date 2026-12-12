@@ -287,8 +287,11 @@ function makeFire(def) { const D = makeDragon(def), H = def.hold, NC = 5, NR = 3
     return { steps, full, zones: FIRE_ZONES, active: FIRE_STR.filter((s, i) => act[i]), spins: SP, coins: cells.filter(Boolean).length, total: Math.round(sum * bet) }; }
   // spin with state: returns base + fire info; feature uses the strings that were lit going into the bonus (including ones this spin filled)
   function spinFire(r, bet, k, st) { const base = D.spin(r, bet, false, k); const L = launch(r, base, st); base.fire = { fill: L.st.fill.slice(), full: H.FULL, shots: L.shots }; base._st = L.st; return base; }
-  function featureFire(r, bet, k, base) { if (!base.fg) return { free: [], total: 0, st: base._st }; const st = base._st || fresh(), act = st.fill.map(x => x >= H.FULL);
-    const h = hold(r, bet, k, base, act); return { free: [], hold: h, total: h.total, st: fresh() }; }
+  // Dec 11 2026 (Steve: "The firecracker start from the bottom to the top. Once all burnt to the top starts the bonus"): a string that burns all
+  // the way up starts the FIRECRACKER HOLD & SPIN right away (with that string's power on), same as 6+ coins. h.by says which started it.
+  function featureFire(r, bet, k, base) { const st = base._st || fresh(), act = st.fill.map(x => x >= H.FULL), burnt = act.some(Boolean);
+    if (!base.fg && !burnt) return { free: [], total: 0, st: base._st };
+    const h = hold(r, bet, k, base, act); h.by = base.fg ? 'coins' : 'string'; return { free: [], hold: h, total: h.total, st: fresh() }; }
   function play(r, bet, k, skilled, st) { const base = spinFire(r, bet, k, st), f = featureFire(r, bet, k, base); return { won: (skilled ? base.total : 0) + f.total, base: base.total, free: f.total, hit: base.total > 0, fg: base.fg > 0, st: f.st }; }
   function rtp(n, seed, k, skilled) { const r = rng(seed || 99); let st = fresh(), paid = 0, won = 0, base = 0, free = 0, hits = 0, fgs = 0, acts = 0;
     for (let i = 0; i < n; i++) { const p = play(r, 5000, k, skilled, st); st = p.st; paid += 5000; won += p.won; base += p.base; free += p.free; if (p.hit) hits++; if (p.fg) fgs++; }
@@ -298,7 +301,7 @@ function makeFire(def) { const D = makeDragon(def), H = def.hold, NC = 5, NR = 3
 const FIRE = { id: 'fire', name: 'Rio Firecrackers', STACK: 0.06, STACKSYM: 'LION',
   PAY: { LION: [50, 200, 1000], DRUM: [30, 100, 400], FAN: [25, 80, 300], COINS: [20, 60, 200], A: [10, 30, 100], K: [10, 30, 100], Q: [8, 25, 80], J: [8, 25, 80], T: [6, 20, 60] },
   W: [0, 1, 2, 3, 4].map(c => Object.assign({ LION: 2, DRUM: 4, FAN: 5, COINS: 6, A: 10, K: 10, Q: 11, J: 11, T: 12 }, c >= 1 && c <= 3 ? { WILD: 5 } : {}, { COIN: 11 })),
-  hold: { TRIGGER: 6, FULL: 63, SW: [1, 1.6, 2.2, 3], P: 0.05, GRAND: 1000, JP: { mini: 10, minor: 25, major: 100 },
+  hold: { TRIGGER: 6, FULL: 120, SW: [1, 1.6, 2.2, 3], P: 0.05, GRAND: 1000, JP: { mini: 10, minor: 25, major: 100 },
     START: { v1: 30, v2: 24, v3: 16, v5: 10, v8: 6, v10: 4, v15: 2, v25: 1, mini: 1.5, minor: 0.5 },
     COIN: { v1: 30, v2: 24, v3: 16, v5: 10, v8: 6, v10: 4, v15: 2, v25: 1, mini: 2, minor: 0.8, major: 0.15 } } };
 games.fire = makeFire(FIRE);

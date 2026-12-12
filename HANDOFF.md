@@ -66,6 +66,8 @@ The same block sits at the top of HANDOFF.md in both repos: RIO-SHOWDOWN (site) 
   His last screenshot (IMG_7940, tablet) showed strings shrunk during the skill round; head/medallion now scale by vh too. Re-check on a tablet during a skill move.
 - Live commits: site 3a22f6d, games server 5d5df58.
 
+- 7:10 PM CT, Steve: "The firecracker start from the bottom to the top. Once all burnt to the top starts the bonus." Strings now burn from the BOTTOM up (fire at the burn line, crackers below it charred). A string burnt to the top STARTS the Firecracker Hold & Spin right away with that string's power on (featureFire: h.by = 'string' | 'coins'; banner "BURNT TO THE TOP!"). To keep payback the same, a string now takes 120 fireworks (FIRE.hold.FULL 63 -> 120); KTAB fire redone from 1.6M-spin sims (base 0.408 x k, bonus 0.333). Test in casino-roulette.test.js. Fire flames also fixed for scaled pages (fireLoop converts screen rects by the #fstr scale).
+
 ## H. Open items (numbered for Steve)
 1. Firecrackers symbols still sit on purple tiles (old art). His video has red tiles + panda/fan/bell/coin symbols. Needs new Canva full-size art (our own designs) when credits allow: fk_lion, fk_drum, fk_fan, fk_coins, fk_wild, fk_coin, fkL_A/K/Q/J/T, fk_bg, fk_bgw.
 2. Firecrackers bonus board: video shows ZONE-colored tiles with coins and "POSITIONS FILLED / SPIN REMAINING" bar — compare ours to frames 70–110 s and match.
