@@ -102,6 +102,7 @@ function pgDb(url) { const { Pool } = require('pg'); const local = /localhost|12
       await pool.query(`CREATE TABLE IF NOT EXISTS casino_spins (id bigserial PRIMARY KEY, player_id bigint NOT NULL, game text NOT NULL, mode text NOT NULL DEFAULT 'play', bet bigint NOT NULL,
         won bigint NOT NULL DEFAULT 0, gain bigint NOT NULL DEFAULT 0, skill_paid bigint NOT NULL DEFAULT 0, bonus text, balance_after bigint NOT NULL DEFAULT 0, at timestamptz NOT NULL DEFAULT now())`);
       await pool.query('CREATE INDEX IF NOT EXISTS casino_spins_player ON casino_spins (player_id, id DESC)');
+      await pool.query('CREATE TABLE IF NOT EXISTS casino_pending (t text PRIMARY KEY, q jsonb NOT NULL, at timestamptz NOT NULL DEFAULT now())'); // open skill rounds (survive a restart)
       await pool.query('CREATE TABLE IF NOT EXISTS games_config (key text PRIMARY KEY, value jsonb NOT NULL, created_at timestamptz NOT NULL DEFAULT now())');
       const mk = await pool.query("INSERT INTO games_config (key, value) VALUES ('casino_creditfix', 'true') ON CONFLICT (key) DO NOTHING RETURNING key");
       if (mk.rows.length) await pool.query("UPDATE casino_players p SET won = p.won - s.x, credited = p.credited + s.x FROM (SELECT player_id, sum(amount) AS x FROM casino_ledger WHERE kind IN ('owner-promo', 'referral-bonus') GROUP BY player_id) s WHERE p.id = s.player_id");
@@ -121,6 +122,9 @@ function pgDb(url) { const { Pool } = require('pg'); const local = /localhost|12
     async byRef(code) { const r = await pool.query(`SELECT ${COLS} FROM casino_players WHERE ref_code = $1`, [code]); return num(r.rows[0]) || null; },
     async refStats(id) { const a = await pool.query('SELECT count(*)::int AS n FROM casino_players WHERE referred_by = $1', [id]); const b2 = await pool.query("SELECT coalesce(sum(amount),0) AS e FROM casino_ledger WHERE player_id = $1 AND kind = 'referral-bonus'", [id]); return { joined: a.rows[0].n, earned: +b2.rows[0].e }; },
     async getFire(id) { const r = await pool.query('SELECT st FROM casino_fire WHERE player_id = $1', [id]); return r.rows[0] ? r.rows[0].st : null; },
+    async pendGet(t) { const r = await pool.query('SELECT q FROM casino_pending WHERE t = $1', [t]); return r.rows[0] ? r.rows[0].q : null; },
+    async pendSet(t, q) { await pool.query('INSERT INTO casino_pending (t, q) VALUES ($1, $2) ON CONFLICT (t) DO UPDATE SET q = EXCLUDED.q, at = now()', [t, JSON.stringify(q)]); },
+    async pendDel(t) { await pool.query('DELETE FROM casino_pending WHERE t = $1', [t]); },
     async spinAdd(x) { const r = await pool.query('INSERT INTO casino_spins (player_id, game, mode, bet, won, gain, bonus, balance_after) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id', [x.player_id, x.game, x.mode, x.bet, x.won, x.gain, x.bonus, x.balance_after]); return +r.rows[0].id; },
     async spinSkill(id, gain) { await pool.query('UPDATE casino_spins SET skill_paid = skill_paid + $2, balance_after = balance_after + $2 WHERE id = $1', [id, gain]); },
     async playerSpins(pid, n) { const r = await pool.query('SELECT * FROM casino_spins WHERE player_id = $1 ORDER BY id DESC LIMIT $2', [pid, n]); return r.rows.map(x => ({ ...x, id: +x.id, player_id: +x.player_id, bet: +x.bet, won: +x.won, gain: +x.gain, skill_paid: +x.skill_paid, balance_after: +x.balance_after })); },
@@ -170,7 +174,14 @@ const noteCode = () => { let r = ''; for (let i = 0; i < 4; i++) r += ABC[crypto
 
 function createCasino(o) {
   const db = o.db || (o.url ? pgDb(o.url) : memoryDb()), key = o.key || '', rand = o.rng || (() => crypto.randomInt(0, 2 ** 32) / 2 ** 32);
-  const pending = new Map(), last = new Map(), codes = new Map(); let settings = { rtp: 0.94, cash: false };
+  const last = new Map(), codes = new Map();
+  // SKILL ROUNDS SURVIVE A RESTART (Dec 12 2026, Steve: "Stampede gold error. Says to select the green arrow to win and nothing worked" — a deploy
+  // restarted the server mid-round and the in-memory round was gone, so the arrow answered 'no skill round'). Rounds are kept in Postgres too.
+  // `known` = tokens whose saved state this process already knows, so a normal spin costs no extra database reads.
+  const pendMap = new Map(), known = new Set(), pending = {
+    async get(t) { if (pendMap.has(t)) return pendMap.get(t); if (known.has(t) || !db.pendGet) return undefined; const q = await db.pendGet(t); known.add(t); if (q) pendMap.set(t, q); return q || undefined; },
+    async set(t, q) { pendMap.set(t, q); known.add(t); if (db.pendSet) await db.pendSet(t, q); },
+    async delete(t) { const had = pendMap.delete(t); if (db.pendDel && (had || !known.has(t))) await db.pendDel(t); known.add(t); } }; let settings = { rtp: 0.94, cash: false };
   const env = o.env || {}, minAge = +(env.CASINO_MIN_AGE || 21);
   // OWNER ALERTS (Dec 11 2026, Steve: "My apps I need notifications of any transactions there from downloads to cashapp payments"):
   // every money move and new player is reported to My Apps (/api/v1/casino-event, same shared key), which writes Activity and pushes his phone.
@@ -334,7 +345,7 @@ function createCasino(o) {
           tell('deposit_req', `${p0.name} is sending ${$d(amt)} by Cash App ($${p0.cashtag || '?'})`, `Note ${x.code} · confirm in My Apps when it lands`, x.code);
           const ot = ownerTagOf(); ok(res, { row: cashPub(x), ownerTag: ot, link: ot ? `https://cash.app/$${ot}/${amt / 100}` : null }); return true; }
         if (u === '/casino/cash/payout') { if (!isCash) return bad(res, 400, 'not a cash account'), true; const a = +b.amount, tag = p0.cashtag; if (!tag) return bad(res, 400, 'no Cash App on this account'), true;
-          if (!(Number.isInteger(a) && a >= CASH_MIN && a <= p0.balance)) return bad(res, 400, 'payout is $5 up to your balance'), true; { const q = pending.get(t); if (q && Date.now() <= q.exp) return bad(res, 409, 'finish the skill round first'), true; }
+          if (!(Number.isInteger(a) && a >= CASH_MIN && a <= p0.balance)) return bad(res, 400, 'payout is $5 up to your balance'), true; { const q = await pending.get(t); if (q && Date.now() <= q.exp) return bad(res, 409, 'finish the skill round first'), true; }
           const p = await db.add(t, { balance: -a, cashed: a }); if (!p) return bad(res, 409, 'balance changed'), true;
           const x = await db.cashNew({ kind: 'payout', code: cashCode('PO'), player_id: p0.id, name: p0.name, phone: p0.phone, cashtag: tag, amount: a }); await db.log(p0.id, 'cash-payout-request', a, p.balance, { code: x.code, cashtag: tag });
           tell('payout_req', `${p0.name} cashed out ${$d(a)} · pay $${tag}`, `Payout ${x.code} · pay it in Cash App from My Apps`, x.code);
@@ -343,7 +354,7 @@ function createCasino(o) {
         if (u === '/casino/buyin') { const a = +b.amount; if (!(Number.isInteger(a) && a % 100 === 0 && a >= BUYIN_MIN && a <= BUYIN_MAX)) return bad(res, 400, 'buy-in is whole dollars, $5 to $1,000'), true; const p = await db.add(t, { balance: a, bought: a }); await db.log(p.id, 'buyin', a, p.balance); tell('buyin', `${p.name} bought in ${$d(a)}`, 'Play money'); ok(res, { player: pub(p) }); return true; }
         if (u === '/casino/cashout') { const a = p0.balance; if (a <= 0) return bad(res, 400, 'nothing to cash out'), true; const p = await db.add(t, { balance: -a, cashed: a }); if (!p) return bad(res, 409, 'busy'), true; await db.log(p.id, 'cashout', a, p.balance); tell('cashout', `${p.name} cashed out ${$d(a)}`, 'Play money'); ok(res, { player: pub(p), cashed: a }); return true; }
         if (u === '/casino/spin') { const bet = +b.bet, gid = GAMES.includes(b.game) ? b.game : 'stampede', G = E.games[gid]; if (!BETS.includes(bet)) return bad(res, 400, 'bet'), true;
-          const now = Date.now(); if (now - (last.get(t) || 0) < 250) return bad(res, 429, 'slow down'), true; last.set(t, now); { const q = pending.get(t); if (q && now <= q.exp) return bad(res, 409, 'move a reel to finish the skill round first'), true; pending.delete(t); }
+          const now = Date.now(); if (now - (last.get(t) || 0) < 250) return bad(res, 429, 'slow down'), true; last.set(t, now); { const q = await pending.get(t); if (q && now <= q.exp) return bad(res, 409, 'move a reel to finish the skill round first'), true; await pending.delete(t); }
           const p1 = await db.add(t, { balance: -bet, bet, spins: 1 }); if (!p1) return bad(res, 402, 'not enough credits'), true;
           const kk = k(gid), pools = isCash ? jpc : jp, gkey = (isCash ? 'cash:' : '') + gid;
           const fst = G.fire ? await db.getFire(p1.id) : null; // Rio Firecrackers: the strings' fill going into this spin
@@ -377,14 +388,14 @@ function createCasino(o) {
           await db.gameAdd(gkey, { bet, won, spins: 1 });
           const bonus = [F.hold ? (F.hold.by === 'string' ? 'hold-string' : 'hold') : null, free && free.length ? 'free ' + free.length : null, F.wheel ? 'wheel' : null, D.link ? 'link-' + D.link.pot : null, D.fish ? 'fish' : null].concat(D.hits.map(h => 'jackpot-' + h.pot)).filter(Boolean).join(', ') || null;
           let sid = null; try { sid = await db.spinAdd({ player_id: p.id, game: gid, mode: isCash ? 'cash' : 'play', bet, won, gain: SK ? SK.gain : 0, bonus, balance_after: p.balance }); } catch (e) { console.error('spin log', e.message); }
-          let sk = null; if (SK) { pending.set(t, { game: gkey, sid, reel: SK.reel, moves: [[SK.reel, SK.dir]], gain: SK.gain, wins: SK.final.wins, exp: now + (SKILL_SECS + 2) * 1000 }); sk = { secs: SKILL_SECS, reel: SK.reel, dir: SK.dir }; } // dir shown to the player (Dec 11 2026, Steve: "Need to show direction on the win")
+          let sk = null; if (SK) { await pending.set(t, { game: gkey, sid, reel: SK.reel, moves: [[SK.reel, SK.dir]], gain: SK.gain, wins: SK.final.wins, exp: now + (SKILL_SECS + 2) * 1000 }); sk = { secs: SKILL_SECS, reel: SK.reel, dir: SK.dir }; } // dir shown to the player (Dec 11 2026, Steve: "Need to show direction on the win")
           if (won >= bet * 20) await db.log(p.id, 'bigwin', won, p.balance, { bet, game: gid, free: free.length });
           ok(res, { game: gid, base, free, hold: F.hold || null, wheel: F.wheel || null, link: D.link, fish: D.fish, freeTotal, won, skill: sk, jackWins, jackpots: pools, player: pub(p) }); return true; }
         // Rio Blaze Fireball roulette: {t, bets:{key:cents}} -> wheel stop, bonus numbers, fireball hold & spin; regular wins wait for the ball move
         if (u === '/casino/roulette') { const bets = {}; let tot = 0;
           for (const kk0 in (b.bets || {})) { const a = +b.bets[kk0]; if (!RL.cover(kk0) || !Number.isInteger(a) || a < 25 || a % 25) return bad(res, 400, 'bad bet ' + kk0), true; bets[kk0] = a; tot += a; }
           if (!tot) return bad(res, 400, 'place a bet'), true; if (tot > RL_MAX) return bad(res, 400, 'table max is $' + RL_MAX / 100), true; if (Object.keys(bets).length > 60) return bad(res, 400, 'too many bets'), true;
-          const now = Date.now(); if (now - (last.get(t) || 0) < 250) return bad(res, 429, 'slow down'), true; last.set(t, now); { const q = pending.get(t); if (q && now <= q.exp) return bad(res, 409, 'move the ball to finish the last win first'), true; pending.delete(t); }
+          const now = Date.now(); if (now - (last.get(t) || 0) < 250) return bad(res, 429, 'slow down'), true; last.set(t, now); { const q = await pending.get(t); if (q && now <= q.exp) return bad(res, 409, 'move the ball to finish the last win first'), true; await pending.delete(t); }
           const p1 = await db.add(t, { balance: -tot, bet: tot, spins: 1 }); if (!p1) return bad(res, 402, 'not enough credits'), true;
           const kk = Math.max(0.1, k('roulette')), pools = isCash ? jpc : jp, gkey = (isCash ? 'cash:' : '') + 'roulette';
           const draw = () => { const R0 = RL.spin(rand, bets, kk), P = Object.assign({}, pools), hits = [], link = E.linkWheel(rand); let lt = 0;
@@ -401,14 +412,14 @@ function createCasino(o) {
           await db.gameAdd(gkey, { bet: tot, won, spins: 1 });
           const rbon = [R0.fire ? 'fireball' : null, D.link ? 'link-' + D.link.pot : null].filter(Boolean).join(', ') || null;
           let sid = null; try { sid = await db.spinAdd({ player_id: p.id, game: 'roulette', mode: isCash ? 'cash' : 'play', bet: tot, won, gain: SK ? R0.base : 0, bonus: rbon, balance_after: p.balance }); } catch (e) { console.error('spin log', e.message); }
-          let sk = null; if (SK) { pending.set(t, { game: gkey, sid, reel: 0, moves: [[0, SK.dir]], gain: R0.base, wins: R0.hits, exp: now + (SKILL_SECS + 2) * 1000 }); sk = { secs: SKILL_SECS, dir: SK.dir, short: SK.short, at: SK.n }; }
+          let sk = null; if (SK) { await pending.set(t, { game: gkey, sid, reel: 0, moves: [[0, SK.dir]], gain: R0.base, wins: R0.hits, exp: now + (SKILL_SECS + 2) * 1000 }); sk = { secs: SKILL_SECS, dir: SK.dir, short: SK.short, at: SK.n }; }
           if (won + R0.base >= tot * 20) await db.log(p.id, 'bigwin', won + R0.base, p.balance, { bet: tot, game: 'roulette' });
           ok(res, { game: 'roulette', n: R0.n, idx: R0.idx, bonus: R0.bonus, hits: R0.hits, base: R0.base, fire: R0.fire, link: D.link, won, skill: sk, jackpots: pools, player: pub(p) }); return true; }
         // nudge answer {reel, dir:'up'|'down'}: right = paid and done; wrong = try again until the 30 s run out; {giveup} or time up = forfeit
-        if (u === '/casino/skill') { const q = pending.get(t); if (!q) return bad(res, 410, 'no skill round'), true;
-          if (Date.now() > q.exp || b.giveup) { pending.delete(t); ok(res, { hit: false, over: true, moves: q.moves, gain: q.gain, player: pub(p0) }); return true; }
+        if (u === '/casino/skill') { const q = await pending.get(t); if (!q) return bad(res, 410, 'no skill round'), true;
+          if (Date.now() > q.exp || b.giveup) { await pending.delete(t); ok(res, { hit: false, over: true, moves: q.moves, gain: q.gain, player: pub(p0) }); return true; }
           const hit = q.moves.some(([c, d]) => c === +b.reel && d === b.dir); if (!hit) { ok(res, { hit: false, retry: true, left: Math.max(0, Math.round((q.exp - 2000 - Date.now()) / 1000)) }); return true; }
-          pending.delete(t); const p = await db.add(t, { balance: q.gain, won: q.gain, skill_won: q.gain }); await db.gameAdd(q.game || 'stampede', { won: q.gain, skill_won: q.gain }); if (q.sid) try { await db.spinSkill(q.sid, q.gain); } catch (e) {}
+          await pending.delete(t); const p = await db.add(t, { balance: q.gain, won: q.gain, skill_won: q.gain }); await db.gameAdd(q.game || 'stampede', { won: q.gain, skill_won: q.gain }); if (q.sid) try { await db.spinSkill(q.sid, q.gain); } catch (e) {}
           ok(res, { hit: true, win: q.gain, moves: q.moves, wins: q.wins, player: pub(p) }); return true; }
         bad(res, 404, 'not found'); return true;
       } catch (e) { console.error('casino', u, e.message); bad(res, 500, 'server'); return true; }
