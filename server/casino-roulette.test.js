@@ -34,4 +34,12 @@ let pass = 0, fail = 0; const T = (n, f) => Promise.resolve().then(f).then(() =>
     for (let i = 0; i < 4000 && n < 5; i++) { const b = g.spinFire(r, 100, 1, { fill: [F - 1, 0, 0, 0] }); if (b.fg) continue; const f = g.featureFire(r, 100, 1, b);
       if (b._st.fill[0] >= F) { assert(f.hold, 'bonus started'); assert.strictEqual(f.hold.by, 'string'); assert.deepStrictEqual(f.hold.active, ['triple']); assert.deepStrictEqual(f.st.fill, [0, 0, 0, 0]); n++; }
       else assert(!f.hold, 'no bonus without a burnt string or 6 coins'); } assert(n >= 1); });
+  await T('player play detail: every spin recorded, skill collected, by game', async () => { const get = (u) => new Promise((ok, no) => http.get({ port, path: u, headers: { 'x-casino-key': 'k' } }, s => { let x = ''; s.on('data', c => x += c); s.on('end', () => ok({ code: s.statusCode, j: JSON.parse(x || '{}') })); }).on('error', no));
+    const k = (await post('/casino/join', { name: 'PD' })).j; await post('/casino/buyin', { t: k.t, amount: 50000 }); let n = 0, hit = 0;
+    for (let i = 0; i < 12; i++) { await new Promise(r => setTimeout(r, 260)); const x = await post('/casino/spin', { t: k.t, bet: 100, game: i % 2 ? 'fire' : 'blaze' }); if (x.code !== 200) continue; n++;
+      if (x.j.skill) { const g = await post('/casino/skill', { t: k.t, reel: x.j.skill.reel, dir: x.j.skill.dir }); if (g.j.hit) hit += g.j.win; } }
+    const me = (await get('/casino/admin/summary')).j.players.find(x => x.name === 'PD') || {}; const d = await get('/casino/admin/player?id=' + me.id); assert.strictEqual(d.code, 200, JSON.stringify(d.j));
+    assert.strictEqual(d.j.spins.length, n); assert.strictEqual(d.j.games.reduce((a, g) => a + g.spins, 0), n); assert.strictEqual(d.j.spins.reduce((a, x) => a + x.skill_paid, 0), hit);
+    assert.strictEqual(d.j.games.reduce((a, g) => a + g.won, 0), d.j.player.won, 'won by game adds up to the account'); assert(d.j.games.some(g => g.name === 'Rio Firecrackers'));
+    assert.strictEqual(d.j.player.t, undefined); assert.strictEqual((await get('/casino/admin/player?id=999999')).code, 404); });
   await srv.close(); console.log(`${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0); })();
