@@ -310,6 +310,15 @@ export function createLobby(o) {
     const mine = rows.filter(r => r.ok), turn = mine.filter(r => r.phase === 'play' && r.turn === r.you).length;
     b.textContent = !mine.length ? '2–8 players, own phones' : turn ? (turn === 1 ? '1 game: your turn' : turn + ' games: your turn') : mine.length + (mine.length === 1 ? ' game' : ' games') + ' going';
     b.parentNode.style.boxShadow = turn ? '0 0 0 3px #ffcf3f, 0 5px 0 #4b5a44' : '';
+    // ONE tap back into your game (Dec 13 2026, Steve: "Same to get back to the game"): your-turn games first, then the newest going game
+    const tb = document.getElementById('titleBtns'); if (!tb) return; const old = document.getElementById('backGame'); if (old) old.remove();
+    const going = mine.filter(r => r.phase === 'play' || r.phase === 'lobby'), at = c => (entry(c) || {}).at || 0;
+    going.sort((x, y) => ((y.phase === 'play' && y.turn === y.you) - (x.phase === 'play' && x.turn === x.you)) || at(y.code) - at(x.code));
+    const g = going[0]; if (!g) return; const myTurn = g.phase === 'play' && g.turn === g.you;
+    const btn = document.createElement('button'); btn.id = 'backGame'; btn.className = 'btn tbig'; btn.style.cssText = 'width:100%;margin:0 0 8px;background:linear-gradient(#ffe27a,#f2b51c);color:#3a2600;box-shadow:0 0 0 3px #fff3b0,0 5px 0 #8a5d00;' + (myTurn ? 'animation:bgPulse 1s ease-in-out infinite alternate;' : '');
+    btn.innerHTML = '&#9654; BACK TO ' + String(g.title || 'YOUR GAME').replace(/[<>&"]/g, '').toUpperCase() + '<small>' + (myTurn ? "it's your turn" : g.phase === 'lobby' ? 'waiting room' : (going.length > 1 ? going.length + ' games going · ' : '') + 'tap to watch') + '</small>';
+    btn.onclick = () => { exit(); enterGame(g.code); }; tb.insertBefore(btn, tb.firstChild);
+    if (!document.getElementById('bgPulseCss')) { const st = document.createElement('style'); st.id = 'bgPulseCss'; st.textContent = '@keyframes bgPulse{to{box-shadow:0 0 0 3px #fff3b0,0 0 22px #ffcf3f,0 5px 0 #8a5d00}}'; document.head.appendChild(st); }
   }
   function badge() {
     const list = games(); if (!list.length || !Net.serverUrl()) return;
@@ -321,13 +330,19 @@ export function createLobby(o) {
     if (booted) return false; booted = true;
     let q; try { q = new URLSearchParams(location.search); } catch (e) { return false; }
     const join = q.get('join'), game = q.get('game');
-    if (!join && !game) return false;
+    if (!join && !game) { checkPending(); return false; }
     try { q.delete('join'); q.delete('game'); history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q : '') + location.hash); } catch (e) {}
     if (!Net.serverUrl()) { offScreen('The game server address has not been set yet. Pass & Play works now.'); return true; }
     if (game && entry(game.toUpperCase())) enterGame(game.toUpperCase()); else inviteScreen(join || game);
     return true;
   }
-  if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', e => { const d = e.data || {}; if (d.type === 'lsl-open' && d.code) { exit(); o.home(); if (entry(d.code)) enterGame(d.code); else inviteScreen(d.code); } });
+  // one tap from an alert straight into that game (also when the app was asleep: the service worker leaves the code in 'lsl-pending')
+  function openCode(code) { if (!code) return; code = String(code).toUpperCase(); if (L.room && L.room.code === code && L.inMatch) return; exit(); o.home(); if (entry(code)) enterGame(code); else inviteScreen(code); }
+  function takePending() { if (!('caches' in window)) return Promise.resolve(null);
+    return caches.open('lsl-pending').then(c => c.match('/__lsl_open').then(r => r ? r.json().then(j => c.delete('/__lsl_open').then(() => Date.now() - (j.at || 0) < 10 * 60e3 ? j.code : null)) : null)).catch(() => null); }
+  function checkPending() { return takePending().then(code => { if (code) { openCode(code); return true; } return false; }); }
+  if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', e => { const d = e.data || {}; if (d.type === 'lsl-open' && d.code) { takePending(); openCode(d.code); } });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkPending(); });
   return {
     open() { return myGames(); },
     isHost: () => !!(L.room && L.net && L.net.info.seat === L.room.host), wagers: back => wagerScreen(back), cancel: () => L.net && L.net.cancel().catch(() => {}),
