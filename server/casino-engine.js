@@ -111,24 +111,32 @@ function makeGame(def) {
     for (let i = 0; i < n; i++) { const p = play(r, 100, k, skilled); paid += 100; won += p.won; base += p.base; free += p.free; sk += p.skill; if (p.skill) offers++; if (p.hit) hits++; if (p.fg) fgs++; if (p.won >= 1500) big++; }
     return { rtp: won / paid, base: base / paid, free: free / paid, skill: sk / paid, skillEvery: n / Math.max(1, offers), hit: hits / n, fgEvery: n / Math.max(1, fgs), bigEvery: n / Math.max(1, big) }; }
   const skillize = makeSkill(def, W, (g, m) => evaluate(g, m, 100, false, 1));
-  // GROWING REELS (Stampede Gold, Dec 13 2026 — Steve: "A real Buffalo game. Look them up and build the best", picked the growing-reels
-  // bonus). Each reel is 4 to 8 rows tall; the heights stay with the player between spins (st.h). Every ARROW that lands grows its reel
-  // one row for the next spins (more rows = more ways: 4x4x4x4x4 = 1,024 up to 8^5 = 32,768). A reel reaching 8 starts the STAMPEDE RUN:
-  // RUN free games with every reel 8 high (2x / 3x wild bison), more for each reel that hit 8 together; then every reel drops back to 4.
+  // GROWING REELS (Stampede Gold). Dec 13 2026 first version grew all 5 reels; Dec 13 2026 3:10 PM Steve: "This just expanded. Look at the
+  // real game. Make it right." Now built the way the arrow-growing buffalo games work: only the MIDDLE THREE reels grow. Each ARROW that lands
+  // grows its reel one row (4 up to MAX) and the height stays with the player between spins (st.h). Above each middle reel is its own prize
+  // at the top line; when a reel grows to the top it wins that prize and only that reel drops back to 4 (the others keep their height):
+  //   reel 2 -> STAMPEDE (cash), reel 3 -> FREE GAMES (played on the reels as they stand, reel 3 at the top), reel 4 -> BIG STAMPEDE (cash).
+  // Reels 1 and 5 are always 4 rows. Ways = 4 x h2 x h3 x h4 x 4 (1,024 up to 4 x 7 x 7 x 7 x 4 = 5,488).
   const RS = def.rise;
-  function spinRise(r, bet, k, st) { const h = st && Array.isArray(st.h) && st.h.length === 5 ? st.h.map(v => Math.max(RS.MIN, Math.min(RS.MAX, v | 0))) : Array(5).fill(RS.MIN);
-    const base = spin(r, bet, false, k, [], h), arrows = base.grid.map(col => col.filter(x => x === 'ARROW').length), grown = h.map((v, c) => Math.min(RS.MAX, v + arrows[c]));
-    const hit = grown.map((v, c) => v >= RS.MAX && h[c] < RS.MAX ? c : -1).filter(c => c >= 0) /* reels that reached 8 this spin */;
-    base.rise = { h, arrows, grown, hit }; base._st = { h: grown }; return base; }
+  function riseH(st) { return [0, 1, 2, 3, 4].map(c => RS.REELS.includes(c) && st && Array.isArray(st.h) ? Math.max(RS.MIN, Math.min(RS.MAX, st.h[c] | 0)) : RS.MIN); }
+  function spinRise(r, bet, k, st) { const h = riseH(st);
+    const base = spin(r, bet, false, k, [], h), arrows = base.grid.map((col, c) => RS.REELS.includes(c) ? col.filter(x => x === 'ARROW').length : 0), grown = h.map((v, c) => Math.min(RS.MAX, v + arrows[c]));
+    const hit = grown.map((v, c) => v >= RS.MAX && h[c] < RS.MAX ? c : -1).filter(c => c >= 0) /* reels that reached the top this spin */;
+    base.rise = { h, arrows, grown, hit, max: RS.MAX }; base._st = { h: grown }; return base; }
   function featureRise(r, bet, k, base) { const F = feature(r, bet, k, base), R0 = base.rise;
     if (!R0 || !R0.hit.length) return Object.assign(F, { st: base._st });
-    const n = RS.RUN + RS.RUN_EXTRA * (R0.hit.length - 1), f = freeGames(r, bet, k * RS.KRUN, n, [], Array(5).fill(RS.MAX), true); // the run is a set number of games (8-high reels would retrigger almost every game)
-    F.run = { n, reels: R0.hit }; F.free = (F.free || []).concat(f.free); F.total += f.total; F.runTotal = f.total; F.st = { h: Array(5).fill(RS.MIN) }; return F; }
+    const after = R0.grown.slice(); F.tops = []; F.runTotal = 0;
+    for (const c of R0.hit) { const T = RS.TOP[c];
+      if (T.t === 'run') { const H = R0.grown.slice(), f = freeGames(r, bet, k * RS.KRUN, T.n, [], H, true); // played on the reels as they stand; no retriggers
+        F.run = { n: T.n, reels: [c], h: H }; F.free = (F.free || []).concat(f.free); F.total += f.total; F.runTotal += f.total; F.tops.push({ reel: c, t: 'run', name: T.name, n: T.n, total: f.total }); }
+      else { const amount = Math.round(bet * +pick(r, T.x) * k); F.total += amount; F.runTotal += amount; F.tops.push({ reel: c, t: T.t, name: T.name, amount }); }
+      after[c] = RS.MIN; }
+    F.st = { h: after }; return F; }
   function playRise(r, bet, k, skilled, st) { const base = spinRise(r, bet, k, st), F = featureRise(r, bet, k, base), lw = base.total - base.scat;
-    return { won: (skilled ? base.total : base.scat) + F.total, base: base.total, free: F.total, run: F.run ? F.runTotal : 0, runs: F.run ? 1 : 0, st: F.st, skill: lw, fg: !!F.hold }; }
-  function rtpRise(n, seed, k, skilled) { const r = rng(seed || 99); let paid = 0, won = 0, base = 0, free = 0, run = 0, runs = 0, holds = 0, st = null;
-    for (let i = 0; i < n; i++) { const p = playRise(r, 100, k, skilled, st); st = p.st; paid += 100; won += p.won; base += p.base; free += p.free; run += p.run; runs += p.runs; if (p.fg) holds++; }
-    return { rtp: won / paid, base: base / paid, free: free / paid, run: run / paid, runEvery: n / Math.max(1, runs), holdEvery: n / Math.max(1, holds) }; }
+    return { won: (skilled ? base.total : base.scat) + F.total, base: base.total, free: F.total, run: F.tops ? F.runTotal : 0, runs: F.tops ? F.tops.length : 0, tops: F.tops || [], st: F.st, skill: lw, fg: !!F.hold }; }
+  function rtpRise(n, seed, k, skilled) { const r = rng(seed || 99); let paid = 0, won = 0, base = 0, free = 0, run = 0, runs = 0, holds = 0, st = null; const tc = {};
+    for (let i = 0; i < n; i++) { const p = playRise(r, 100, k, skilled, st); st = p.st; paid += 100; won += p.won; base += p.base; free += p.free; run += p.run; runs += p.runs; if (p.fg) holds++; p.tops.forEach(t => { tc[t.t] = (tc[t.t] || 0) + 1; }); }
+    return { rtp: won / paid, base: base / paid, free: free / paid, run: run / paid, runEvery: n / Math.max(1, runs), holdEvery: n / Math.max(1, holds), every: Object.fromEntries(Object.entries(tc).map(([t, v]) => [t, Math.round(n / v)])) }; }
   return Object.assign({ id: def.id, name: def.name, PAY, SCAT, RETRIG, W, spin, evaluate, nudge, shifted, feature, hold, play, rtp, skillize }, RS ? { rise: RS, spinRise, featureRise, playRise, rtpRise } : {});
 }
 
@@ -140,11 +148,12 @@ const HOLD = { P: 0.035, PM: 0.012, MARK0: 1, PX: 0.04, GRAND: 1000, JP: { mini:
 // cash (x bet), MINOR 25x, MAJOR 100x, or 8/12/15 free games where every wild carries 3x or 5x.
 const WHEEL = [{ t: 'cash', x: 5, w: 10 }, { t: 'fg', n: 8, w: 13 }, { t: 'cash', x: 10, w: 12 }, { t: 'minor', x: 25, w: 4 }, { t: 'cash', x: 15, w: 9 }, { t: 'fg', n: 12, w: 7 },
   { t: 'cash', x: 8, w: 12 }, { t: 'major', x: 100, w: 0.7 }, { t: 'cash', x: 20, w: 7 }, { t: 'fg', n: 15, w: 4 }, { t: 'cash', x: 12, w: 10 }, { t: 'cash', x: 50, w: 2.2 }];
-const STAMPEDE = { id: 'stampede', hold: HOLD, name: 'Stampede Gold', multFree: [2, 3], rise: { MIN: 4, MAX: 8, RUN: 5, RUN_EXTRA: 3, KRUN: 0.4 },
+const STAMPEDE = { id: 'stampede', hold: HOLD, name: 'Stampede Gold', multFree: [2, 3], rise: { MIN: 4, MAX: 7, REELS: [1, 2, 3], KRUN: 1.6,
+    TOP: { 1: { t: 'stampede', name: 'STAMPEDE', x: { 25: 5, 40: 4, 55: 3, 80: 2, 120: 1 } }, 2: { t: 'run', name: 'FREE GAMES', n: 8 }, 3: { t: 'big', name: 'BIG STAMPEDE', x: { 60: 5, 90: 4, 140: 3, 240: 1.5, 500: 0.5 } } } },
   PAY: { BISON: [0.2, 0.8, 2, 6], EAGLE: [0, 0.48, 1.2, 4], COUGAR: [0, 0.4, 1, 3], WOLF: [0, 0.32, 0.8, 2], ELK: [0, 0.24, 0.6, 1.6],
     A: [0, 0.16, 0.4, 1], K: [0, 0.16, 0.4, 1], Q: [0, 0.08, 0.24, 0.6], J: [0, 0.08, 0.24, 0.6], T: [0, 0.08, 0.2, 0.4], N: [0, 0.08, 0.2, 0.4] },
   SCAT: { 3: [2, 8], 4: [10, 15], 5: [50, 20] }, RETRIG: { 2: 5, 3: 8, 4: 15, 5: 20 },
-  W: [0, 1, 2, 3, 4].map(c => Object.assign({ BISON: 6, EAGLE: 5, COUGAR: 6, WOLF: 7, ELK: 8, A: 10, K: 10, Q: 11, J: 11, T: 12, N: 12 }, c >= 1 && c <= 3 ? { WILD: 6 } : {}, { COIN: 2.0, ARROW: 0.35 })) };
+  W: [0, 1, 2, 3, 4].map(c => Object.assign({ BISON: 6, EAGLE: 5, COUGAR: 6, WOLF: 7, ELK: 8, A: 10, K: 10, Q: 11, J: 11, T: 12, N: 12 }, c >= 1 && c <= 3 ? { WILD: 6 } : {}, { COIN: 2.0 }, c >= 1 && c <= 3 ? { ARROW: 0.32 } : {})) }; // arrows land on the middle three reels only
 STAMPEDE.WF = STAMPEDE.W.map(w => { const x = Object.assign({}, w); delete x.ARROW; return x; }); // no arrows in free games or the Stampede Run
 const MUSTANG = { id: 'mustang', name: 'Mustang Wilds', expand: true,
   PAY: { STALLION: [0.2, 1, 2.5, 8], PALOMINO: [0, 0.6, 1.5, 5], HAT: [0, 0.4, 1, 3], BOOTS: [0, 0.32, 0.8, 2.4], LASSO: [0, 0.24, 0.6, 1.6],

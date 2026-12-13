@@ -18,7 +18,7 @@ const BETS = Array.from({ length: 20 }, (_, i) => 25 * (i + 1)), BUYINS = [500, 
 // payback measured at pay scale k (400k spins each, 1-dollar bets): [k, perfect skill, never skill]. k for a setting is read off this table.
 // (nudge round, moves worth >= 3x bet). One table per game.
 const KTABS = {
-  stampede: [[0.2,0.660,0.367],[0.25,0.776,0.411],[0.3,0.892,0.455],[0.35,1.008,0.499],[0.4,1.124,0.542],[0.45,1.240,0.586]], // Dec 13 2026: growing reels + Stampede Run (250k-spin sims, heights carried spin to spin)
+  stampede: [[0.2,0.636,0.401],[0.25,0.755,0.462],[0.3,0.873,0.524],[0.35,0.992,0.585],[0.4,1.110,0.646],[0.45,1.230,0.707]], // Dec 13 2026: growing reels + Stampede Run (250k-spin sims, heights carried spin to spin)
   mustang: [[1.05,0.8048,0.2068],[1.2,0.9198,0.2363],[1.35,1.035,0.2659],[1.5,1.1497,0.2954],[1.65,1.2645,0.325]],
   ridge: [[1.2,0.7899,0.1691],[1.35,0.8793,0.1807],[1.5,0.9683,0.1924],[1.65,1.0573,0.204],[1.8,1.1467,0.2157]],
   // reef: jackpots counted at their seeds; pool growth (1.5%), the Rio Link wheel and Cast the Lines come on top (see k() below). Rows 24/27 added Dec 11 2026
@@ -395,11 +395,11 @@ function createCasino(o) {
           const won = base.total + freeTotal + D.extraTot; let p = p1; if (won > 0) p = await db.add(t, { balance: won, won });
           for (const j of D.hits) { await db.log(p.id, 'jackpot-' + j.pot, j.amount, p.balance, { bet, game: gid }); tell('jackpot', `${p.name} won the ${j.pot.toUpperCase()} ${$d(j.amount)} in ${gameName(gid)}`, isCash ? 'Real cash' : 'Play money'); }
           await db.gameAdd(gkey, { bet, won, spins: 1 });
-          const bonus = [F.hold ? (F.hold.by === 'string' ? 'hold-string' : 'hold') : null, free && free.length ? 'free ' + free.length : null, F.wheel ? 'wheel' : null, F.run ? 'stampede-run' : null, D.link ? 'link-' + D.link.pot : null, D.fish ? 'fish' : null].concat(D.hits.map(h => 'jackpot-' + h.pot)).filter(Boolean).join(', ') || null;
+          const bonus = [F.hold ? (F.hold.by === 'string' ? 'hold-string' : 'hold') : null, free && free.length ? 'free ' + free.length : null, F.wheel ? 'wheel' : null, F.tops ? F.tops.map(t => 'top-' + t.t).join(', ') : null, D.link ? 'link-' + D.link.pot : null, D.fish ? 'fish' : null].concat(D.hits.map(h => 'jackpot-' + h.pot)).filter(Boolean).join(', ') || null;
           let sid = null; try { sid = await db.spinAdd({ player_id: p.id, game: gid, mode: isCash ? 'cash' : 'play', bet, won, gain: SK ? SK.gain : 0, bonus, balance_after: p.balance }); } catch (e) { console.error('spin log', e.message); }
           let sk = null; if (SK) { await pending.set(t, { game: gkey, sid, reel: SK.reel, moves: [[SK.reel, SK.dir]], gain: SK.gain, wins: SK.final.wins, exp: now + (SKILL_SECS + 2) * 1000, view: { gid, grid: base.grid, above: base.above, below: base.below } }); sk = { secs: SKILL_SECS, reel: SK.reel, dir: SK.dir }; } // dir shown to the player (Dec 11 2026, Steve: "Need to show direction on the win")
           if (won >= bet * 20) await db.log(p.id, 'bigwin', won, p.balance, { bet, game: gid, free: free.length });
-          ok(res, { game: gid, base, free, hold: F.hold || null, wheel: F.wheel || null, run: F.run || null, link: D.link, fish: D.fish, freeTotal, won, skill: sk, jackWins, jackpots: pools, player: pub(p) }); return true; }
+          ok(res, { game: gid, base, free, hold: F.hold || null, wheel: F.wheel || null, run: F.run || null, tops: F.tops || null, link: D.link, fish: D.fish, freeTotal, won, skill: sk, jackWins, jackpots: pools, player: pub(p) }); return true; }
         // Rio Blaze Fireball roulette: {t, bets:{key:cents}} -> wheel stop, bonus numbers, fireball hold & spin; regular wins wait for the ball move
         if (u === '/casino/roulette') { const bets = {}; let tot = 0;
           for (const kk0 in (b.bets || {})) { const a = +b.bets[kk0]; if (!RL.cover(kk0) || !Number.isInteger(a) || a < 25 || a % 25) return bad(res, 400, 'bad bet ' + kk0), true; bets[kk0] = a; tot += a; }
