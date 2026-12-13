@@ -84,6 +84,7 @@ function go(k, cfg) {
   if (k === 'start') return startMatch(cfg || A.cfg);
   if (k === 'exitGame') { U.show(null); if (A.online) { lobby.exit(); A.online = null; title(); return lobby.open(); } const pk = A.cfg && G.pcourseKey(A.cfg.course); return pk ? go('puttCourse', pk) : title(); }
   if (k === 'again') { if (A.online) { lobby.exit(); A.online = null; title(); return lobby.open(); } return startMatch(A.cfg); }
+  if (k === 'history') { if (A.online) { lobby.exit(); A.online = null; } if (A.mode !== 'title') title(); A.mode = 'title'; return U.history(histLoad(), () => title()); }
   if (k === 'online') { window.LSL_COURSE = A.mk || 'resaca'; return lobby.open(); }
   if (k === 'puttMenu') { if (A.online) { lobby.exit(); A.online = null; } if (A.mode !== 'title') title(); A.mode = 'title'; return U.puttMenu(); }
   if (k === 'puttCourse') { A.pk = G.pcourseKey(cfg) || 'famous'; if (A.mode !== 'title') title(); A.mode = 'title'; return U.puttCourse(A.pk); } // Famous Nine / Classic Greens / Putting 18
@@ -117,7 +118,7 @@ function addHowToButton() {
 function loadHole() { world.ballPx = groundPx(); world.loadHole(H(), A.s.h + 1); world.setPin(A.s.pin); world.showGrid(false); world.trailPush(false); }
 function startMatch(cfg) {
   A.cfg = cfg; A.practice = false; A.lastP = -1;
-  A.matchO = { players: cfg.players, seed: nextSeed(), opts: cfg.opts, course: cfg.course || 'main', holes: cfg.holes }; A.s = G.newMatch(A.matchO);
+  A.matchO = { players: cfg.players, seed: nextSeed(), opts: cfg.opts, course: cfg.course || 'main', holes: cfg.holes }; A.s = G.newMatch(A.matchO); A.histId = 'L-' + Date.now();
   A.solo = cfg.players.length === 1;
   loadHole(); flyover();
 }
@@ -758,7 +759,20 @@ function replayTick(dt) {
   cam.tLook.copy(V3(x, y, z)); world.focus = cam.tLook.clone();
   if (pb.t >= pb.dur + 0.8) { world.setGlow(0); U.announce(null); afterShot(); }
 }
+/* GAMES PLAYED HISTORY (Dec 13 2026, Steve: "Add games played history"): every finished game is kept on this phone for good (newest 150),
+   with the final scores hole by hole, so My Games' 14-day cleanup never loses it. Online games are keyed by room code (one entry, even if
+   the final card is opened again); 'you' = your seat online, player 1 solo, none for Pass & Play (no personal stats from a shared phone). */
+const HIST = 'lsl-history';
+function histLoad() { try { const a = JSON.parse(localStorage.getItem(HIST) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } }
+function histSave(s) {
+  if (!s || !s.over || (s.opts && s.opts.practice) || A.practice) return;
+  const on = A.online && A.online.net && A.online.net.info, id = on && on.code ? 'O-' + on.code : (A.histId || 'L-' + Date.now()), list = histLoad().filter(x => x.id !== id);
+  const keep = { v: s.v, seed: s.seed, course: s.course, cid: s.cid, pk: s.pk, holes: s.holes, players: s.players, opts: s.opts, scores: s.scores, style: s.style, styleLog: [], ctp: s.ctp || {}, skins: s.skins, h: s.holes.length - 1, over: true, turn: 0, shotNo: 0, log: [] };
+  list.unshift({ id, at: Date.now(), mode: on ? 'online' : s.players.length > 1 ? 'pass' : 'solo', you: on ? (A.online.seat != null ? A.online.seat : null) : s.players.length === 1 ? 0 : null, title: on && lobby.room && lobby.room.title || '', s: keep });
+  try { localStorage.setItem(HIST, JSON.stringify(list.slice(0, 150))); } catch (e) { try { localStorage.setItem(HIST, JSON.stringify(list.slice(0, 40))); } catch (x) {} }
+}
 function final() {
+  histSave(A.s);
   A.mode = 'final'; U.hud.classList.add('hide'); U.announce(null);
   const st = G.standings(A.s); SFX.applause(1.6); SFX.stinger(true);
   U.card(A.s, { final: true, hole: A.s.holes.length - 1 }); U.root.querySelector('h2').textContent = A.s.players.length > 1 ? A.s.players[st[0].p].name.toUpperCase() + ' WINS' : 'FINAL · ' + (st[0].toPar === 0 ? 'EVEN PAR' : toPar(st[0].toPar));
@@ -989,6 +1003,7 @@ window.__golf = {
   down(x, y) { downEl = at(x, y); pe('pointerdown', x, y, downEl); }, move(x, y) { pe('pointermove', x, y, window); }, up(x, y) { pe('pointerup', x, y, window); },
   tap(x, y) { const el = at(x, y); pe('pointerdown', x, y, el); pe('pointerup', x, y, window); el.click && el.click(); },
   rect(sel) { const e = typeof sel === 'string' ? document.querySelector(sel) : sel; if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height }; },
+  histSave: st => histSave(st), // captures: save a finished match to Games Played
   watch: () => { A.mode = 'wait'; U.hud.classList.add('hide'); placeForTurn(); watchCam(); camera.position.copy(cam.pos); camera.lookAt(cam.look); camera.updateMatrixWorld(); const b = ballPos(); world.setBall(b.x, b.y, b.z, camera); }, // captures: the online waiting view
   flyby: () => startFlyby(), camPose: () => ({ pos: cam.pos.toArray(), look: cam.look.toArray(), cp: camera.position.toArray() }),
   treeAt: (x, y, z, pad) => treeAt(x, y, z, pad || 0), // captures (round 12b): is this point inside a (padded) tree canopy?

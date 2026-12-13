@@ -1,0 +1,21 @@
+// node tools/history-look.js [w h] -> shots/history-<w>-{list,game,card}.png (Dec 13 2026): Games Played from the title screen.
+const { chromium } = require('/opt/npm-tools/node_modules/playwright');
+const fs = require('fs'), path = require('path'), ROOT = path.join(__dirname, '..', 'dist'), OUT = path.join(__dirname, '..', 'shots');
+const num = process.argv.slice(2).filter(a => /^\d+$/.test(a)), VW = +num[0] || 390, VH = +num[1] || 844;
+(async () => { fs.mkdirSync(OUT, { recursive: true });
+  const b = await chromium.launch({ args: ['--enable-webgl', '--ignore-gpu-blocklist', '--use-angle=swiftshader'] });
+  const ctx = await b.newContext({ viewport: { width: VW, height: VH }, hasTouch: true });
+  await ctx.route('http://golf.local/**', r => { let u = new URL(r.request().url()).pathname.replace(/^\/golf/, ''); if (u.endsWith('/')) u += 'index.html'; const f = path.join(ROOT, u); if (!fs.existsSync(f)) return r.fulfill({ status: 404, body: 'nf' });
+    const ct = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.webp': 'image/webp', '.png': 'image/png', '.jpg': 'image/jpeg' }[path.extname(f)] || 'application/octet-stream'; r.fulfill({ status: 200, body: fs.readFileSync(f), headers: { 'content-type': ct } }); });
+  const p = await ctx.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.message));
+  await p.goto('http://golf.local/golf/?seed=5&nopractice'); await p.waitForFunction(() => window.__golf && __golf.mode() === 'title', null, { timeout: 90000 });
+  await p.evaluate(() => { const G = window.Golf, mk = (players, course, sc) => { const s = G.newMatch({ players, course, seed: 'h' + Math.random() }); s.scores = players.map((_, i) => s.holes.map((_, h) => sc(i, h))); s.over = true; return s; };
+    __golf.histSave(mk([{ name: 'Steve', color: '#ffffff' }], 'resaca', (i, h) => [4, 3, 5, 4, 2, 4, 5, 3, 4][h % 9]));
+    __golf.histSave(mk([{ name: 'Steve', color: '#ffffff' }, { name: 'Vixs', color: '#f4c430' }], 'famous', (i, h) => i ? 3 : (h === 2 ? 1 : 2))); });
+  await p.reload(); await p.waitForFunction(() => window.__golf && __golf.mode() === 'title', null, { timeout: 90000 });
+  await p.screenshot({ path: path.join(OUT, `history-${VW}-title.png`) });
+  await p.click('[data-a=history]'); await p.waitForTimeout(500); await p.screenshot({ path: path.join(OUT, `history-${VW}-list.png`) });
+  await p.click('.hrow'); await p.waitForTimeout(400); await p.screenshot({ path: path.join(OUT, `history-${VW}-game.png`) });
+  await p.click('.pcard'); await p.waitForTimeout(400); await p.screenshot({ path: path.join(OUT, `history-${VW}-card.png`) });
+  await p.click('.back'); await p.waitForTimeout(300); await p.click('.back'); await p.waitForTimeout(300); const back = await p.evaluate(() => !!document.querySelector('.hrow'));
+  console.log('back to list', back, 'errors', errs.length ? errs : 'none'); await b.close(); })();

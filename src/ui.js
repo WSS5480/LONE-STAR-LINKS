@@ -55,7 +55,9 @@ export function createUI(app) {
   U.title = () => {
     const el = $(`<div id="title" class="screen"><div class="logo"><div class="star"></div><div class="w1">LONE STAR<br>LINKS</div><div class="w2">ARCADE GOLF · SOUTH TEXAS</div></div>
       <div id="titleBtns"><div class="trow"><button class="btn tbig" data-a="solo">PLAY<small>6 courses · 54 holes</small></button><button class="btn tbig putt" data-a="putt">PUTTING<br>COURSE<small>4 nines · 36 holes</small></button></div>
-        <div class="trow"><button class="btn alt thalf" data-a="pass">PASS &amp; PLAY<small>1–8, one phone</small></button><button class="btn alt thalf" data-a="online">ONLINE<small>2–8, own phones</small></button></div></div></div>`);
+        <div class="trow"><button class="btn alt thalf" data-a="pass">PASS &amp; PLAY<small>1–8, one phone</small></button><button class="btn alt thalf" data-a="online">ONLINE<small>2–8, own phones</small></button></div>
+        <div class="trow"><button class="btn alt" data-a="history" style="flex:1;height:44px;font-size:15px">GAMES PLAYED</button></div></div></div>`);
+    el.querySelector('[data-a=history]').onclick = () => app.go('history');
     el.querySelector('[data-a=solo]').onclick = () => app.go('play'); el.querySelector('[data-a=pass]').onclick = () => app.go('setup'); el.querySelector('[data-a=online]').onclick = () => app.go('online'); el.querySelector('[data-a=putt]').onclick = () => app.go('puttMenu');
     U.show(el); return el;
   };
@@ -150,6 +152,36 @@ export function createUI(app) {
     el.querySelector('.btn').onclick = () => { U.show(null); onGo(); }; U.show(el); return el;
   };
   // scorecard: wrapped player cards (tap -> hole-by-hole detail, Back returns)
+  // GAMES PLAYED (Dec 13 2026): your record up top (tiles jump to the list), then every finished game, newest first; tap one for its
+  // final standings, tap a player for the hole-by-hole card (U.detail), tap a hole for that hole (U.holeDetail). Back goes back a step.
+  U.history = (list, back) => {
+    const mine = list.filter(r => r.you != null && r.s.players[r.you]), sum = { n: mine.length, wins: 0, par: 0, holes: 0, best: null, birdie: 0, eagle: 0, ace: 0 };
+    mine.forEach(r => { const s = r.s, t = G.totals(s)[r.you], st = G.standings(s); if (s.players.length > 1 && st[0].p === r.you) sum.wins++; sum.par += t.toPar; sum.holes += t.holes;
+      if (t.holes === s.holes.length && (sum.best == null || t.toPar < sum.best.toPar)) sum.best = { toPar: t.toPar, course: s.course };
+      s.scores[r.you].forEach((v, h) => { if (v == null) return; const d = v - G.hole(s.holes[h], s.cid).par; if (v === 1) sum.ace++; else if (d <= -2) sum.eagle++; else if (d === -1) sum.birdie++; }); });
+    const when = t => new Date(t).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }), modeName = { online: 'Online', pass: 'Pass & Play', solo: 'Solo' };
+    const tile = (v, l) => `<div style="flex:1 1 30%;background:rgba(255,255,255,.08);border-radius:10px;padding:8px 4px;text-align:center"><div style="font-size:20px;font-weight:900">${v}</div><div style="font-size:11px;opacity:.8">${l}</div></div>`;
+    const el = $(`<div class="screen dim"><button class="back">&#8592; Back</button><div class="sheet panel"><h2>GAMES PLAYED</h2>
+      ${sum.n ? `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px">${tile(sum.n, 'Games')}${tile(sum.wins, 'Wins')}${tile(sum.holes ? toPar(Math.round(sum.par / sum.holes * 18)) : '–', 'Avg per 18')}${tile(sum.best ? toPar(sum.best.toPar) : '–', 'Best round')}${tile(sum.birdie, 'Birdies')}${tile(sum.eagle + ' / ' + sum.ace, 'Eagles / Aces')}</div>` : ''}
+      <div class="rows"></div></div></div>`);
+    el.querySelector('.back').onclick = back;
+    const R = el.querySelector('.rows');
+    if (!list.length) R.appendChild($('<div class="side" style="text-align:center;padding:16px 0">No finished games yet. Finish a round and it shows here.</div>'));
+    list.forEach(r => { const s = r.s, st = G.standings(s), w = s.players[st[0].p];
+      const who = st.map(t => `<span style="white-space:nowrap"><span class="dot" style="background:${s.players[t.p].color};margin-right:4px"></span>${esc(s.players[t.p].name)} <b>${toPar(t.toPar)}</b>${t.p === r.you ? ' (you)' : ''}</span>`).join(' &nbsp; ');
+      const row = $(`<div class="hrow" style="cursor:pointer"><div class="top"><span>${esc(r.title || s.course)}${r.title && r.title !== s.course ? ' · ' + esc(s.course) : ''}</span><b>&#8250;</b></div>
+        <div class="sub">${when(r.at)} · ${modeName[r.mode] || ''} · ${s.holes.length} holes${s.players.length > 1 ? ' · ' + esc(w.name) + (st[0].p === r.you ? ' (you)' : '') + ' won' : ''}</div><div class="sub" style="line-height:1.7">${who}</div></div>`);
+      row.onclick = () => U.histGame(r, () => U.history(list, back)); R.appendChild(row); });
+    U.show(el); return el;
+  };
+  U.histGame = (r, back) => { const s = r.s, st = G.standings(s);
+    const el = $(`<div class="screen dim"><button class="back">&#8592; Back</button><div class="sheet panel"><h2>${esc(String(r.title || s.course).toUpperCase())}</h2><div class="side" style="text-align:center;margin:-4px 0 10px">${new Date(r.at).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })} · ${esc(s.course)} · ${s.holes.length} holes</div><div class="cards"></div><div class="side" style="text-align:center;margin-top:8px">Tap a player for their card</div></div></div>`);
+    el.querySelector('.back').onclick = back;
+    const C = el.querySelector('.cards');
+    st.forEach((t, rank) => { const pl = s.players[t.p];
+      const c = $(`<div class="pcard"><div class="rk">${s.players.length > 1 ? rank + 1 : ''}</div><span class="dot" style="background:${pl.color};width:18px;height:18px"></span><div class="nm"><b>${esc(pl.name)}${t.p === r.you ? ' (you)' : ''}</b><span>${t.holes} ${t.holes === 1 ? 'hole' : 'holes'}${t.style ? ' · ' + t.style + ' style' : ''}</span></div><div class="sc"><b>${t.holes ? toPar(t.toPar) : '–'}</b><span>${t.strokes} strokes &#8250;</span></div></div>`);
+      c.onclick = () => U.detail(s, t.p, () => U.histGame(r, back)); C.appendChild(c); });
+    U.show(el); return el; };
   U.card = (s, opt) => {
     opt = opt || {};
     const st = G.standings(s), last = opt.hole != null ? opt.hole : s.h;
