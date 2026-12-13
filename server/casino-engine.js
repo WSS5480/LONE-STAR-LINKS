@@ -12,14 +12,14 @@ const NUDGE_MIN = 3; // a "Move the wheel" round only when the move is worth at 
 // its result. The player must move the named reel the right way (up or down) to land it; only then do the line/way wins pay.
 // Scatter pays, jackpot lines and bonuses never need a move. evalLines(grid, mult) -> {total, scat, wins}; W = the reel weights.
 function makeSkill(def, W, evalLines) {
-  const coins = g => g.reduce((a, col) => a + col.filter(x => x === 'COIN').length, 0);
+  const coins = g => g.reduce((a, col) => a + col.filter(x => x === 'COIN' || x === 'ARROW').length * 1 + col.filter(x => x === 'ARROW').length * 100, 0); // coins and growing-reel arrows both stay put
   return function skillize(r, res) { const sc = res.scat || 0, lw = res.total - sc; if (lw <= 0 || (res.jack && res.jack.length)) return null;
     const NC = res.grid.length, NR = res.grid[0].length, c0 = coins(res.grid), opts = []; for (let c = 0; c < NC; c++) for (const dir of ['up', 'down']) opts.push([c, dir]);
     for (let i = opts.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [opts[i], opts[j]] = [opts[j], opts[i]]; }
     let best = null;
     for (const [c, dir] of opts) { if ((res.expanded || []).includes(c) || (res.fg && res.grid[c].includes('COIN'))) continue;
-      for (let tries = 0; tries < 8; tries++) { const X = pick(r, W[c]); if (X === 'COIN' || X === 'WILD') continue;
-        const G = res.grid[c], m = res.mult[c], D = res.grid.map(col => col.slice()), mD = res.mult.map(col => col.slice()), A = res.above.slice(), B = res.below.slice();
+      for (let tries = 0; tries < 8; tries++) { const X = pick(r, W[c]); if (X === 'COIN' || X === 'WILD' || X === 'ARROW') continue;
+        const G = res.grid[c], m = res.mult[c], NR = G.length, D = res.grid.map(col => col.slice()), mD = res.mult.map(col => col.slice()), A = res.above.slice(), B = res.below.slice();
         if (dir === 'up') { D[c] = [X].concat(G.slice(0, NR - 1)); mD[c] = [1].concat(m.slice(0, NR - 1)); B[c] = G[NR - 1]; }
         else { D[c] = G.slice(1).concat([X]); mD[c] = m.slice(1).concat([1]); A[c] = G[0]; }
         if (coins(D) !== c0) continue; const e = evalLines(D, mD); if (e.jack && e.jack.length) continue; const dl = e.total - (e.scat || 0);
@@ -27,7 +27,7 @@ function makeSkill(def, W, evalLines) {
       if (best && best.dl === 0) break; }
     if (!best) return null;
     const fin = { grid: res.grid, mult: res.mult, wins: res.wins, total: res.total };
-    if (res.cv) { const cv = res.cv.map(col => col.slice()), v = res.cv[best.c]; cv[best.c] = best.dir === 'up' ? [null].concat(v.slice(0, NR - 1)) : v.slice(1).concat([null]); res.cv = cv; }
+    if (res.cv) { const cv = res.cv.map(col => col.slice()), v = res.cv[best.c], NR = v.length; cv[best.c] = best.dir === 'up' ? [null].concat(v.slice(0, NR - 1)) : v.slice(1).concat([null]); res.cv = cv; }
     // nothing on the line pays until the move is made: the reels show the spin one click short, no wins marked
     res.grid = best.D; res.mult = best.mD; res.above = best.A; res.below = best.B; res.wins = []; res.total = sc;
     return { reel: best.c, dir: best.dir, gain: lw, final: fin }; }; }
@@ -35,10 +35,10 @@ function makeSkill(def, W, evalLines) {
 function makeGame(def) {
   const { PAY, SCAT, RETRIG, W } = def, NR = def.rows || 4; // rows: 4 (1,024 ways) or 3 (243 ways, Lord of the Gulf)
   // one spin. free: free game; sticky: reels already locked wild (mustang free games)
-  function spin(r, bet, free, k, sticky) { k = k || 1; sticky = sticky || [];
+  function spin(r, bet, free, k, sticky, H) { k = k || 1; sticky = sticky || []; // H: rows per reel (Stampede Gold's growing reels), else NR each
     const grid = [], mult = [], expanded = [];
     const WW = free && def.WF ? def.WF : W; // a game can use richer reels in free games
-    for (let c = 0; c < 5; c++) { const col = [], mc = []; for (let row = 0; row < NR; row++) { let s = pick(r, WW[c]); if (s === 'COIN' && col.includes('COIN')) s = pick(r, WW[c]); col.push(s); const mv = s === 'WILD' ? (free ? def.multFree : def.multBase) : null; mc.push(mv ? mv[r() < (def.multP || 0.6) ? 0 : 1] : 1); } grid.push(col); mult.push(mc); }
+    for (let c = 0; c < 5; c++) { const col = [], mc = [], NRc = H ? H[c] : NR; for (let row = 0; row < NRc; row++) { let s = pick(r, WW[c]); if (s === 'COIN' && col.includes('COIN')) s = pick(r, WW[c]); col.push(s); const mv = s === 'WILD' ? (free ? def.multFree : def.multBase) : null; mc.push(mv ? mv[r() < (def.multP || 0.6) ? 0 : 1] : 1); } grid.push(col); mult.push(mc); }
     if (def.expand) for (let c = 1; c <= 3; c++) if (sticky.includes(c) || grid[c].includes('WILD')) { grid[c] = Array(NR).fill('WILD'); mult[c] = Array(NR).fill(1); expanded.push(c); }
     // TRIDENT STRIKE (Lord of the Gulf free games): the sea god strikes 1-3 of reels 2-5 and they turn all WILD
     if (free && def.strike) { const n = +pick(r, def.strike), pool = [1, 2, 3, 4]; for (let i = 0; i < n; i++) { const c = pool.splice(Math.floor(r() * pool.length), 1)[0]; grid[c] = Array(NR).fill('WILD'); mult[c] = Array(NR).fill(1); expanded.push(c); } expanded.sort(); }
@@ -50,7 +50,7 @@ function makeGame(def) {
   function evaluate(grid, mult, bet, free, k) { k = k || 1;
     const wins = []; let total = 0;
     for (const s of Object.keys(PAY)) { let ways = 1, mw = 1, n = 0; const cells = [];
-      for (let c = 0; c < 5; c++) { let cnt = 0, mm = 0; for (let row = 0; row < NR; row++) { const g = grid[c][row]; if (g === s || (g === 'WILD' && c > 0)) { cnt++; mm += mult[c][row]; cells.push([c, row]); } }
+      for (let c = 0; c < 5; c++) { let cnt = 0, mm = 0; for (let row = 0; row < grid[c].length; row++) { const g = grid[c][row]; if (g === s || (g === 'WILD' && c > 0)) { cnt++; mm += mult[c][row]; cells.push([c, row]); } }
         if (!cnt) break; ways *= cnt; mw *= mm / cnt; n++; }
       // ways x average multiplier is exact: the sum over combinations of the product of multipliers = product over reels of the per-reel sums
       const p = n >= 2 ? PAY[s][n - 2] : 0; if (p > 0 && grid[0].includes(s)) { const waysM = ways * mw, win = Math.round(p * bet * waysM * k); if (win > 0) { wins.push({ s, n, ways, mult: Math.round(mw * 100) / 100, win, cells: cells.filter(([c]) => c < n) }); total += win; } } }
@@ -82,7 +82,8 @@ function makeGame(def) {
     function land(i, c, add) { c.m = c.kind === 'jack' ? 1 : mark[i]; mark[i] = 1; cells[i] = c; add.push(i);
       if (c.kind === 'split') { const c0 = Math.floor(i / NR), r0 = i % NR, nb = [[c0 - 1, r0], [c0 + 1, r0], [c0, r0 - 1], [c0, r0 + 1]].filter(([a, b]) => a >= 0 && a < 5 && b >= 0 && b < NR).map(([a, b]) => a * NR + b).filter(j => !cells[j]);
         for (let n = 0; n < 2 && nb.length; n++) { const j = nb.splice(Math.floor(r() * nb.length), 1)[0]; cells[j] = { kind: 'cash', v: c.v, m: mark[j] }; mark[j] = 1; add.push(j); } } }
-    const add0 = []; base.grid.forEach((col, c) => col.forEach((s, row) => { if (s === 'COIN') land(c * NR + row, Object.assign({}, (base.cv && base.cv[c][row]) || coinVal(r, true)), add0); }));
+    const add0 = []; base.grid.forEach((col, c) => col.forEach((s, row) => { if (s !== 'COIN') return; let i = c * NR + row; if (row >= NR) { const o = []; for (let y = 0; y < NR; y++) if (!cells[c * NR + y]) o.push(c * NR + y); if (!o.length) return; i = o[Math.floor(r() * o.length)]; } // a coin on a grown reel row lands in an open spot of its reel
+      land(i, Object.assign({}, (base.cv && base.cv[c][row]) || coinVal(r, true)), add0); }));
     const m0 = open(); for (let n = 0; n < H.MARK0; n++) { const i = m0.splice(Math.floor(r() * m0.length), 1)[0]; mark[i] = mk(); }
     steps.push({ add: add0, marks: mark.slice(), left: 3, cells: snap() });
     let left = 3, guard = 0; while (left > 0 && open().length && guard++ < 200) { left--; const add = []; let extra = -1;
@@ -100,8 +101,8 @@ function makeGame(def) {
       const f = freeGames(r, bet, k, seg.n, []); return { free: f.free, wheel: { i, seg: { t: seg.t, n: seg.n } }, total: f.total }; }
     if (def.hold) { if (!base.fg) return { free: [], total: 0 }; const h = hold(r, bet, k, base); return { free: [], hold: h, total: h.total }; } const free = []; let left = base.fg, total = 0, n = 0; const sticky = def.expand ? base.expanded.slice() : [];
     return freeGames(r, bet, k, left, sticky); }
-  function freeGames(r, bet, k, left, sticky) { const free = []; let total = 0, n = 0;
-    while (left > 0 && n < 300) { left--; n++; const f = spin(r, bet, true, k, sticky); free.push(f); total += f.total; left += f.fg; if (def.expand) f.expanded.forEach(c => { if (!sticky.includes(c)) sticky.push(c); }); }
+  function freeGames(r, bet, k, left, sticky, H, noRetrig) { const free = []; let total = 0, n = 0;
+    while (left > 0 && n < 300) { left--; n++; const f = spin(r, bet, true, k, sticky, H); if (noRetrig) { f.fg = 0; } free.push(f); total += f.total; left += f.fg; if (def.expand) f.expanded.forEach(c => { if (!sticky.includes(c)) sticky.push(c); }); }
     return { free, total }; }
   // skilled player lands every move: pays the whole spin; unskilled: only scatter pays and bonuses
   function play(r, bet, k, skilled) { const base = spin(r, bet, false, k); const f = feature(r, bet, k, base), lw = base.total - base.scat;
@@ -110,7 +111,25 @@ function makeGame(def) {
     for (let i = 0; i < n; i++) { const p = play(r, 100, k, skilled); paid += 100; won += p.won; base += p.base; free += p.free; sk += p.skill; if (p.skill) offers++; if (p.hit) hits++; if (p.fg) fgs++; if (p.won >= 1500) big++; }
     return { rtp: won / paid, base: base / paid, free: free / paid, skill: sk / paid, skillEvery: n / Math.max(1, offers), hit: hits / n, fgEvery: n / Math.max(1, fgs), bigEvery: n / Math.max(1, big) }; }
   const skillize = makeSkill(def, W, (g, m) => evaluate(g, m, 100, false, 1));
-  return { id: def.id, name: def.name, PAY, SCAT, RETRIG, W, spin, evaluate, nudge, shifted, feature, hold, play, rtp, skillize };
+  // GROWING REELS (Stampede Gold, Dec 13 2026 — Steve: "A real Buffalo game. Look them up and build the best", picked the growing-reels
+  // bonus). Each reel is 4 to 8 rows tall; the heights stay with the player between spins (st.h). Every ARROW that lands grows its reel
+  // one row for the next spins (more rows = more ways: 4x4x4x4x4 = 1,024 up to 8^5 = 32,768). A reel reaching 8 starts the STAMPEDE RUN:
+  // RUN free games with every reel 8 high (2x / 3x wild bison), more for each reel that hit 8 together; then every reel drops back to 4.
+  const RS = def.rise;
+  function spinRise(r, bet, k, st) { const h = st && Array.isArray(st.h) && st.h.length === 5 ? st.h.map(v => Math.max(RS.MIN, Math.min(RS.MAX, v | 0))) : Array(5).fill(RS.MIN);
+    const base = spin(r, bet, false, k, [], h), arrows = base.grid.map(col => col.filter(x => x === 'ARROW').length), grown = h.map((v, c) => Math.min(RS.MAX, v + arrows[c]));
+    const hit = grown.map((v, c) => v >= RS.MAX && h[c] < RS.MAX ? c : -1).filter(c => c >= 0) /* reels that reached 8 this spin */;
+    base.rise = { h, arrows, grown, hit }; base._st = { h: grown }; return base; }
+  function featureRise(r, bet, k, base) { const F = feature(r, bet, k, base), R0 = base.rise;
+    if (!R0 || !R0.hit.length) return Object.assign(F, { st: base._st });
+    const n = RS.RUN + RS.RUN_EXTRA * (R0.hit.length - 1), f = freeGames(r, bet, k * RS.KRUN, n, [], Array(5).fill(RS.MAX), true); // the run is a set number of games (8-high reels would retrigger almost every game)
+    F.run = { n, reels: R0.hit }; F.free = (F.free || []).concat(f.free); F.total += f.total; F.runTotal = f.total; F.st = { h: Array(5).fill(RS.MIN) }; return F; }
+  function playRise(r, bet, k, skilled, st) { const base = spinRise(r, bet, k, st), F = featureRise(r, bet, k, base), lw = base.total - base.scat;
+    return { won: (skilled ? base.total : base.scat) + F.total, base: base.total, free: F.total, run: F.run ? F.runTotal : 0, runs: F.run ? 1 : 0, st: F.st, skill: lw, fg: !!F.hold }; }
+  function rtpRise(n, seed, k, skilled) { const r = rng(seed || 99); let paid = 0, won = 0, base = 0, free = 0, run = 0, runs = 0, holds = 0, st = null;
+    for (let i = 0; i < n; i++) { const p = playRise(r, 100, k, skilled, st); st = p.st; paid += 100; won += p.won; base += p.base; free += p.free; run += p.run; runs += p.runs; if (p.fg) holds++; }
+    return { rtp: won / paid, base: base / paid, free: free / paid, run: run / paid, runEvery: n / Math.max(1, runs), holdEvery: n / Math.max(1, holds) }; }
+  return Object.assign({ id: def.id, name: def.name, PAY, SCAT, RETRIG, W, spin, evaluate, nudge, shifted, feature, hold, play, rtp, skillize }, RS ? { rise: RS, spinRise, featureRise, playRise, rtpRise } : {});
 }
 
 const HOLD = { P: 0.035, PM: 0.012, MARK0: 1, PX: 0.04, GRAND: 1000, JP: { mini: 10, minor: 25, major: 100 },
@@ -121,11 +140,12 @@ const HOLD = { P: 0.035, PM: 0.012, MARK0: 1, PX: 0.04, GRAND: 1000, JP: { mini:
 // cash (x bet), MINOR 25x, MAJOR 100x, or 8/12/15 free games where every wild carries 3x or 5x.
 const WHEEL = [{ t: 'cash', x: 5, w: 10 }, { t: 'fg', n: 8, w: 13 }, { t: 'cash', x: 10, w: 12 }, { t: 'minor', x: 25, w: 4 }, { t: 'cash', x: 15, w: 9 }, { t: 'fg', n: 12, w: 7 },
   { t: 'cash', x: 8, w: 12 }, { t: 'major', x: 100, w: 0.7 }, { t: 'cash', x: 20, w: 7 }, { t: 'fg', n: 15, w: 4 }, { t: 'cash', x: 12, w: 10 }, { t: 'cash', x: 50, w: 2.2 }];
-const STAMPEDE = { id: 'stampede', hold: HOLD, name: 'Stampede Gold', multFree: [2, 3],
+const STAMPEDE = { id: 'stampede', hold: HOLD, name: 'Stampede Gold', multFree: [2, 3], rise: { MIN: 4, MAX: 8, RUN: 5, RUN_EXTRA: 3, KRUN: 0.4 },
   PAY: { BISON: [0.2, 0.8, 2, 6], EAGLE: [0, 0.48, 1.2, 4], COUGAR: [0, 0.4, 1, 3], WOLF: [0, 0.32, 0.8, 2], ELK: [0, 0.24, 0.6, 1.6],
     A: [0, 0.16, 0.4, 1], K: [0, 0.16, 0.4, 1], Q: [0, 0.08, 0.24, 0.6], J: [0, 0.08, 0.24, 0.6], T: [0, 0.08, 0.2, 0.4], N: [0, 0.08, 0.2, 0.4] },
   SCAT: { 3: [2, 8], 4: [10, 15], 5: [50, 20] }, RETRIG: { 2: 5, 3: 8, 4: 15, 5: 20 },
-  W: [0, 1, 2, 3, 4].map(c => Object.assign({ BISON: 6, EAGLE: 5, COUGAR: 6, WOLF: 7, ELK: 8, A: 10, K: 10, Q: 11, J: 11, T: 12, N: 12 }, c >= 1 && c <= 3 ? { WILD: 6 } : {}, { COIN: 2.6 })) };
+  W: [0, 1, 2, 3, 4].map(c => Object.assign({ BISON: 6, EAGLE: 5, COUGAR: 6, WOLF: 7, ELK: 8, A: 10, K: 10, Q: 11, J: 11, T: 12, N: 12 }, c >= 1 && c <= 3 ? { WILD: 6 } : {}, { COIN: 2.0, ARROW: 0.35 })) };
+STAMPEDE.WF = STAMPEDE.W.map(w => { const x = Object.assign({}, w); delete x.ARROW; return x; }); // no arrows in free games or the Stampede Run
 const MUSTANG = { id: 'mustang', name: 'Mustang Wilds', expand: true,
   PAY: { STALLION: [0.2, 1, 2.5, 8], PALOMINO: [0, 0.6, 1.5, 5], HAT: [0, 0.4, 1, 3], BOOTS: [0, 0.32, 0.8, 2.4], LASSO: [0, 0.24, 0.6, 1.6],
     A: [0, 0.16, 0.4, 1], K: [0, 0.16, 0.4, 1], Q: [0, 0.08, 0.24, 0.6], J: [0, 0.08, 0.24, 0.6], T: [0, 0.08, 0.2, 0.4] },

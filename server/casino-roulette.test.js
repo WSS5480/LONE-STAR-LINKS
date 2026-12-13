@@ -42,4 +42,19 @@ let pass = 0, fail = 0; const T = (n, f) => Promise.resolve().then(f).then(() =>
     assert.strictEqual(d.j.spins.length, n); assert.strictEqual(d.j.games.reduce((a, g) => a + g.spins, 0), n); assert.strictEqual(d.j.spins.reduce((a, x) => a + x.skill_paid, 0), hit);
     assert.strictEqual(d.j.games.reduce((a, g) => a + g.won, 0), d.j.player.won, 'won by game adds up to the account'); assert(d.j.games.some(g => g.name === 'Rio Firecrackers'));
     assert.strictEqual(d.j.player.t, undefined); assert.strictEqual((await get('/casino/admin/player?id=999999')).code, 404); });
+  await T('stampede gold: arrows grow reels, a reel at 8 starts the Stampede Run, then reels reset', () => { const g = E.games.stampede, r = E.rng(9); let runs = 0, grew = 0;
+    for (let i = 0; i < 3000 && runs < 3; i++) { const st = { h: [7, 5, 4, 6, 4] }, b = g.spinRise(r, 100, 0.3, st);
+      b.grid.forEach((col, c) => assert.strictEqual(col.length, st.h[c], 'reel ' + c + ' is as tall as its height'));
+      b.rise.grown.forEach((v, c) => assert.strictEqual(v, Math.min(8, st.h[c] + b.rise.arrows[c]))); if (b.rise.arrows.some(Boolean)) grew++;
+      const F = g.featureRise(r, 100, 0.3, b);
+      if (b.rise.hit.length) { runs++; assert(F.run && F.run.n >= 5); assert(F.free.length >= F.run.n); F.free.slice(-F.run.n).forEach(f => f.grid.forEach(col => assert.strictEqual(col.length, 8)));
+        assert(F.free.every(f => f.grid.every(col => !col.includes('ARROW'))), 'no arrows in the run'); assert.deepStrictEqual(F.st.h, [4, 4, 4, 4, 4]); }
+      else assert.deepStrictEqual(F.st.h, b.rise.grown); }
+    assert(runs >= 1 && grew > runs); const w = g.evaluate([['BISON', 'BISON'], ['BISON'], ['BISON', 'A', 'BISON'], ['A'], ['A']], [[1, 1], [1], [1, 1, 1], [1], [1]], 100, false, 1);
+    assert.strictEqual(w.wins.find(x => x.s === 'BISON').ways, 4, 'ways multiply across uneven reels'); });
+  await T('stampede gold route: heights saved per player and returned', async () => { const k = (await post('/casino/join', { name: 'RZ' })).j; await post('/casino/buyin', { t: k.t, amount: 50000 }); let last = null;
+    for (let i = 0; i < 25; i++) { await new Promise(r => setTimeout(r, 260)); const x = await post('/casino/spin', { t: k.t, bet: 100, game: 'stampede' }); if (x.code === 409) { await new Promise(r => setTimeout(r, 400)); continue; } if (x.code !== 200) continue;
+      assert(x.j.base.rise, 'rise info'); if (last && !x.j.run) assert.deepStrictEqual(x.j.base.rise.h, last, 'next spin starts at the saved heights'); last = x.j.run ? [4, 4, 4, 4, 4] : x.j.base.rise.grown;
+      if (x.j.skill) await post('/casino/skill', { t: k.t, reel: x.j.skill.reel, dir: x.j.skill.dir }); }
+    const h = await new Promise((ok, no) => http.get({ port, path: '/casino/rise?game=stampede&t=' + k.t }, s => { let d = ''; s.on('data', c => d += c); s.on('end', () => ok(JSON.parse(d))); }).on('error', no)); assert.deepStrictEqual(h.h, last); });
   await srv.close(); console.log(`${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0); })();

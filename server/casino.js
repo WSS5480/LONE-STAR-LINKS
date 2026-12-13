@@ -18,7 +18,7 @@ const BETS = Array.from({ length: 20 }, (_, i) => 25 * (i + 1)), BUYINS = [500, 
 // payback measured at pay scale k (400k spins each, 1-dollar bets): [k, perfect skill, never skill]. k for a setting is read off this table.
 // (nudge round, moves worth >= 3x bet). One table per game.
 const KTABS = {
-  stampede: [[0.9,0.8349,0.2586],[1,0.9013,0.2605],[1.1,0.9678,0.2625],[1.2,1.0336,0.2644],[1.3,1.0993,0.2664]],
+  stampede: [[0.2,0.660,0.367],[0.25,0.776,0.411],[0.3,0.892,0.455],[0.35,1.008,0.499],[0.4,1.124,0.542],[0.45,1.240,0.586]], // Dec 13 2026: growing reels + Stampede Run (250k-spin sims, heights carried spin to spin)
   mustang: [[1.05,0.8048,0.2068],[1.2,0.9198,0.2363],[1.35,1.035,0.2659],[1.5,1.1497,0.2954],[1.65,1.2645,0.325]],
   ridge: [[1.2,0.7899,0.1691],[1.35,0.8793,0.1807],[1.5,0.9683,0.1924],[1.65,1.0573,0.204],[1.8,1.1467,0.2157]],
   // reef: jackpots counted at their seeds; pool growth (1.5%), the Rio Link wheel and Cast the Lines come on top (see k() below). Rows 24/27 added Dec 11 2026
@@ -63,6 +63,7 @@ function memoryDb() { const P = new Map(), L = [], cfg = {}, GS = new Map(), C =
     async byRef(code) { for (const p of P.values()) if (p.ref_code === code) return { ...p }; return null; },
     async refStats(id) { let n = 0; for (const p of P.values()) if (p.referred_by === id) n++; const e = L.filter(x => x.player_id === id && x.kind === 'referral-bonus').reduce((a, x) => a + x.amount, 0); return { joined: n, earned: e }; },
     async getFire(id) { return FS.get(id) || null; }, async setFire(id, st) { FS.set(id, st); },
+    async getGst(id, g) { return FS.get(g + ':' + id) || null; }, async setGst(id, g, st) { FS.set(g + ':' + id, st); },
     async spinAdd(x) { const r = Object.assign({ id: SP.length + 1, skill_paid: 0, at: new Date() }, x); SP.push(r); return r.id; },
     async spinSkill(id, gain) { const r = SP.find(y => y.id === id); if (r) { r.skill_paid += gain; r.balance_after += gain; } },
     async playerSpins(pid, n) { return SP.filter(x => x.player_id === pid).slice(-n).reverse().map(x => ({ ...x })); },
@@ -97,6 +98,7 @@ function pgDb(url) { const { Pool } = require('pg'); const local = /localhost|12
       // owner promo credits and share & earn bonuses go in `credited`, never in `won`. One-time move of the ones already booked as wins (runs once: the marker row).
       await pool.query('ALTER TABLE casino_players ADD COLUMN IF NOT EXISTS credited bigint NOT NULL DEFAULT 0');
       await pool.query('CREATE TABLE IF NOT EXISTS casino_fire (player_id bigint PRIMARY KEY, st jsonb NOT NULL)'); // Rio Firecrackers string fill per player
+      await pool.query('CREATE TABLE IF NOT EXISTS casino_gstate (player_id bigint NOT NULL, game text NOT NULL, st jsonb NOT NULL, PRIMARY KEY (player_id, game))'); // per-player game state (Stampede Gold reel heights)
       // PLAYER PLAY DETAIL (Dec 12 2026, Steve: "Can you build me a detail of the players play?"): one row per spin / roulette spin, so My Apps
       // can show each player's play by game and spin by spin. gain = the skill-move win offered, skill_paid = what the right move collected.
       await pool.query(`CREATE TABLE IF NOT EXISTS casino_spins (id bigserial PRIMARY KEY, player_id bigint NOT NULL, game text NOT NULL, mode text NOT NULL DEFAULT 'play', bet bigint NOT NULL,
@@ -122,6 +124,8 @@ function pgDb(url) { const { Pool } = require('pg'); const local = /localhost|12
     async byRef(code) { const r = await pool.query(`SELECT ${COLS} FROM casino_players WHERE ref_code = $1`, [code]); return num(r.rows[0]) || null; },
     async refStats(id) { const a = await pool.query('SELECT count(*)::int AS n FROM casino_players WHERE referred_by = $1', [id]); const b2 = await pool.query("SELECT coalesce(sum(amount),0) AS e FROM casino_ledger WHERE player_id = $1 AND kind = 'referral-bonus'", [id]); return { joined: a.rows[0].n, earned: +b2.rows[0].e }; },
     async getFire(id) { const r = await pool.query('SELECT st FROM casino_fire WHERE player_id = $1', [id]); return r.rows[0] ? r.rows[0].st : null; },
+    async getGst(id, g) { const r = await pool.query('SELECT st FROM casino_gstate WHERE player_id = $1 AND game = $2', [id, g]); return r.rows[0] ? r.rows[0].st : null; },
+    async setGst(id, g, st) { await pool.query('INSERT INTO casino_gstate (player_id, game, st) VALUES ($1,$2,$3) ON CONFLICT (player_id, game) DO UPDATE SET st = EXCLUDED.st', [id, g, JSON.stringify(st)]); },
     async pendGet(t) { const r = await pool.query('SELECT q FROM casino_pending WHERE t = $1', [t]); return r.rows[0] ? r.rows[0].q : null; },
     async pendSet(t, q) { await pool.query('INSERT INTO casino_pending (t, q) VALUES ($1, $2) ON CONFLICT (t) DO UPDATE SET q = EXCLUDED.q, at = now()', [t, JSON.stringify(q)]); },
     async pendDel(t) { await pool.query('DELETE FROM casino_pending WHERE t = $1', [t]); },
@@ -290,6 +294,8 @@ function createCasino(o) {
           if (!installs.has(k)) { installs.set(k, 1); if (installs.size > 5000) installs.clear(); const bb = await body(req), pl = bb && bb.t ? await db.get(String(bb.t)) : null; const pg = String((bb && bb.page) || 'Frontier Casino').replace(/[^\w &'.-]/g, '').slice(0, 30) || 'A game'; tell('install', `${pg} installed${pl ? ' by ' + pl.name : ''}`, 'Added to a home screen', 'in' + k + pg); }
           ok(res, { ok: true }); return true; }
         if (u === '/casino/config') { ok(res, { cash: !!settings.cash, refBonus: refBonus(), minAge, ownerTag: ownerTagOf(), cashMin: CASH_MIN, cashMax: CASH_MAX }); return true; }
+        if (u === '/casino/rise') { const q = new URL(req.url, 'http://x').searchParams, t = q.get('t'), g = q.get('game') || 'stampede'; const p = t && await db.get(t); const G = E.games[g];
+          const st = p && G && G.rise ? await db.getGst(p.id, (p.mode === 'cash' ? 'cash:' : '') + g) : null; ok(res, { h: (st && st.h) || [4, 4, 4, 4, 4], max: G && G.rise ? G.rise.MAX : 8 }); return true; } // Stampede Gold reel heights on page load
         if (u === '/casino/fire') { const t = new URL(req.url, 'http://x').searchParams.get('t'); const p = t && await db.get(t); const f = p ? await db.getFire(p.id) : null; ok(res, { fill: (f && f.fill) || [0, 0, 0, 0], full: E.FIRE.hold.FULL }); return true; } // Rio Firecrackers strings on page load
         if (u === '/casino/me') { const t = new URL(req.url, 'http://x').searchParams.get('t'); const p = t && await db.get(t); if (!p) return bad(res, 404, 'player'), true; ok(res, { player: pub(p), bets: BETS, buyins: BUYINS, buyinMin: BUYIN_MIN, buyinMax: BUYIN_MAX, cents: true, skillSecs: SKILL_SECS, games: GAMES.map(g => ({ id: g, name: E.games[g].name })) }); return true; }
         if (req.method !== 'POST') return bad(res, 405, 'post'), true;
@@ -358,8 +364,9 @@ function createCasino(o) {
           const p1 = await db.add(t, { balance: -bet, bet, spins: 1 }); if (!p1) return bad(res, 402, 'not enough credits'), true;
           const kk = k(gid), pools = isCash ? jpc : jp, gkey = (isCash ? 'cash:' : '') + gid;
           const fst = G.fire ? await db.getFire(p1.id) : null; // Rio Firecrackers: the strings' fill going into this spin
+          const gst = G.rise ? await db.getGst(p1.id, gkey) : null; // Stampede Gold: this player's reel heights going into this spin (play and cash kept apart)
           // jackpot prizes come out of the shared pools in order (a second hit on the same pot in one spin pays the fresh seed)
-          const draw = () => { const base = G.fire ? G.spinFire(rand, bet, kk, fst) : G.spin(rand, bet, false, kk), F = G.feature(rand, bet, kk, base), link = E.linkWheel(rand), fish = gid === 'reef' ? E.fishBonus(rand) : null;
+          const draw = () => { const base = G.fire ? G.spinFire(rand, bet, kk, fst) : G.rise ? G.spinRise(rand, bet, kk, gst) : G.spin(rand, bet, false, kk), F = G.rise ? G.featureRise(rand, bet, kk, base) : G.feature(rand, bet, kk, base), link = E.linkWheel(rand), fish = gid === 'reef' ? E.fishBonus(rand) : null;
             const P = Object.assign({}, pools), take = pot => { const a = Math.round(P[pot] * bet / 100); P[pot] = JP_SEED[pot]; return a; }, hits = [];
             const jackWins = G.lines ? base.jack.map(h => ({ pot: h.pot, amount: take(h.pot), cells: h.cells })) : [];
             let extra = 0; // feature jackpots: the engine paid the seed (x bet); the pool pays the rest
@@ -377,6 +384,7 @@ function createCasino(o) {
             for (let i = 0; i < 400 && D.all > room; i++) D = draw(); if (D.all > room) { let n = 0; while (D.all > 0 && n++ < 3000) D = draw(); } }
           const base = D.base, F = D.F, free = F.free, freeTotal = F.total;
           if (G.fire) { await db.setFire(p1.id, F.st || base._st); delete base._st; delete F.st; }
+          if (G.rise) { await db.setGst(p1.id, gkey, F.st || base._st); delete base._st; delete F.st; }
           // skill rule: the spin's line/way wins wait for the right reel move (bonuses, scatter and jackpot lines pay without one)
           const SK = G.skillize(rand, base);
           // shared progressive: the pots won this spin reset (D.P), then this bet feeds every pool (play and cash pools never mix)
@@ -386,11 +394,11 @@ function createCasino(o) {
           const won = base.total + freeTotal + D.extraTot; let p = p1; if (won > 0) p = await db.add(t, { balance: won, won });
           for (const j of D.hits) { await db.log(p.id, 'jackpot-' + j.pot, j.amount, p.balance, { bet, game: gid }); tell('jackpot', `${p.name} won the ${j.pot.toUpperCase()} ${$d(j.amount)} in ${gameName(gid)}`, isCash ? 'Real cash' : 'Play money'); }
           await db.gameAdd(gkey, { bet, won, spins: 1 });
-          const bonus = [F.hold ? (F.hold.by === 'string' ? 'hold-string' : 'hold') : null, free && free.length ? 'free ' + free.length : null, F.wheel ? 'wheel' : null, D.link ? 'link-' + D.link.pot : null, D.fish ? 'fish' : null].concat(D.hits.map(h => 'jackpot-' + h.pot)).filter(Boolean).join(', ') || null;
+          const bonus = [F.hold ? (F.hold.by === 'string' ? 'hold-string' : 'hold') : null, free && free.length ? 'free ' + free.length : null, F.wheel ? 'wheel' : null, F.run ? 'stampede-run' : null, D.link ? 'link-' + D.link.pot : null, D.fish ? 'fish' : null].concat(D.hits.map(h => 'jackpot-' + h.pot)).filter(Boolean).join(', ') || null;
           let sid = null; try { sid = await db.spinAdd({ player_id: p.id, game: gid, mode: isCash ? 'cash' : 'play', bet, won, gain: SK ? SK.gain : 0, bonus, balance_after: p.balance }); } catch (e) { console.error('spin log', e.message); }
           let sk = null; if (SK) { await pending.set(t, { game: gkey, sid, reel: SK.reel, moves: [[SK.reel, SK.dir]], gain: SK.gain, wins: SK.final.wins, exp: now + (SKILL_SECS + 2) * 1000 }); sk = { secs: SKILL_SECS, reel: SK.reel, dir: SK.dir }; } // dir shown to the player (Dec 11 2026, Steve: "Need to show direction on the win")
           if (won >= bet * 20) await db.log(p.id, 'bigwin', won, p.balance, { bet, game: gid, free: free.length });
-          ok(res, { game: gid, base, free, hold: F.hold || null, wheel: F.wheel || null, link: D.link, fish: D.fish, freeTotal, won, skill: sk, jackWins, jackpots: pools, player: pub(p) }); return true; }
+          ok(res, { game: gid, base, free, hold: F.hold || null, wheel: F.wheel || null, run: F.run || null, link: D.link, fish: D.fish, freeTotal, won, skill: sk, jackWins, jackpots: pools, player: pub(p) }); return true; }
         // Rio Blaze Fireball roulette: {t, bets:{key:cents}} -> wheel stop, bonus numbers, fireball hold & spin; regular wins wait for the ball move
         if (u === '/casino/roulette') { const bets = {}; let tot = 0;
           for (const kk0 in (b.bets || {})) { const a = +b.bets[kk0]; if (!RL.cover(kk0) || !Number.isInteger(a) || a < 25 || a % 25) return bad(res, 400, 'bad bet ' + kk0), true; bets[kk0] = a; tot += a; }
