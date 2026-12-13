@@ -313,6 +313,20 @@ function frameBall(bp) {
   const proj = off => { _fc.lookAt(cam.tLook.x, cam.tLook.y - off, cam.tLook.z); _fc.updateMatrixWorld(); return bp.clone().project(_fc).y; };
   if (proj(0) >= ndcT) return; let lo = 0, hi = 10; if (proj(hi) < ndcT) { cam.tLook.y -= hi; return; } for (let k = 0; k < 16; k++) { const m = (lo + hi) / 2; if (proj(m) < ndcT) lo = m; else hi = m; } cam.tLook.y -= hi;
 }
+/* WATCH CAMERA (Dec 13 2026, Steve's iPad screenshot "Fix. These are the views" while "Waiting for Vixs"): the waiting player got the
+   shooter's own address camera, pushed down to clear a swing pad they don't have — golfer's head under the banner, half the screen grass.
+   Watching now gets its own view: higher and further back, a little to the side, the whole golfer in the lower half of the screen and
+   the target (fairway ahead, or the cup when on or near the green) in the upper half, clear of the banner. */
+function watchCam() {
+  const b = ballPos(), d = aimDir(A.aim), r = new THREE.Vector3().crossVectors(d, UP), bp = V3(b.x, b.y, b.z), h = H(),
+    pin = V3(h.pin.x, h.pin.y, G.heightAt(h, h.pin.x, h.pin.y)), D = bp.distanceTo(pin), putt = A.club === 'PT' || h.kind === 'putt';
+  if (putt) { const n = Math.min(D, 18); cam.tPos.copy(bp).addScaledVector(d, -(4.2 + n * 0.35)).addScaledVector(r, 1.1 * Math.min(1, camera.aspect)).add(new THREE.Vector3(0, 2.6 + n * 0.22, 0)); cam.tLook.copy(bp).lerp(pin, 0.55).add(new THREE.Vector3(0, -0.2, 0)); }
+  else { const n = Math.min(D, 260); cam.tPos.copy(bp).addScaledVector(d, -(8.5 + n * 0.012)).addScaledVector(r, 1.6 * Math.min(1, camera.aspect * 0.8)).add(new THREE.Vector3(0, 3.4 + n * 0.006, 0)); /* side step shrinks on a tall phone so the golfer stays in frame */ cam.tLook.copy(bp).addScaledVector(d, Math.min(D * 0.55, 70) + 6).add(new THREE.Vector3(0, 0.4, 0)); }
+  if (world.terrain) { const tg = bp.clone().add(new THREE.Vector3(0, 0.9, 0)); for (let k = 0; k < 30 && !losClear(cam.tPos, tg); k++) cam.tPos.y += 0.25; }
+  if (world.hAt) { const gz = world.hAt(cam.tPos.x, -cam.tPos.z); if (cam.tPos.y < gz + 1.5) cam.tPos.y = gz + 1.5; }
+  canopyClear(cam.tPos, 1.0); cam.k = cam.kl = 3; snap(); world.focus = bp;
+  AP.hide(); world.marker.visible = false; world.arc.visible = false; world.showShape(null); // the watcher never sees the shooter's aim line
+}
 function setAimCam(cut) {
   const b = ballPos(), d = aimDir(A.aim), r = new THREE.Vector3().crossVectors(d, UP), bp = V3(b.x, b.y, b.z), putt = A.club === 'PT';
   if (putt && A.read) { // green read: high over the line
@@ -803,7 +817,7 @@ function onlineTurn() {
   const O = A.online; if (O.sync) { A.s = O.sync; O.sync = null; if (A.s.over) return final(); }
   const s = A.s;
   if (s.turn === O.seat) { lobby.wait(null); aimStart(); pumpNet(); return; }
-  A.mode = 'wait'; U.hud.classList.add('hide'); U.tip(null); U.show(null); placeForTurn(); setAimCam(true); camera.position.copy(cam.pos); camera.lookAt(cam.look); { const b = ballPos(); world.setBall(b.x, b.y, b.z, camera); } lobby.wait(s.turn);
+  A.mode = 'wait'; U.hud.classList.add('hide'); U.tip(null); U.show(null); placeForTurn(); watchCam(); camera.position.copy(cam.pos); camera.lookAt(cam.look); { const b = ballPos(); world.setBall(b.x, b.y, b.z, camera); } lobby.wait(s.turn);
   pumpNet();
 }
 function netShot(m) {
@@ -975,6 +989,7 @@ window.__golf = {
   down(x, y) { downEl = at(x, y); pe('pointerdown', x, y, downEl); }, move(x, y) { pe('pointermove', x, y, window); }, up(x, y) { pe('pointerup', x, y, window); },
   tap(x, y) { const el = at(x, y); pe('pointerdown', x, y, el); pe('pointerup', x, y, window); el.click && el.click(); },
   rect(sel) { const e = typeof sel === 'string' ? document.querySelector(sel) : sel; if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height }; },
+  watch: () => { A.mode = 'wait'; U.hud.classList.add('hide'); placeForTurn(); watchCam(); camera.position.copy(cam.pos); camera.lookAt(cam.look); camera.updateMatrixWorld(); const b = ballPos(); world.setBall(b.x, b.y, b.z, camera); }, // captures: the online waiting view
   flyby: () => startFlyby(), camPose: () => ({ pos: cam.pos.toArray(), look: cam.look.toArray(), cp: camera.position.toArray() }),
   treeAt: (x, y, z, pad) => treeAt(x, y, z, pad || 0), // captures (round 12b): is this point inside a (padded) tree canopy?
   place(x, y, lie) { const b = A.s.balls[A.s.turn]; b.x = x; b.y = y; b.lie = lie || G.surfaceAt(H(), x, y); b.strokes = Math.max(1, b.strokes); aimStart(); }, // captures (round 12): put the ball anywhere and address it
