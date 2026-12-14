@@ -197,6 +197,8 @@ export function createUI(app) {
     const wg = app.wagers ? app.wagers() : null; // online: wagers added by the players, settled pair by pair from the scores
     if (wg && wg.length) { const t = G.wagerTally(s, wg), m = v => (v < 0 ? '−$' : v > 0 ? '+$' : '$') + Math.abs(v).toFixed(Math.abs(v) % 1 ? 2 : 0); side.push('<b>Wagers' + (opt.final ? ' — settle up' : ' so far') + ':</b> ' + s.players.map((pl, i) => esc(pl.name) + ' ' + m(t.net[i] || 0)).join(' · ')); }
     el.querySelector('.side').innerHTML = side.join('<br>');
+    // a Back button on the final card (to the title / My Games) and on the scorecard opened mid-hole (back to the shot)
+    if (opt.final || opt.hole == null) { const bk = $('<button class="back">&#8592; Back</button>'); bk.onclick = () => { if (opt.final) app.go('title'); else { U.show(null); app.resume(); } }; el.insertBefore(bk, el.firstChild); }
     const B = el.querySelector('.btns');
     const extra = $('<div style="display:flex;gap:8px;margin-bottom:8px"></div>'), xb = (t, f) => { const b = $(`<button class="btn alt" style="height:42px;font-size:13px;flex:1">${t}</button>`); b.onclick = f; extra.appendChild(b); return b; };
     if (app.gameLog && !s.opts.practice) xb('GAME LOG', () => U.gameLog(s, () => U.card(s, opt)));

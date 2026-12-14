@@ -124,6 +124,11 @@
   .hrow .top { display: flex; justify-content: space-between; align-items: baseline; font-weight: 900; } .hrow .top b { font-size: 18px; font-style: italic; }
   .hrow .sub { font-size: 12px; color: #b9c9b0; margin-top: 3px; font-weight: 700; }
   .back { position: absolute; left: 12px; top: calc(10px + env(safe-area-inset-top)); height: 40px; padding: 0 14px; border-radius: 20px; border: 1px solid var(--line); background: var(--panel); color: #fff; font-weight: 900; font-size: 14px; }
+  /* Dec 13 2026 (Steve: "Need back buttons. And make sure they are not sitting behind a popup"): a screen's Back button always sits on top,
+     and the sheet under it starts below it, so a tall sheet can never cover it */
+  .screen > .back { z-index: 8; box-shadow: 0 3px 10px rgba(0,0,0,.5); }
+  .screen:has(> .back) { justify-content: flex-start; }
+  .screen:has(> .back) > .sheet { margin-top: calc(60px + env(safe-area-inset-top)) !important; max-height: calc(100% - 76px - env(safe-area-inset-top) - env(safe-area-inset-bottom)) !important; }
   .sname { font-size: 12px; font-weight: 900; font-style: italic; padding: 2px 7px; border-radius: 8px; background: rgba(255,207,63,0.18); color: var(--gold); margin-left: 6px; }
   .side { margin-top: 10px; font-size: 13px; color: #d9e6d2; font-weight: 700; line-height: 1.5; }
   /* hole plate (flyover) + handoff */
