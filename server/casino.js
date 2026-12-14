@@ -13,6 +13,7 @@
 const crypto = require('crypto');
 const E = require('./casino-engine');
 const BJ = require('./casino-blackjack'); // Frontier 21 blackjack (Dec 14 2026)
+const BJT = require('./casino-bjtable'); // Frontier 21 multiplayer tables, up to 6 players (Dec 14 2026)
 const RL = require('./casino-roulette'); // Rio Fireball roulette; Rio Blaze Fireball is the slot (games.blaze) (Dec 11 2026)
 // Money is play money counted in CENTS (Dec 10 2026, Steve: bets $0.25 to $5 in quarters; buy-in $5 minimum and up).
 const BETS = Array.from({ length: 20 }, (_, i) => 25 * (i + 1)), BUYINS = [500, 1000, 2000, 5000, 10000], BUYIN_MIN = 500, BUYIN_MAX = 100000;
@@ -188,6 +189,13 @@ function createCasino(o) {
     async set(t, q) { pendMap.set(t, q); known.add(t); if (db.pendSet) await db.pendSet(t, q); },
     async delete(t) { const had = pendMap.delete(t); if (db.pendDel && (had || !known.has(t))) await db.pendDel(t); known.add(t); } }; let settings = { rtp: 0.94, cash: false };
   const env = o.env || {}, minAge = +(env.CASINO_MIN_AGE || 21);
+  // multiplayer blackjack tables; each player's result goes to their own books, log and stats like the solo table
+  const tables = BJT.makeTables({ db, rand, rulesOf: () => settings.bj, onSettle: async (s, r, p, tb) => { const gkey = (tb.mode === 'cash' ? 'cash:' : '') + 'bj';
+      await db.gameAdd(gkey, { bet: r.wagered, won: r.paid, spins: r.hands.length });
+      const pl = p || await db.get(s.t); await db.spinAdd({ player_id: s.pid, game: 'bj', mode: tb.mode, bet: r.wagered, won: r.paid, gain: 0, bonus: 'table ' + tb.code + ': ' + r.hands.join(', '), balance_after: pl ? pl.balance : 0 });
+      const S = (await db.getGst(s.pid, gkey)) || {}; const st2 = S.stats = Object.assign({ hands: 0, wins: 0, losses: 0, pushes: 0, bj: 0, wagered: 0, paid: 0, best: 0, moves: 0, book: 0 }, S.stats || {});
+      r.hands.forEach(h => { if (['blackjack', 'win'].includes(h)) { st2.wins++; st2.hands++; if (h === 'blackjack') st2.bj++; } else if (h === 'push') { st2.pushes++; st2.hands++; } else if (['lose', 'bust', 'surrender'].includes(h)) { st2.losses++; st2.hands++; } });
+      st2.wagered += r.wagered; st2.paid += r.paid; st2.best = Math.max(st2.best, r.paid - r.wagered); await db.setGst(s.pid, gkey, S); } });
   // OWNER ALERTS (Dec 11 2026, Steve: "My apps I need notifications of any transactions there from downloads to cashapp payments"):
   // every money move and new player is reported to My Apps (/api/v1/casino-event, same shared key), which writes Activity and pushes his phone.
   // Fire-and-forget: a slow or down My Apps never slows a spin. Off when MYAPPS_URL is empty (tests) unless running on Render.
@@ -353,7 +361,7 @@ function createCasino(o) {
           if (isCash) { const full = await db.byPhone(p0.phone, 'cash'); if (!full || !pinOk(String(b.old || ''), full.pin_hash)) return bad(res, 400, 'your current PIN is wrong'), true; if (ph !== p0.phone) return bad(res, 400, "a cash account's phone can't change"), true; }
           const q = await db.setPin(t, ph, pinHash(pin)); if (!q) return bad(res, 409, 'that phone is already used by another player'), true;
           await db.log(p0.id, 'pin-set', 0, q.balance, { phone4: ph.slice(-4) }); ok(res, { player: pub(q) }); return true; }
-        if (isCash && (u === '/casino/spin' || u === '/casino/roulette' || (u === '/casino/bj' && b.a !== 'state') || u.startsWith('/casino/cash/'))) { if (!settings.cash) return bad(res, 403, 'cash play is off'), true; if (!inTexas(b.lat, b.lng)) return bad(res, 451, 'cash play is only open inside Texas'), true; }
+        if (isCash && (u === '/casino/spin' || u === '/casino/roulette' || (u === '/casino/bj' && b.a !== 'state') || (u === '/casino/bjt' && !['state', 'join', 'create', 'leave'].includes(b.a)) || u.startsWith('/casino/cash/'))) { if (!settings.cash) return bad(res, 403, 'cash play is off'), true; if (!inTexas(b.lat, b.lng)) return bad(res, 451, 'cash play is only open inside Texas'), true; }
         if (u === '/casino/ref') { let code = p0.ref_code; for (let i = 0; !code && i < 8; i++) code = await db.setRef(t, newJoin()); if (!code) return bad(res, 500, 'try again'), true;
           const st2 = await db.refStats(p0.id), cash = p0.mode === 'cash'; ok(res, { code, link: SLOTS + '?' + (cash ? 'join=' : 'ref=') + code, bonus: refBonus(), joined: st2.joined, earned: st2.earned, cash }); return true; }
         if (u === '/casino/cash/mine') { ok(res, { rows: (await db.cashMine(p0.id)).map(cashPub), player: pub(p0) }); return true; }
@@ -378,6 +386,8 @@ function createCasino(o) {
         // FRONTIER 21 BLACKJACK (Dec 14 2026). One table per player (play and cash kept apart) saved in casino_gstate 'bj' / 'cash:bj':
         // {shoe, round, stats, prev}. Moves: state | deal {seats:[{bet,pp,t3}]} | hit | stand | double | split | surrender | insure {on:[bool]}.
         // The shoe is dealt in order and never touched by bets; the "never go negative" redraw for slots does NOT apply here (it would rig the deal).
+        if (u === '/casino/bjt') { if (b.a !== 'state') { const n = Date.now(); if (n - (last.get('bjt' + t) || 0) < 100) return bad(res, 429, 'slow down'), true; last.set('bjt' + t, n); }
+          const r = await tables.handle(p0, b); if (r.code) { res.writeHead(r.code, { 'content-type': 'application/json' }); res.end(JSON.stringify(r.body)); return true; } ok(res, r.body); return true; }
         if (u === '/casino/bj') { const R = BJ.rules(settings.bj), gkey = (isCash ? 'cash:' : '') + 'bj', now = Date.now(), a = String(b.a || 'state');
           if (a !== 'state') { if (now - (last.get(t) || 0) < 120) return bad(res, 429, 'slow down'), true; last.set(t, now); }
           const S = (await db.getGst(p0.id, gkey)) || {}; let p = p0, shuffled = false;
