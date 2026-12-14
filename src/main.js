@@ -59,6 +59,7 @@ const A = { mode: 'boot', s: null, cfg: null, t: 0, manual: false, gameMs: 0, fr
 window.__A = A;
 const U = createUI({
   go: (k, cfg) => go(k, cfg), skipFlyover: () => { if (A.mode === 'flyover') endFlyover(); }, nextHole: () => nextHole(), resume: () => resume(), isOnline: () => !!A.online,
+  histDelete: id => { try { localStorage.setItem(HIST, JSON.stringify(histLoad().filter(x => x.id !== id))); } catch (e) {} try { window.dispatchEvent(new CustomEvent('lsl-histdel', { detail: id })); } catch (e) {} },
   gameLog: () => gameLog(), wagers: () => (A.online && lobby.room ? lobby.room.wagers || [] : null), openWagers: back => lobby.wagers(back), canCancel: () => !!(A.online && lobby.isHost()), cancelGame: () => lobby.cancel(),
   tbs: () => TBS, cycleTbs: () => cycleTBS()
 });

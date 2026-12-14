@@ -181,6 +181,8 @@ export function createUI(app) {
     st.forEach((t, rank) => { const pl = s.players[t.p];
       const c = $(`<div class="pcard"><div class="rk">${s.players.length > 1 ? rank + 1 : ''}</div><span class="dot" style="background:${pl.color};width:18px;height:18px"></span><div class="nm"><b>${esc(pl.name)}${t.p === r.you ? ' (you)' : ''}</b><span>${t.holes} ${t.holes === 1 ? 'hole' : 'holes'}${t.style ? ' · ' + t.style + ' style' : ''}</span></div><div class="sc"><b>${t.holes ? toPar(t.toPar) : '–'}</b><span>${t.strokes} strokes &#8250;</span></div></div>`);
       c.onclick = () => U.detail(s, t.p, () => U.histGame(r, back)); C.appendChild(c); });
+    { const B = el.querySelector('.sheet'), d = $('<button class="btn alt" style="height:42px;font-size:13px;margin-top:12px;width:100%">DELETE THIS GAME</button>'); // Dec 13 2026: delete from Games Played
+      d.onclick = () => { if (!d.dataset.sure) { d.dataset.sure = 1; d.textContent = 'TAP AGAIN TO DELETE'; return; } app.histDelete(r.id); app.go('history'); }; B.appendChild(d); }
     U.show(el); return el; };
   U.card = (s, opt) => {
     opt = opt || {};

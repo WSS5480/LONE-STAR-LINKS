@@ -33,6 +33,8 @@ const css = `
 #lobby .gcard .gp { font-size:12.5px; color:#cfdcc6; font-weight:700; margin-top:3px; overflow-wrap:anywhere; }
 #lobby .gcard .gs { font-size:13px; font-weight:900; margin-top:5px; color:#e8f0e0; }
 #lobby .gcard.turn .gs { color:var(--gold); }
+#lobby .gcard .gx { position:absolute; right:8px; bottom:8px; width:34px; height:34px; border-radius:17px; display:flex; align-items:center; justify-content:center; background:rgba(255,255,255,0.12); border:1px solid rgba(255,255,255,0.25); font-size:16px; font-weight:900; color:#fff; }
+#lobby .gcard .gs { padding-right:42px; }
 #lobby .gcard .badge { position:absolute; right:10px; top:10px; font-size:10.5px; font-weight:900; color:var(--ink); background:var(--gold); border-radius:8px; padding:2px 7px; }
 #lobby .gcard.dead { opacity:0.55; }
 #waitBar { position:absolute; left:50%; transform:translateX(-50%); top:calc(12px + env(safe-area-inset-top)); width:min(340px,90vw); padding:9px 14px; text-align:center; z-index:6; pointer-events:none; box-sizing:border-box; }
@@ -56,15 +58,19 @@ export function createLobby(o) {
   const PT = 'lsl-pt', HIST = 'lsl-history'; let profTimer = null, profBusy = false;
   const ptok = () => { try { return localStorage.getItem(PT) || ''; } catch (e) { return ''; } };
   const histGet = () => { try { const a = JSON.parse(localStorage.getItem(HIST) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } };
-  const profNow = () => { let list = []; try { list = JSON.parse(localStorage.getItem(GAMES) || '[]'); } catch (e) {} return { v: 1, name: me.name, color: me.color, games: list, history: histGet().slice(0, 150), at: Date.now() }; };
+  const tombs = () => { try { const t = JSON.parse(localStorage.getItem('lsl-del') || '{}'); return { g: t.g || [], h: t.h || [] }; } catch (e) { return { g: [], h: [] }; } };
+  function tomb(k, id) { const t = tombs(); if (!t[k].includes(id)) t[k].unshift(id); t[k] = t[k].slice(0, 300); try { localStorage.setItem('lsl-del', JSON.stringify(t)); } catch (e) {} profSoon(); }
+  window.addEventListener('lsl-histdel', e => tomb('h', e.detail));
+  const profNow = () => { let list = []; try { list = JSON.parse(localStorage.getItem(GAMES) || '[]'); } catch (e) {} return { v: 1, name: me.name, color: me.color, games: list, history: histGet().slice(0, 150), del: tombs(), at: Date.now() }; };
   function profSoon() { if (!ptok() || profBusy) return; clearTimeout(profTimer); profTimer = setTimeout(profUp, 1500); }
   function profUp() { const t = ptok(); if (!t || !Net.serverUrl()) return Promise.resolve();
     return fetch(httpBase() + '/casino/profile', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ t, app: 'golf', profile: profNow() }) }).catch(() => {}); }
   function profMerge(pr) { if (!pr) return; profBusy = true;
     try { if (pr.name) { me.name = pr.name; localStorage.setItem(NAME, me.name); } if (pr.color) { me.color = pr.color; localStorage.setItem(COLOR, me.color); }
-      let mine = []; try { mine = JSON.parse(localStorage.getItem(GAMES) || '[]'); } catch (e) {} const byG = new Map(); (pr.games || []).concat(mine).forEach(g => { if (g && g.code) { const x = byG.get(g.code); if (!x || (g.at || 0) > (x.at || 0)) byG.set(g.code, g); } });
+      const T = tombs(); if (pr.del) { (pr.del.g || []).forEach(x => { if (!T.g.includes(x)) T.g.push(x); }); (pr.del.h || []).forEach(x => { if (!T.h.includes(x)) T.h.push(x); }); localStorage.setItem('lsl-del', JSON.stringify(T)); }
+      let mine = []; try { mine = JSON.parse(localStorage.getItem(GAMES) || '[]'); } catch (e) {} const byG = new Map(); (pr.games || []).concat(mine).forEach(g => { if (g && g.code && !T.g.includes(g.code)) { const x = byG.get(g.code); if (!x || (g.at || 0) > (x.at || 0)) byG.set(g.code, g); } });
       localStorage.setItem(GAMES, JSON.stringify([...byG.values()].sort((a, b) => (b.at || 0) - (a.at || 0)).slice(0, 30)));
-      const byH = new Map(); (pr.history || []).concat(histGet()).forEach(h => { if (h && h.id && !byH.has(h.id)) byH.set(h.id, h); });
+      const byH = new Map(); (pr.history || []).concat(histGet()).forEach(h => { if (h && h.id && !byH.has(h.id) && !T.h.includes(h.id)) byH.set(h.id, h); });
       localStorage.setItem(HIST, JSON.stringify([...byH.values()].sort((a, b) => (b.at || 0) - (a.at || 0)).slice(0, 150)));
     } catch (e) {} profBusy = false; }
   function profPull() { const t = ptok(); if (!t || !Net.serverUrl()) return Promise.resolve(null);
@@ -111,7 +117,7 @@ export function createLobby(o) {
     return list.filter(g => g && g.code && g.token && (!g.url || g.url === url) && Date.now() - (g.at || 0) < KEEP);
   }
   function putGames(list) { try { localStorage.setItem(GAMES, JSON.stringify(list.slice(0, 30))); } catch (e) {} profSoon(); }
-  function upsert(code, token, extra) { const list = games(); let g = list.find(x => x.code === code); if (!g) { if (!token) return null; g = { code }; list.unshift(g); } Object.assign(g, extra || {}, { token: token || g.token, url: Net.serverUrl(), at: Date.now() }); putGames(list); return g; }
+  function upsert(code, token, extra) { try { const t = JSON.parse(localStorage.getItem('lsl-del') || '{}'); if (t.g && t.g.includes(code)) { t.g = t.g.filter(x => x !== code); localStorage.setItem('lsl-del', JSON.stringify(t)); } } catch (e) {} const list = games(); let g = list.find(x => x.code === code); if (!g) { if (!token) return null; g = { code }; list.unshift(g); } Object.assign(g, extra || {}, { token: token || g.token, url: Net.serverUrl(), at: Date.now() }); putGames(list); return g; }
   function entry(code) { return games().find(g => g.code === code) || null; }
   function forgetGame(code) { putGames(games().filter(g => g.code !== code)); }
   function remember() { const i = L.net && L.net.info; if (i && i.code && i.token) upsert(i.code, i.token, L.room && L.room.code === i.code && L.room.title ? { title: L.room.title } : {}); }
@@ -154,7 +160,8 @@ export function createLobby(o) {
       rows.slice().sort((a, b) => rank(a) - rank(b)).forEach(g => {
         const turn = g.ok && g.phase === 'play' && g.turn === g.you;
         const names = g.ok && g.players.length ? g.players.map(p => esc(p.name) + (p.seat === g.you ? ' (you)' : '')).join(' · ') : 'Code ' + esc(g.code);
-        const c = $(`<button class="gcard${turn ? ' turn' : ''}${g.ok ? '' : ' dead'}" data-code="${esc(g.code)}">${turn ? '<span class="badge">YOUR TURN</span>' : ''}<div class="gt">${esc(g.title || 'Game ' + g.code)}</div><div class="gp">${names}</div><div class="gs">${g.checking ? 'Checking…' : esc(statusLine(g))}</div></button>`);
+        const c = $(`<button class="gcard${turn ? ' turn' : ''}${g.ok ? '' : ' dead'}" data-code="${esc(g.code)}">${turn ? '<span class="badge">YOUR TURN</span>' : ''}<div class="gt">${esc(g.title || 'Game ' + g.code)}</div><div class="gp">${names}</div><div class="gs">${g.checking ? 'Checking…' : esc(statusLine(g))}</div>${g.checking ? '' : '<span class="gx" role="button" aria-label="Cancel or delete this game">&#10005;</span>'}</button>`);
+        const gx = c.querySelector('.gx'); if (gx) gx.onclick = e => { e.stopPropagation(); removeScreen(g); };
         c.onclick = () => { if (g.checking) return; if (g.retry) return enterGame(g.code); if (!g.ok) { forgetGame(g.code); myGames('Removed a closed game'); return; } if (g.phase === 'cancelled') { forgetGame(g.code); myGames('Cleared a cancelled game'); return; } enterGame(g.code); };
         GL.appendChild(c);
       });
@@ -167,6 +174,25 @@ export function createLobby(o) {
       rows.forEach(r => { if (r.ok) upsert(r.code, null, { title: r.title }); });
       draw(rows); setBadge(rows);
     }, () => { if (L.stage === 'games') el.querySelector('.msg').textContent = "Can't reach the game server — try again in a minute"; });
+  }
+  // CANCEL / DELETE a game from My Games (Dec 13 2026, Steve: "Need to be able to cancel and delete games"). The host can cancel it for
+  // everyone; a player can leave it; either way it comes off this phone (and off your signed-in profile). Done on a side connection so
+  // nothing opens the game.
+  function removeScreen(g) {
+    const host = g.ok && g.host === g.you, live = g.ok && (g.phase === 'lobby' || g.phase === 'play'), back = () => myGames();
+    const el = sheet(`<h2>${esc(String(g.title || 'Game ' + g.code).toUpperCase())}</h2><div class="tip1">${!live ? 'This game is over — delete it from your list?' : host ? 'You started this game.' : 'Leave this game?'}</div>
+      <div class="note">${!live ? '' : host ? 'CANCEL GAME ends it for every player and tells them. DELETE just takes it off this phone — the game keeps going and you can rejoin with code ' + esc(g.code) + '.' : g.phase === 'play' ? 'You drop out and the others keep playing. It comes off your list.' : 'You give up your seat and it comes off your list.'}</div>
+      <div class="msg"></div>${live && host ? '<button class="btn" data-a="cancel" style="background:linear-gradient(#ff8a7a,#d8432f);color:#fff">CANCEL GAME FOR EVERYONE</button>' : ''}
+      ${live && !host ? '<button class="btn" data-a="leave">LEAVE GAME</button>' : ''}<button class="btn alt" data-a="del">${live ? 'JUST DELETE FROM MY LIST' : 'DELETE'}</button>`, back);
+    const say = m => { el.querySelector('.msg').textContent = m; }, ent = entry(g.code);
+    const side = act => { if (!ent || !ent.token) return Promise.resolve(); const n = Net.ws(Net.serverUrl(), { timeout: 8000 });
+      return n.connect().then(() => n.resume(g.code, ent.token)).then(() => act(n)).then(() => new Promise(r => setTimeout(r, 500))).then(() => { try { n.close(); } catch (e) {} }, e => { try { n.close(); } catch (x) {} throw e; }); };
+    const done = m => { forgetGame(g.code); tomb('g', g.code); myGames(m); };
+    const b = k => el.querySelector(`[data-a=${k}]`);
+    if (b('cancel')) b('cancel').onclick = () => { if (!b('cancel').dataset.sure) { b('cancel').dataset.sure = 1; b('cancel').textContent = 'TAP AGAIN — ENDS IT FOR ALL'; return; } say('Cancelling…');
+      side(n => n.cancel()).then(() => done('Cancelled ' + (g.title || 'the game') + ' for everyone'), e => say((e && e.message) || "Couldn't reach the server — try again")); };
+    if (b('leave')) b('leave').onclick = () => { say('Leaving…'); side(n => n.leaveGame()).then(() => done('You left ' + (g.title || 'the game')), e => say((e && e.message) || "Couldn't reach the server — try again")); };
+    b('del').onclick = () => done('Deleted ' + (g.title || 'the game') + ' from your list');
   }
   function newGame(msg) {
     L.stage = 'new'; let mode = 'anytime', course = ({ putt: 'famous', famous: 'famous', classic: 'classic', texas: 'texas', park: 'park', putt18: 'putt18', back18: 'back18', resaca: 'resaca', padre: 'padre', ranch18: 'ranch18', mesa: 'mesa', bluffs: 'bluffs', west18: 'west18', piedra: 'piedra', arroyo: 'arroyo' })[window.LSL_COURSE] || 'resaca';
