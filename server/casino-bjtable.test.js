@@ -8,16 +8,16 @@ let pass = 0, fail = 0; const T = (n, f) => Promise.resolve().then(f).then(() =>
   const req = (u, b) => new Promise((ok, no) => { const d = JSON.stringify(b); const q = http.request({ port, path: u, method: 'POST', headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(d) } }, s => { let x = ''; s.on('data', c => x += c); s.on('end', () => { let j = null; try { j = JSON.parse(x); } catch (e) {} ok({ code: s.statusCode, j }); }); }); q.on('error', no); q.end(d); });
   const wait = ms => new Promise(r => setTimeout(r, ms || 110));
   const mk = async n => { const j = (await req('/casino/join', { name: n })).j; await req('/casino/buyin', { t: j.t, amount: 100000 }); return j.t; };
-  const P = []; for (let i = 0; i < 7; i++) P.push(await mk('P' + i));
+  const P = []; for (let i = 0; i < 9; i++) P.push(await mk('P' + i));
   const bal = t => new Promise(ok => http.get({ port, path: '/casino/me?t=' + encodeURIComponent(t) }, s => { let x = ''; s.on('data', c => x += c); s.on('end', () => ok(JSON.parse(x).player.balance)); }));
   const tq = async (t, b) => { await wait(); return req('/casino/bjt', Object.assign({ t }, b)); };
   let code;
-  await T('create and join: 6 seats, the 7th is turned away', async () => { const c = await tq(P[0], { a: 'create' }); assert.strictEqual(c.code, 200); code = c.j.code; assert(/^[A-Z]{5}$/.test(code)); assert.strictEqual(c.j.you, 0); assert.strictEqual(c.j.seats.filter(Boolean).length, 1);
-    for (let i = 1; i < 6; i++) { const r = await tq(P[i], { a: 'join', code }); assert.strictEqual(r.code, 200, JSON.stringify(r.j)); assert.strictEqual(r.j.you, i); }
-    const r7 = await tq(P[6], { a: 'join', code }); assert.strictEqual(r7.code, 409); assert.match(r7.j.error, /full/);
+  await T('create and join: 8 seats, the 9th is turned away', async () => { const c = await tq(P[0], { a: 'create' }); assert.strictEqual(c.code, 200); code = c.j.code; assert(/^[A-Z]{5}$/.test(code)); assert.strictEqual(c.j.you, 0); assert.strictEqual(c.j.seats.filter(Boolean).length, 1);
+    for (let i = 1; i < 8; i++) { const r = await tq(P[i], { a: 'join', code }); assert.strictEqual(r.code, 200, JSON.stringify(r.j)); assert.strictEqual(r.j.you, i); }
+    const r9 = await tq(P[8], { a: 'join', code }); assert.strictEqual(r9.code, 409); assert.match(r9.j.error, /full/);
     const again = await tq(P[2], { a: 'join', code }); assert.strictEqual(again.j.you, 2, 'joining twice keeps your seat');
     assert.strictEqual((await tq(P[6], { a: 'state', code: 'ZZZZZ' })).code, 404); });
-  await T('two leave; bets; the deal waits for everyone who bet to tap DEAL', async () => { for (const i of [4, 5]) assert.strictEqual((await tq(P[i], { a: 'leave', code })).code, 200);
+  await T('two leave; bets; the deal waits for everyone who bet to tap DEAL', async () => { for (const i of [4, 5, 6, 7]) assert.strictEqual((await tq(P[i], { a: 'leave', code })).code, 200);
     let s = await tq(P[0], { a: 'state', code }); assert.strictEqual(s.j.seats.filter(Boolean).length, 4);
     assert.strictEqual((await tq(P[3], { a: 'bet', code, bet: 50 })).code, 400, 'under the minimum');
     await tq(P[0], { a: 'bet', code, bet: 500, pp: 100 }); await tq(P[1], { a: 'bet', code, bet: 1000 }); await tq(P[2], { a: 'bet', code, bet: 2500, ready: true });

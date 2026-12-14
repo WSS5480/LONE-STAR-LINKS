@@ -13,6 +13,7 @@
 const crypto = require('crypto');
 const E = require('./casino-engine');
 const BJ = require('./casino-blackjack'); // Frontier 21 blackjack (Dec 14 2026)
+const HDT = require('./casino-holdem-tables'); // Frontier Hold'em, up to 6 players (Dec 14 2026)
 const BJT = require('./casino-bjtable'); // Frontier 21 multiplayer tables, up to 6 players (Dec 14 2026)
 const RL = require('./casino-roulette'); // Rio Fireball roulette; Rio Blaze Fireball is the slot (games.blaze) (Dec 11 2026)
 // Money is play money counted in CENTS (Dec 10 2026, Steve: bets $0.25 to $5 in quarters; buy-in $5 minimum and up).
@@ -189,6 +190,7 @@ function createCasino(o) {
     async set(t, q) { pendMap.set(t, q); known.add(t); if (db.pendSet) await db.pendSet(t, q); },
     async delete(t) { const had = pendMap.delete(t); if (db.pendDel && (had || !known.has(t))) await db.pendDel(t); known.add(t); } }; let settings = { rtp: 0.94, cash: false };
   const env = o.env || {}, minAge = +(env.CASINO_MIN_AGE || 21);
+  const holdem = HDT.makeHoldem({ db, rand });
   // multiplayer blackjack tables; each player's result goes to their own books, log and stats like the solo table
   const tables = BJT.makeTables({ db, rand, rulesOf: () => settings.bj, onSettle: async (s, r, p, tb) => { const gkey = (tb.mode === 'cash' ? 'cash:' : '') + 'bj';
       await db.gameAdd(gkey, { bet: r.wagered, won: r.paid, spins: r.hands.length });
@@ -200,7 +202,7 @@ function createCasino(o) {
   // every money move and new player is reported to My Apps (/api/v1/casino-event, same shared key), which writes Activity and pushes his phone.
   // Fire-and-forget: a slow or down My Apps never slows a spin. Off when MYAPPS_URL is empty (tests) unless running on Render.
   const MYAPPS = env.MYAPPS_URL !== undefined ? String(env.MYAPPS_URL || '') : (process.env.RENDER ? 'https://my-apps-management.onrender.com' : '');
-  const $d = c => '$' + (c / 100).toFixed(2), gameName = g => g === 'roulette' ? 'Rio Fireball' : g === 'bj' || g === 'blackjack' ? 'Frontier 21 Blackjack' : (E.games[g] || {}).name || g;
+  const $d = c => '$' + (c / 100).toFixed(2), gameName = g => g === 'roulette' ? 'Rio Fireball' : g === 'holdem' ? "Frontier Hold'em (house players)" : g === 'bj' || g === 'blackjack' ? 'Frontier 21 Blackjack' : (E.games[g] || {}).name || g;
   const tell = (type, title, detail, key) => { if (!MYAPPS || !env.CASINO_KEY || !o.fetch && typeof fetch === 'undefined') return;
     try { (o.fetch || fetch)(MYAPPS.replace(/\/$/, '') + '/api/v1/casino-event', { method: 'POST', headers: { 'content-type': 'application/json', 'x-casino-key': env.CASINO_KEY },
       body: JSON.stringify({ type, title: String(title).slice(0, 80), detail: String(detail || '').slice(0, 160), key: key || undefined }), signal: AbortSignal.timeout(6000) }).catch(() => {}); } catch (e) {} };
@@ -386,6 +388,8 @@ function createCasino(o) {
         // FRONTIER 21 BLACKJACK (Dec 14 2026). One table per player (play and cash kept apart) saved in casino_gstate 'bj' / 'cash:bj':
         // {shoe, round, stats, prev}. Moves: state | deal {seats:[{bet,pp,t3}]} | hit | stand | double | split | surrender | insure {on:[bool]}.
         // The shoe is dealt in order and never touched by bets; the "never go negative" redraw for slots does NOT apply here (it would rig the deal).
+        if (u === '/casino/hdt') { if (b.a !== 'state') { const n = Date.now(); if (n - (last.get('hdt' + t) || 0) < 100) return bad(res, 429, 'slow down'), true; last.set('hdt' + t, n); }
+          const r = await holdem.handle(p0, b); if (r.code) { res.writeHead(r.code, { 'content-type': 'application/json' }); res.end(JSON.stringify(r.body)); return true; } ok(res, r.body); return true; }
         if (u === '/casino/bjt') { if (b.a !== 'state') { const n = Date.now(); if (n - (last.get('bjt' + t) || 0) < 100) return bad(res, 429, 'slow down'), true; last.set('bjt' + t, n); }
           const r = await tables.handle(p0, b); if (r.code) { res.writeHead(r.code, { 'content-type': 'application/json' }); res.end(JSON.stringify(r.body)); return true; } ok(res, r.body); return true; }
         if (u === '/casino/bj') { const R = BJ.rules(settings.bj), gkey = (isCash ? 'cash:' : '') + 'bj', now = Date.now(), a = String(b.a || 'state');

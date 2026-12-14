@@ -1,5 +1,5 @@
 'use strict';
-// FRONTIER 21 TABLES — multiplayer blackjack, up to 6 players at one table (Dec 14 2026, Steve: "i need this multiplayer also like golf but
+// FRONTIER 21 TABLES — multiplayer blackjack, up to 8 players at one table (6 on Dec 14 2026, 8 later that day, Steve: "i need this multiplayer also like golf but
 // up to 6 players"). One shared sealed shoe and one dealer; each player bets their own Frontier Casino balance (play or cash — a table is one
 // or the other). Share a 5-letter table code (or link) to bring friends in, like golf.
 //   betting  -> everyone places bets; when every seated bettor taps DEAL (or 15 s after the first bet) the cards come out
@@ -10,14 +10,15 @@
 // (player 0, game 'bjt:CODE') after every change, so a restart mid-hand picks up where it was and nobody's bet is lost.
 const BJ = require('./casino-blackjack');
 
-const SEATS = 6, BET_MS = 15000, INS_MS = 12000, TURN_MS = 30000, DONE_MS = 5000, AWAY_MS = 90000, IDLE_MS = 2 * 3600e3;
+const SEATS = 8, BET_MS = 15000, INS_MS = 12000, TURN_MS = 30000, DONE_MS = 5000, AWAY_MS = 90000, IDLE_MS = 2 * 3600e3;
 const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 
 function makeTables({ db, rand, rulesOf, pub, onSettle }) {
   const T = new Map(), locks = new Map();
   const now = () => Date.now();
   const lock = (code, fn) => { const prev = locks.get(code) || Promise.resolve(); const next = prev.then(fn, fn); locks.set(code, next.catch(() => {})); return next; };
-  async function load(code) { code = String(code || '').toUpperCase(); if (T.has(code)) return T.get(code); const st = await db.getGst(0, 'bjt:' + code); if (st && st.code) { T.set(code, st); return st; } return null; }
+  const SEATS_N = SEATS; // tables saved with 6 chairs get the 7th and 8th (Dec 14 2026: up to 8 players)
+  async function load(code) { code = String(code || '').toUpperCase(); if (T.has(code)) return T.get(code); const st = await db.getGst(0, 'bjt:' + code); if (st && st.code) { while (st.seats.length < SEATS_N) st.seats.push(null); T.set(code, st); return st; } return null; }
   async function save(tb) { tb.ver = (tb.ver || 0) + 1; tb.at = now(); await db.setGst(0, 'bjt:' + tb.code, tb); }
   const seatOf = (tb, pid) => tb.seats.findIndex(s => s && s.pid === pid);
   const R = tb => BJ.rules(rulesOf());
@@ -30,7 +31,7 @@ function makeTables({ db, rand, rulesOf, pub, onSettle }) {
 
   async function join(tb, p, want) { if (tb.mode !== (p.mode === 'cash' ? 'cash' : 'play')) return { error: tb.mode === 'cash' ? 'this is a cash table — open it from your cash account' : 'this is a play-money table' };
     let i = seatOf(tb, p.id); if (i >= 0) { tb.seats[i].seen = now(); return { seat: i }; }
-    i = Number.isInteger(want) && want >= 0 && want < SEATS && !tb.seats[want] ? want : tb.seats.findIndex(s => !s); if (i < 0) return { error: 'the table is full (6 players)' };
+    i = Number.isInteger(want) && want >= 0 && want < SEATS && !tb.seats[want] ? want : tb.seats.findIndex(s => !s); if (i < 0) return { error: 'the table is full (8 players)' };
     tb.seats[i] = seatNew(p); note(tb, tb.seats[i].name + ' sat down'); await save(tb); return { seat: i }; }
 
   // ---- the round
@@ -110,7 +111,7 @@ function makeTables({ db, rand, rulesOf, pub, onSettle }) {
   async function handle(p, b) { const a = String(b.a || 'state');
     if (a === 'create') { const tb = await create(p); return { body: view(tb, p) }; }
     const tb = await load(b.code); if (!tb) return { code: 404, body: { error: 'no table with that code' } };
-    return lock(tb.code, async () => { await tick(tb);
+    return lock(tb.code, async () => { if (await tick(tb)) await save(tb);
       if (a === 'state') { const i = seatOf(tb, p.id); if (i >= 0) { tb.seats[i].seen = now(); tb.seats[i].t = String(b.t); } if (b.v && +b.v === tb.ver) return { body: { same: true, ver: tb.ver, left: tb.deadline ? Math.max(0, tb.deadline - now()) : 0 } }; return { body: view(tb, p) }; }
       if (a === 'join') { const r = await join(tb, p, b.seat); if (r.error) return { code: 409, body: { error: r.error } }; tb.seats[r.seat].t = String(b.t); await save(tb); return { body: view(tb, p) }; }
       const r = await act(tb, p, a, b); await save(tb); if (r.error) return { code: r.code || 400, body: Object.assign({ error: r.error }, view(tb, p)) };
