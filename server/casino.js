@@ -12,6 +12,7 @@
 'use strict';
 const crypto = require('crypto');
 const E = require('./casino-engine');
+const BJ = require('./casino-blackjack'); // Frontier 21 blackjack (Dec 14 2026)
 const RL = require('./casino-roulette'); // Rio Fireball roulette; Rio Blaze Fireball is the slot (games.blaze) (Dec 11 2026)
 // Money is play money counted in CENTS (Dec 10 2026, Steve: bets $0.25 to $5 in quarters; buy-in $5 minimum and up).
 const BETS = Array.from({ length: 20 }, (_, i) => 25 * (i + 1)), BUYINS = [500, 1000, 2000, 5000, 10000], BUYIN_MIN = 500, BUYIN_MAX = 100000;
@@ -191,7 +192,7 @@ function createCasino(o) {
   // every money move and new player is reported to My Apps (/api/v1/casino-event, same shared key), which writes Activity and pushes his phone.
   // Fire-and-forget: a slow or down My Apps never slows a spin. Off when MYAPPS_URL is empty (tests) unless running on Render.
   const MYAPPS = env.MYAPPS_URL !== undefined ? String(env.MYAPPS_URL || '') : (process.env.RENDER ? 'https://my-apps-management.onrender.com' : '');
-  const $d = c => '$' + (c / 100).toFixed(2), gameName = g => g === 'roulette' ? 'Rio Fireball' : (E.games[g] || {}).name || g;
+  const $d = c => '$' + (c / 100).toFixed(2), gameName = g => g === 'roulette' ? 'Rio Fireball' : g === 'bj' || g === 'blackjack' ? 'Frontier 21 Blackjack' : (E.games[g] || {}).name || g;
   const tell = (type, title, detail, key) => { if (!MYAPPS || !env.CASINO_KEY || !o.fetch && typeof fetch === 'undefined') return;
     try { (o.fetch || fetch)(MYAPPS.replace(/\/$/, '') + '/api/v1/casino-event', { method: 'POST', headers: { 'content-type': 'application/json', 'x-casino-key': env.CASINO_KEY },
       body: JSON.stringify({ type, title: String(title).slice(0, 80), detail: String(detail || '').slice(0, 160), key: key || undefined }), signal: AbortSignal.timeout(6000) }).catch(() => {}); } catch (e) {} };
@@ -219,7 +220,7 @@ function createCasino(o) {
         if (u === '/casino/admin/summary') { if (!admin(req)) return bad(res, 403, 'key'), true;
           const t = await db.totals(); ok(res, { settings, skilledRtp: settings.rtp, unskilledRtp: +lerpTab(k('stampede'), 0, 2).toFixed(3), cents: true, games: (await db.gameStats()).filter(x => !x.game.startsWith('cash:')).map(x => Object.assign(x, { name: gameName(x.game.replace('cash:', '')), house: x.bet - x.won, rtpActual: x.bet ? +(x.won / x.bet).toFixed(4) : null })), bets: BETS, buyins: BUYINS,
             jackpots: jp, totals: Object.assign(t, { house: t.bet - t.won, rtpActual: t.bet ? +(t.won / t.bet).toFixed(4) : null }), players: await db.players(50, 'play'), recent: await db.recent(40),
-            cashBooks: await (async () => { const c = await db.totals('cash'), gs = (await db.gameStats()).filter(x => x.game.startsWith('cash:')).map(x => { const g = x.game.slice(5); return Object.assign(x, { game: g, name: (E.games[g] || {}).name || g, house: x.bet - x.won, rtpActual: x.bet ? +(x.won / x.bet).toFixed(4) : null }); });
+            cashBooks: await (async () => { const c = await db.totals('cash'), gs = (await db.gameStats()).filter(x => x.game.startsWith('cash:')).map(x => { const g = x.game.slice(5); return Object.assign(x, { game: g, name: gameName(g), house: x.bet - x.won, rtpActual: x.bet ? +(x.won / x.bet).toFixed(4) : null }); });
               return { totals: Object.assign(c, { house: c.bet - c.won, rtpActual: c.bet ? +(c.won / c.bet).toFixed(4) : null }), games: gs, jackpots: jpc, players: await db.players(50, 'cash'), noNeg: !!settings.noNeg, bank: settings.bank || 0 }; })() }); return true; }
         if (u === '/casino/admin/settings' && req.method === 'POST') { if (!admin(req)) return bad(res, 403, 'key'), true; const b = await body(req), r = +b.rtp;
           if (b.refOn !== undefined || b.refBonus !== undefined) { settings = Object.assign({}, settings, b.refOn !== undefined ? { refOn: !!b.refOn } : {}, b.refBonus !== undefined ? { refBonus: Math.max(0, Math.min(10000, Math.round(+b.refBonus) || 0)) } : {});
@@ -231,6 +232,11 @@ function createCasino(o) {
             if (b.ownerTag !== undefined && tag && !o.skipTagCheck) { try { const r = await (o.fetch || fetch)('https://cash.app/$' + encodeURIComponent(tag), { redirect: 'follow', signal: AbortSignal.timeout(8000) });
               if (r.status === 404 || r.status === 410) return bad(res, 400, `$${tag} doesn't exist on Cash App — check the spelling`), true; } catch (e) { /* Cash App unreachable: save anyway */ } }
             settings = Object.assign({}, settings, { ownerTag: tag || null }, b.newJoinCode ? { joinCode: newJoin(), joinAt: new Date().toISOString() } : {}); await db.setCfg(Object.assign({}, settings, { jp, jpc })); ok(res, { settings }); return true; }
+          if (b.bj !== undefined) { const x = b.bj || {}, cur = BJ.rules(settings.bj); // blackjack table rules, set in My Apps (Dec 14 2026: "allow for me to change number of decks")
+            if (x.decks !== undefined && !BJ.DECKS.includes(+x.decks)) return bad(res, 400, 'decks must be ' + BJ.DECKS.join(', ')), true;
+            const nb = { decks: x.decks !== undefined ? +x.decks : cur.decks, h17: x.h17 !== undefined ? !!x.h17 : cur.h17, bjPays: x.bjPays === '6:5' || x.bjPays === '3:2' ? x.bjPays : cur.bjPays,
+              surrender: x.surrender !== undefined ? !!x.surrender : cur.surrender, das: x.das !== undefined ? !!x.das : cur.das, side: x.side !== undefined ? !!x.side : cur.side, at: new Date().toISOString() };
+            settings = Object.assign({}, settings, { bj: nb }); await db.setCfg(Object.assign({}, settings, { jp, jpc })); ok(res, { settings }); return true; }
           if (b.cash !== undefined && b.rtp === undefined) { if (b.cash && !settings.joinCode) settings = Object.assign({}, settings, { joinCode: newJoin() }); settings = Object.assign({}, settings, { cash: !!b.cash, cashAt: new Date().toISOString() }); await db.setCfg(Object.assign({}, settings, { jp, jpc })); ok(res, { settings }); return true; }
           if (!(r >= 0.8 && r <= 0.99)) return bad(res, 400, 'rtp must be 0.80 to 0.99'), true; settings = Object.assign({}, settings, { rtp: Math.round(r * 1000) / 1000, at: new Date().toISOString() }); await db.setCfg(Object.assign({}, settings, { jp, jpc })); ok(res, { settings }); return true; }
         // one player's play (Dec 12 2026): account, totals, play by game, last 300 spins, money moves and Cash App rows
@@ -347,7 +353,7 @@ function createCasino(o) {
           if (isCash) { const full = await db.byPhone(p0.phone, 'cash'); if (!full || !pinOk(String(b.old || ''), full.pin_hash)) return bad(res, 400, 'your current PIN is wrong'), true; if (ph !== p0.phone) return bad(res, 400, "a cash account's phone can't change"), true; }
           const q = await db.setPin(t, ph, pinHash(pin)); if (!q) return bad(res, 409, 'that phone is already used by another player'), true;
           await db.log(p0.id, 'pin-set', 0, q.balance, { phone4: ph.slice(-4) }); ok(res, { player: pub(q) }); return true; }
-        if (isCash && (u === '/casino/spin' || u === '/casino/roulette' || u.startsWith('/casino/cash/'))) { if (!settings.cash) return bad(res, 403, 'cash play is off'), true; if (!inTexas(b.lat, b.lng)) return bad(res, 451, 'cash play is only open inside Texas'), true; }
+        if (isCash && (u === '/casino/spin' || u === '/casino/roulette' || (u === '/casino/bj' && b.a !== 'state') || u.startsWith('/casino/cash/'))) { if (!settings.cash) return bad(res, 403, 'cash play is off'), true; if (!inTexas(b.lat, b.lng)) return bad(res, 451, 'cash play is only open inside Texas'), true; }
         if (u === '/casino/ref') { let code = p0.ref_code; for (let i = 0; !code && i < 8; i++) code = await db.setRef(t, newJoin()); if (!code) return bad(res, 500, 'try again'), true;
           const st2 = await db.refStats(p0.id), cash = p0.mode === 'cash'; ok(res, { code, link: SLOTS + '?' + (cash ? 'join=' : 'ref=') + code, bonus: refBonus(), joined: st2.joined, earned: st2.earned, cash }); return true; }
         if (u === '/casino/cash/mine') { ok(res, { rows: (await db.cashMine(p0.id)).map(cashPub), player: pub(p0) }); return true; }
@@ -369,6 +375,42 @@ function createCasino(o) {
         if (isCash && (u === '/casino/buyin' || u === '/casino/cashout')) return bad(res, 400, 'cash accounts add money with a Cash App deposit and cash out with a payout'), true;
         if (u === '/casino/buyin') { const a = +b.amount; if (!(Number.isInteger(a) && a % 100 === 0 && a >= BUYIN_MIN && a <= BUYIN_MAX)) return bad(res, 400, 'buy-in is whole dollars, $5 to $1,000'), true; const p = await db.add(t, { balance: a, bought: a }); await db.log(p.id, 'buyin', a, p.balance); tell('buyin', `${p.name} bought in ${$d(a)}`, 'Play money'); ok(res, { player: pub(p) }); return true; }
         if (u === '/casino/cashout') { const a = p0.balance; if (a <= 0) return bad(res, 400, 'nothing to cash out'), true; const p = await db.add(t, { balance: -a, cashed: a }); if (!p) return bad(res, 409, 'busy'), true; await db.log(p.id, 'cashout', a, p.balance); tell('cashout', `${p.name} cashed out ${$d(a)}`, 'Play money'); ok(res, { player: pub(p), cashed: a }); return true; }
+        // FRONTIER 21 BLACKJACK (Dec 14 2026). One table per player (play and cash kept apart) saved in casino_gstate 'bj' / 'cash:bj':
+        // {shoe, round, stats, prev}. Moves: state | deal {seats:[{bet,pp,t3}]} | hit | stand | double | split | surrender | insure {on:[bool]}.
+        // The shoe is dealt in order and never touched by bets; the "never go negative" redraw for slots does NOT apply here (it would rig the deal).
+        if (u === '/casino/bj') { const R = BJ.rules(settings.bj), gkey = (isCash ? 'cash:' : '') + 'bj', now = Date.now(), a = String(b.a || 'state');
+          if (a !== 'state') { if (now - (last.get(t) || 0) < 120) return bad(res, 429, 'slow down'), true; last.set(t, now); }
+          const S = (await db.getGst(p0.id, gkey)) || {}; let p = p0, shuffled = false;
+          S.stats = Object.assign({ hands: 0, wins: 0, losses: 0, pushes: 0, bj: 0, wagered: 0, paid: 0, best: 0, moves: 0, book: 0 }, S.stats || {});
+          const fresh = () => { if (S.shoe && S.shoe.cards) S.prev = { id: S.shoe.id, hash: S.shoe.hash, salt: S.shoe.salt, cards: S.shoe.cards }; S.shoe = BJ.newShoe(R.decks, rand, R.pen); shuffled = true; };
+          const open = S.round && S.round.phase !== 'done';
+          if (!S.shoe || (!open && S.shoe.decks !== R.decks)) fresh(); // a new deck count from My Apps starts with the next shoe
+          const book = () => { const rd = S.round; if (!rd || rd.phase !== 'play') return null; const h = rd.hands[rd.cur], ok2 = BJ.can(rd, R);
+            const m = BJ.strategy(h.cards, rd.dealer[0], R, { canDouble: ok2.includes('double'), canSplit: ok2.includes('split'), canSurrender: ok2.includes('surrender') }), M = { H: 'hit', S: 'stand', D: 'double', P: 'split', R: 'surrender' }[m];
+            return ok2.includes(M) ? M : m === 'D' ? 'hit' : m === 'R' ? 'hit' : 'stand'; };
+          const out = () => ({ rules: { decks: R.decks, h17: R.h17, bjPays: R.bjPays, surrender: R.surrender, das: R.das, side: R.side, min: R.min, max: R.max, sideMax: R.sideMax },
+            round: BJ.view(S.round), can: BJ.can(S.round, R), book: book(), shoe: BJ.shoePub(S.shoe, S.round), shuffled,
+            prev: (a === 'state' || shuffled) && S.prev ? S.prev : null, stats: S.stats, player: pub(p), cash: isCash });
+          if (a === 'state') { ok(res, out()); return true; }
+          if (a === 'deal') { if (open) return bad(res, 409, 'finish this hand first'), true;
+            const seats = (Array.isArray(b.seats) ? b.seats : []).slice(0, 3).map(x => ({ bet: Math.round(+x.bet || 0), pp: Math.round(+x.pp || 0), t3: Math.round(+x.t3 || 0) }));
+            const tot = seats.reduce((q, x) => q + x.bet + x.pp + x.t3, 0); if (!tot) return bad(res, 400, 'place a bet'), true;
+            if (S.shoe.pos >= S.shoe.cut) fresh(); // the cut card came out last round: shuffle before this one
+            let rd = BJ.deal(S.shoe, seats, R); if (rd.error === 'shuffle') { fresh(); rd = BJ.deal(S.shoe, seats, R); } if (rd.error) return bad(res, 400, rd.error), true;
+            p = await db.add(t, { balance: -tot, bet: tot, spins: 1 }); if (!p) { S.shoe.pos = rd.start; return bad(res, 402, 'not enough credits'), true; }
+            S.round = rd; }
+          else { if (!open) return bad(res, 409, 'deal first'), true; const want = book(), c = BJ.cost(S.round, a, R, b.on); if (c === null) return bad(res, 400, "you can't " + a + ' now'), true;
+            if (c > 0) { p = await db.add(t, { balance: -c, bet: c }); if (!p) return bad(res, 402, 'not enough credits to ' + a), true; }
+            if (want) { S.stats.moves++; if (want === a) S.stats.book++; S.round.coach = { said: want, did: a }; }
+            S.round = BJ.act(S.round, S.shoe, a, R, Array.isArray(b.on) ? b.on.map(Boolean) : []); }
+          if (S.round.phase === 'done' && !S.round.settled) { const rd = S.round; rd.settled = true; if (rd.paid > 0) p = await db.add(t, { balance: rd.paid, won: rd.paid });
+            const st2 = S.stats; rd.hands.forEach(h => { st2.hands++; if (h.result === 'blackjack') { st2.bj++; st2.wins++; } else if (h.result === 'win') st2.wins++; else if (h.result === 'push') st2.pushes++; else st2.losses++; });
+            st2.wagered += rd.wagered; st2.paid += rd.paid; st2.best = Math.max(st2.best, rd.paid - rd.wagered);
+            await db.gameAdd(gkey, { bet: rd.wagered, won: rd.paid, spins: rd.hands.length });
+            const sum = rd.hands.map(h => h.result).concat(rd.side.filter(x => x.win).map(x => x.win)).join(', ');
+            try { await db.spinAdd({ player_id: p.id, game: 'bj', mode: isCash ? 'cash' : 'play', bet: rd.wagered, won: rd.paid, gain: 0, bonus: sum, balance_after: p.balance }); } catch (e) { console.error('bj log', e.message); }
+            if (rd.paid - rd.wagered >= 2000 && rd.paid >= rd.wagered * 5) await db.log(p.id, 'bigwin', rd.paid, p.balance, { bet: rd.wagered, game: 'bj' }); }
+          await db.setGst(p0.id, gkey, S); ok(res, out()); return true; }
         if (u === '/casino/spin') { const bet = +b.bet, gid = GAMES.includes(b.game) ? b.game : 'stampede', G = E.games[gid]; if (!BETS.includes(bet)) return bad(res, 400, 'bet'), true;
           const now = Date.now(); if (now - (last.get(t) || 0) < 250) return bad(res, 429, 'slow down'), true; last.set(t, now); { const q = await pending.get(t); if (q && now <= q.exp) { // Dec 13 2026 (Steve: "Stuck saying finish move. Nothing to move"): send the open round back so the page can put it on screen again
               res.writeHead(409, { 'content-type': 'application/json' }); res.end(JSON.stringify({ error: 'move a reel to finish the skill round first', open: q.view ? { game: q.view.gid, base: { grid: q.view.grid, above: q.view.above, below: q.view.below }, reel: q.reel, dir: q.moves[0][1], secs: Math.max(1, Math.round((q.exp - 2000 - now) / 1000)) } : null })); return true; } await pending.delete(t); }
