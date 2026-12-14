@@ -298,6 +298,16 @@ function createCasino(o) {
           const st = p && G && G.rise ? await db.getGst(p.id, (p.mode === 'cash' ? 'cash:' : '') + g) : null; ok(res, { h: (st && st.h) || [4, 4, 4, 4, 4], max: G && G.rise ? G.rise.MAX : 8 }); return true; } // Stampede Gold reel heights on page load
         if (u === '/casino/fire') { const t = new URL(req.url, 'http://x').searchParams.get('t'); const p = t && await db.get(t); const f = p ? await db.getFire(p.id) : null; ok(res, { fill: (f && f.fill) || [0, 0, 0, 0], full: E.FIRE.hold.FULL }); return true; } // Rio Firecrackers strings on page load
         if (u === '/casino/me') { const t = new URL(req.url, 'http://x').searchParams.get('t'); const p = t && await db.get(t); if (!p) return bad(res, 404, 'player'), true; ok(res, { player: pub(p), bets: BETS, buyins: BUYINS, buyinMin: BUYIN_MIN, buyinMax: BUYIN_MAX, cents: true, skillSecs: SKILL_SECS, games: GAMES.map(g => ({ id: g, name: E.games[g].name })) }); return true; }
+        // ONE PROFILE FOR EVERY GAME (Dec 13 2026, Steve: "Need same pin signin for golf to remember your profile"): golf signs in with the
+        // casino's phone + PIN and keeps its profile (name, color, online games, games played) on the server with that player.
+        if (u === '/casino/profile') { const APPS = ['golf'];
+          if (req.method === 'GET') { const q = new URL(req.url, 'http://x').searchParams, t = q.get('t'), app = q.get('app'); const p = t && await db.get(t); if (!p) return bad(res, 404, 'player'), true; if (!APPS.includes(app)) return bad(res, 400, 'app'), true;
+            ok(res, { player: pub(p), phone4: p.phone ? String(p.phone).slice(-4) : null, profile: (await db.getGst(p.id, 'app:' + app)) || null }); return true; }
+          if (req.method !== 'POST') return bad(res, 405, 'post'), true;
+          const raw = await new Promise(r => { let s = ''; req.on('data', d => { s += d; if (s.length > 300000) req.destroy(); }); req.on('end', () => r(s)); req.on('error', () => r('')); }); let pb = {}; try { pb = JSON.parse(raw || '{}'); } catch (e) {}
+          const p = pb.t && await db.get(String(pb.t)); if (!p) return bad(res, 404, 'player'), true; if (!APPS.includes(pb.app)) return bad(res, 400, 'app'), true;
+          if (!pb.profile || typeof pb.profile !== 'object' || Array.isArray(pb.profile)) return bad(res, 400, 'profile'), true;
+          await db.setGst(p.id, 'app:' + pb.app, pb.profile); ok(res, { ok: true }); return true; }
         if (req.method !== 'POST') return bad(res, 405, 'post'), true;
         const b = await body(req);
         if (u === '/casino/join') { const name = String(b.name || '').replace(/[^\w .'-]/g, '').trim().slice(0, 20); if (!name) return bad(res, 400, 'name'), true;

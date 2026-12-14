@@ -50,6 +50,54 @@ export function createLobby(o) {
   const L = { net: null, room: null, stage: null, inMatch: false, waitSeat: null, pushKey: undefined };
   const me = { name: '', color: G.COLORS[0] };
   try { me.name = localStorage.getItem(NAME) || ''; me.color = localStorage.getItem(COLOR) || me.color; } catch (e) {}
+  // ---------------------------------------------------------------- PROFILE: same phone + PIN sign-in as Frontier Casino
+  // (Dec 13 2026, Steve: "Need same pin signin for golf to remember your profile"). Signed in, the golf profile — name, ball colour, online
+  // games and games played — is kept on the games server with that player, so a new phone or a fresh install signs in and has it all back.
+  const PT = 'lsl-pt', HIST = 'lsl-history'; let profTimer = null, profBusy = false;
+  const ptok = () => { try { return localStorage.getItem(PT) || ''; } catch (e) { return ''; } };
+  const histGet = () => { try { const a = JSON.parse(localStorage.getItem(HIST) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } };
+  const profNow = () => { let list = []; try { list = JSON.parse(localStorage.getItem(GAMES) || '[]'); } catch (e) {} return { v: 1, name: me.name, color: me.color, games: list, history: histGet().slice(0, 150), at: Date.now() }; };
+  function profSoon() { if (!ptok() || profBusy) return; clearTimeout(profTimer); profTimer = setTimeout(profUp, 1500); }
+  function profUp() { const t = ptok(); if (!t || !Net.serverUrl()) return Promise.resolve();
+    return fetch(httpBase() + '/casino/profile', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ t, app: 'golf', profile: profNow() }) }).catch(() => {}); }
+  function profMerge(pr) { if (!pr) return; profBusy = true;
+    try { if (pr.name) { me.name = pr.name; localStorage.setItem(NAME, me.name); } if (pr.color) { me.color = pr.color; localStorage.setItem(COLOR, me.color); }
+      let mine = []; try { mine = JSON.parse(localStorage.getItem(GAMES) || '[]'); } catch (e) {} const byG = new Map(); (pr.games || []).concat(mine).forEach(g => { if (g && g.code) { const x = byG.get(g.code); if (!x || (g.at || 0) > (x.at || 0)) byG.set(g.code, g); } });
+      localStorage.setItem(GAMES, JSON.stringify([...byG.values()].sort((a, b) => (b.at || 0) - (a.at || 0)).slice(0, 30)));
+      const byH = new Map(); (pr.history || []).concat(histGet()).forEach(h => { if (h && h.id && !byH.has(h.id)) byH.set(h.id, h); });
+      localStorage.setItem(HIST, JSON.stringify([...byH.values()].sort((a, b) => (b.at || 0) - (a.at || 0)).slice(0, 150)));
+    } catch (e) {} profBusy = false; }
+  function profPull() { const t = ptok(); if (!t || !Net.serverUrl()) return Promise.resolve(null);
+    return fetch(httpBase() + '/casino/profile?app=golf&t=' + encodeURIComponent(t)).then(r => r.status === 404 ? (localStorage.removeItem(PT), null) : r.json()).then(j => { if (j && j.player) { try { localStorage.setItem('lsl-pname', j.player.name || ''); } catch (e) {} profMerge(j.profile); profUp(); } return j; }, () => null); }
+  window.addEventListener('lsl-profile', profSoon);
+  function profScreen(msg) { const t = ptok(), back = () => o.home();
+    if (t) { let nm = ''; try { nm = localStorage.getItem('lsl-pname') || me.name; } catch (e) {}
+      const el = sheet(`<h2>YOUR PROFILE</h2><div class="tip1">Signed in as <b>${esc(nm)}</b></div><div class="note">Your name, ball colour, online games and games played are saved to your account. Sign in on any phone with the same phone number and PIN you use in Frontier Casino.</div><div class="msg">${esc(msg || '')}</div><button class="btn" data-a="sync">SAVE NOW</button><button class="btn alt" data-a="out">SIGN OUT ON THIS PHONE</button>`, back);
+      el.querySelector('[data-a=sync]').onclick = () => profUp().then(() => { el.querySelector('.msg').textContent = 'Saved.'; });
+      el.querySelector('[data-a=out]').onclick = () => { profUp().then(() => { try { localStorage.removeItem(PT); localStorage.removeItem('lsl-pname'); } catch (e) {} back(); }); }; return; }
+    const el = sheet(`<h2>SIGN IN</h2><div class="tip1">Same phone number and PIN as Frontier Casino</div><div class="note">Saves your golf profile — name, ball colour, online games and games played — so it follows you to any phone.</div>
+      <input class="nm" data-f="ph" inputmode="tel" maxlength="14" placeholder="Phone number" aria-label="Phone number"><input class="nm" data-f="pin" inputmode="numeric" type="password" maxlength="6" placeholder="PIN (4–6 digits)" aria-label="PIN">
+      <div class="msg">${esc(msg || '')}</div><button class="btn" data-a="in">SIGN IN</button><button class="btn alt" data-a="new">NEW? MAKE A PROFILE</button>`, back);
+    const f = k => el.querySelector(`[data-f=${k}]`).value.trim(), say = m => { el.querySelector('.msg').textContent = m; };
+    el.querySelector('[data-a=in]').onclick = () => { if (!Net.serverUrl()) return say('The game server is not set up yet.'); say('Signing in…');
+      fetch(httpBase() + '/casino/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ phone: f('ph'), pin: f('pin') }) }).then(r => r.json()).then(j => {
+        if (!j || !j.t) return say((j && j.error) || "Couldn't sign in");
+        try { localStorage.setItem(PT, j.t); } catch (e) {} profPull().then(() => { o.home(); }); }, () => say("Couldn't reach the server — try again")); };
+    el.querySelector('[data-a=new]').onclick = () => newProfile(); }
+  function newProfile() { const back = () => profScreen();
+    const el = sheet(`<h2>MAKE A PROFILE</h2><div class="tip1">Pick a phone number and PIN to sign in with</div><div class="note">It's the same account as Frontier Casino — use it to sign in to either game on any phone.</div>${nameRow()}
+      <input class="nm" data-f="ph" inputmode="tel" maxlength="14" placeholder="Phone number" aria-label="Phone number"><input class="nm" data-f="pin" inputmode="numeric" type="password" maxlength="6" placeholder="New PIN (4–6 digits)" aria-label="PIN">
+      <div class="msg"></div><button class="btn" data-a="go">SAVE MY PROFILE</button>`, back);
+    const take = bindName(el), f = k => el.querySelector(`[data-f=${k}]`).value.trim(), say = m => { el.querySelector('.msg').textContent = m; };
+    el.querySelector('[data-a=go]').onclick = () => { if (!take()) return; if (!/^\d{4,6}$/.test(f('pin'))) return say('PIN is 4 to 6 digits'); say('Saving…');
+      const post = (u, b) => fetch(httpBase() + u, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) }).then(r => r.json());
+      post('/casino/join', { name: me.name }).then(j => { if (!j || !j.t) throw new Error((j && j.error) || "Couldn't make the profile");
+        return post('/casino/pin', { t: j.t, phone: f('ph'), pin: f('pin') }).then(k => { if (!k || !k.player) throw new Error((k && k.error) || "Couldn't save that phone and PIN"); try { localStorage.setItem(PT, j.t); localStorage.setItem('lsl-pname', me.name); } catch (e) {} return profUp(); }); })
+        .then(() => o.home(), e => say(e.message === 'that phone is already used by another player' ? 'That phone already has an account — go back and SIGN IN with its PIN' : e.message)); }; }
+  function profButton() { const tb = document.getElementById('titleBtns'); if (!tb || document.getElementById('profBtn')) return; let nm = ''; try { nm = localStorage.getItem('lsl-pname') || ''; } catch (e) {}
+    const b = document.createElement('button'); b.id = 'profBtn'; b.className = 'btn alt'; b.style.cssText = 'flex:1;height:44px;font-size:15px';
+    b.innerHTML = ptok() ? '&#128100; ' + esc(nm || 'PROFILE').toUpperCase() : '&#128100; SIGN IN'; b.onclick = () => profScreen();
+    const row = tb.querySelector('[data-a=history]'); if (row && row.parentNode) row.parentNode.appendChild(b); else tb.appendChild(b); }
   const sheet = (inner, back) => { const el = $(`<div id="lobby" class="screen dim">${back ? '<button class="back">&#8592; Back</button>' : ''}<div class="sheet panel">${inner}</div></div>`); if (back) el.querySelector('.back').onclick = back; U.show(el); return el; };
   const mySeat = () => L.net ? L.net.info.seat : null;
   const httpBase = () => String(Net.serverUrl()).replace(/^ws/, 'http').replace(/\/+$/, '');
@@ -62,7 +110,7 @@ export function createLobby(o) {
     const url = Net.serverUrl();
     return list.filter(g => g && g.code && g.token && (!g.url || g.url === url) && Date.now() - (g.at || 0) < KEEP);
   }
-  function putGames(list) { try { localStorage.setItem(GAMES, JSON.stringify(list.slice(0, 30))); } catch (e) {} }
+  function putGames(list) { try { localStorage.setItem(GAMES, JSON.stringify(list.slice(0, 30))); } catch (e) {} profSoon(); }
   function upsert(code, token, extra) { const list = games(); let g = list.find(x => x.code === code); if (!g) { if (!token) return null; g = { code }; list.unshift(g); } Object.assign(g, extra || {}, { token: token || g.token, url: Net.serverUrl(), at: Date.now() }); putGames(list); return g; }
   function entry(code) { return games().find(g => g.code === code) || null; }
   function forgetGame(code) { putGames(games().filter(g => g.code !== code)); }
@@ -80,7 +128,7 @@ export function createLobby(o) {
   const nameRow = () => `<div class="prow"><div class="swatch" style="background:${me.color}" aria-label="Ball colour"></div><input class="nm" maxlength="14" value="${esc(me.name)}" placeholder="Your name" aria-label="Your name"></div>`;
   function bindName(el) {
     const sw = el.querySelector('.swatch'); if (sw) sw.onclick = () => { me.color = G.COLORS[(G.COLORS.indexOf(me.color) + 1) % G.COLORS.length]; sw.style.background = me.color; };
-    return () => { const inp = el.querySelector('input.nm'); if (!inp) return true; me.name = inp.value.trim().slice(0, 14); if (!me.name) { el.querySelector('.msg').textContent = 'Type your name first'; inp.focus(); return false; } try { localStorage.setItem(NAME, me.name); localStorage.setItem(COLOR, me.color); } catch (e) {} return true; };
+    return () => { const inp = el.querySelector('input.nm'); if (!inp) return true; me.name = inp.value.trim().slice(0, 14); if (!me.name) { el.querySelector('.msg').textContent = 'Type your name first'; inp.focus(); return false; } try { localStorage.setItem(NAME, me.name); localStorage.setItem(COLOR, me.color); } catch (e) {} profSoon(); return true; };
   }
   // MY GAMES: one wrapped card per game, your turn first
   function statusLine(g) {
@@ -320,7 +368,8 @@ export function createLobby(o) {
     btn.onclick = () => { exit(); enterGame(g.code); }; tb.insertBefore(btn, tb.firstChild);
     if (!document.getElementById('bgPulseCss')) { const st = document.createElement('style'); st.id = 'bgPulseCss'; st.textContent = '@keyframes bgPulse{to{box-shadow:0 0 0 3px #fff3b0,0 0 22px #ffcf3f,0 5px 0 #8a5d00}}'; document.head.appendChild(st); }
   }
-  function badge() {
+  let pulled = false;
+  function badge() { profButton(); if (!pulled && ptok()) { pulled = true; profPull().then(j => { if (j) { const b = document.getElementById('profBtn'); if (b) { b.remove(); profButton(); } badge(); } }); }
     const list = games(); if (!list.length || !Net.serverUrl()) return;
     ensureNet().connect().then(() => L.net.status(list.map(g => ({ code: g.code, token: g.token })))).then(setBadge, () => {});
   }

@@ -770,6 +770,7 @@ function histSave(s) {
   const keep = { v: s.v, seed: s.seed, course: s.course, cid: s.cid, pk: s.pk, holes: s.holes, players: s.players, opts: s.opts, scores: s.scores, style: s.style, styleLog: [], ctp: s.ctp || {}, skins: s.skins, h: s.holes.length - 1, over: true, turn: 0, shotNo: 0, log: [] };
   list.unshift({ id, at: Date.now(), mode: on ? 'online' : s.players.length > 1 ? 'pass' : 'solo', you: on ? (A.online.seat != null ? A.online.seat : null) : s.players.length === 1 ? 0 : null, title: on && lobby.room && lobby.room.title || '', s: keep });
   try { localStorage.setItem(HIST, JSON.stringify(list.slice(0, 150))); } catch (e) { try { localStorage.setItem(HIST, JSON.stringify(list.slice(0, 40))); } catch (x) {} }
+  try { window.dispatchEvent(new Event('lsl-profile')); } catch (e) {} // signed in: save to the account
 }
 function final() {
   histSave(A.s);
