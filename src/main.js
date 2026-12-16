@@ -61,7 +61,7 @@ const U = createUI({
   go: (k, cfg) => go(k, cfg), skipFlyover: () => { if (A.mode === 'flyover') endFlyover(); }, nextHole: () => nextHole(), resume: () => resume(), isOnline: () => !!A.online,
   histDelete: id => { try { localStorage.setItem(HIST, JSON.stringify(histLoad().filter(x => x.id !== id))); } catch (e) {} try { window.dispatchEvent(new CustomEvent('lsl-histdel', { detail: id })); } catch (e) {} },
   gameLog: () => gameLog(), wagers: () => (A.online && lobby.room ? lobby.room.wagers || [] : null), openWagers: back => lobby.wagers(back), canCancel: () => !!(A.online && lobby.isHost()), cancelGame: () => lobby.cancel(),
-  tbs: () => TBS, cycleTbs: () => cycleTBS()
+  tbs: () => TBS, cycleTbs: () => cycleTBS(), ctl: () => CTL, cycleCtl: () => cycleCtl()
 });
 const auto = createAuto({ G, A, get world() { return world; } });
 const cam = { pos: new THREE.Vector3(0, 30, 50), look: new THREE.Vector3(), tPos: new THREE.Vector3(0, 30, 50), tLook: new THREE.Vector3(), k: 3, kl: 6, fov: 0 };
@@ -223,8 +223,8 @@ function aimStart() {
   placeForTurn(); A.read = false; world.showGrid(false); if (typeof wheelZones === 'function') wheelZones(null, null); puttHud();
   refreshAim(true); setAimCam(!(H().kind === 'putt' && A.s.shotNo > 0 && A.solo)); if (H().kind === 'putt' && A.s.shotNo > 0 && A.solo) { cam.k = 2.5; cam.kl = 2.5; } // putting course: glide back to the aim view after the roll, no cut
   const putt = A.club === 'PT', first = A.s.shotNo === 0 || A.practice;
-  U.tip(A.practice ? null : putt ? '◀ ▶ aim · roll back for pace, then forward' : first ? '◀ ▶ aim · roll back, then forward to swing' : null);
-  let seenWheel = false; try { seenWheel = localStorage.getItem('lsl-wheel') === '1'; } catch (er) {} if (!seenWheel && !A.practice) U.tip('Roll back to set your backswing');
+  U.tip(A.practice ? null : CTL === 'pull' ? (putt ? '◀ ▶ aim · pull the ball back for pace, swipe up straight' : first ? '◀ ▶ aim · pull the ball back for power, then swipe straight up' : null) : putt ? '◀ ▶ aim · roll back for pace, then forward' : first ? '◀ ▶ aim · roll back, then forward to swing' : null);
+  let seenWheel = false; try { seenWheel = localStorage.getItem('lsl-wheel') === '1'; } catch (er) {} if (!seenWheel && !A.practice && CTL !== 'pull') U.tip('Roll back to set your backswing');
   // players who already know the game are told once that the trackball feel changed (2x by default since Dec 8) and where to change it
   { let told = true; try { told = localStorage.getItem('lsl-tbs-told') === '1'; localStorage.setItem('lsl-tbs-told', '1'); } catch (er) {} if (!told && seenWheel && !A.practice && TBS !== 1) U.tip('Trackball now ' + TBS + '× sensitive · change on scorecard'); }
   if (!putt && !first && !A.practice) U.shotInfo(`<b>${G.lieName(G.holeOf(A.s), A.s.balls[A.s.turn].lie) || ''}</b> · ◀ ▶ to turn`);
@@ -362,6 +362,11 @@ function evTime(c) { return A.manual ? nowMs() : (c.timeStamp || performance.now
 // Trackball sensitivity: how much the thumb's roll counts. 2 (the default since Dec 8, Steve: "double the trackball sensitivity") =
 // half the roll back and half the flick speed for the same shot; 1 = the original feel. Kept on this device ('lsl-tbs'), changed
 // from the scorecard. The few-px dead zones below stay the same size at any setting.
+// Controls (Dec 15 2026, Steve: "Add the same golf game but option for these controls ... Pull ball for power"): 'ball' = the trackball
+// (roll back, roll forward, nine zone shapes); 'pull' = PULL & SWIPE: pull the ball down for power (how far you pull), then swipe up — the
+// accuracy arc above the ball shows how straight the swipe went (green = pure, yellow = draw/fade, red = hook/slice). Kept on this phone ('lsl-ctl').
+let CTL = 'ball'; try { if (localStorage.getItem('lsl-ctl') === 'pull') CTL = 'pull'; } catch (er) {}
+function cycleCtl() { CTL = CTL === 'ball' ? 'pull' : 'ball'; try { localStorage.setItem('lsl-ctl', CTL); } catch (er) {} applyCtl(); return CTL; }
 const TB_STEPS = [1, 1.5, 2, 3]; let TBS = 2; try { const v = +localStorage.getItem('lsl-tbs'); if (TB_STEPS.indexOf(v) >= 0) TBS = v; } catch (er) {}
 function cycleTBS() { TBS = TB_STEPS[(TB_STEPS.indexOf(TBS) + 1) % TB_STEPS.length]; try { localStorage.setItem('lsl-tbs', String(TBS)); } catch (er) {} return TBS; }
 const minBack = () => Math.min(0.2, (A.club === 'PT' ? 0.02 : 0.05) * TBS);
@@ -374,7 +379,7 @@ function zoneOf(dx, dy, putt) { return G.zoneOf(dx, dy, putt == null ? A.club ==
 function zoneTick(old, now) { if (old !== now) haptic(6); } // round 12b: a light tick when the thumb crosses into another zone
 function padDown(e) {
   SFX.unlock();
-  const locked = A.lockBS && A.mode === 'swing' && !sw;
+  const locked = CTL !== 'pull' && A.lockBS && A.mode === 'swing' && !sw;
   if (A.mode !== 'aim' && !locked) return; e.preventDefault();
   // edge guard: a stroke starting in the bottom system-gesture band or near the top edge is ignored (iOS home bar / notification shade)
   if (e.clientY > window.innerHeight - 110 - safeBottom() || e.clientY < 60) return;
@@ -382,7 +387,8 @@ function padDown(e) {
   padR = pad.getBoundingClientRect().width / 2; // one layout read, on touch-down only
   const t = evTime(e), P0 = { x: e.clientX, y: e.clientY, t };
   if (locked) { const L = A.lockBS; sw = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, pts: [P0], phase: 'fwd', locked: true, maxBack: L.maxBack, back: L.maxBack, bz: L.bz, fz: null, low: P0, fwd: P0, peak: 0, moved: 0 }; U.tip(null); return; }
-  sw = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, pts: [P0], bpts: [P0], phase: 'back', maxBack: 0, back: 0, bz: 0, fz: null, low: P0, fwd: null, peak: 0, moved: 0 };
+  sw = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, pts: [P0], bpts: [P0], phase: 'back', maxBack: 0, back: 0, bz: 0, fz: null, low: P0, fwd: null, peak: 0, moved: 0, pull: CTL === 'pull' };
+  if (sw.pull) ARC.show(true, null);
   A.mode = 'swing'; A.gU = golfer.u || 0; U.tip(null); U.shotInfo(null); SFX.swingBack(); // (Dec 8 2026: start from where he stands; the last swing's value made him jump toward his previous backswing)
 }
 function winVel(t) { // px/ms over the last ~50 ms of samples (not just the last two)
@@ -393,6 +399,7 @@ function padSample(x, y, t) {
   TB.ux += x - sw.x; TB.uy += y - sw.y; sw.x = x; sw.y = y;
   sw.pts.push({ x, y, t }); while (sw.pts.length > 3 && t - sw.pts[0].t > 160) sw.pts.shift();
   const r = R();
+  if (sw.pull) { pullSample(x, y, t, r); return; }
   if (sw.phase === 'back') {
     sw.back = clamp((y - sw.y0) * TBS / (r * BACK_K), 0, 1); if (sw.back > sw.maxBack) sw.maxBack = sw.back;
     if (!A.shortTip && y > window.innerHeight - 150 - safeBottom()) { A.shortTip = true; let seen = false; try { seen = localStorage.getItem('lsl-short') === '1'; localStorage.setItem('lsl-short', '1'); } catch (er) {} if (!seen) U.tip('Short rolls work — keep your thumb on the ball'); }
@@ -415,18 +422,70 @@ function padMove(e) {
 }
 function padUp(e) {
   if (!sw || e.pointerId !== sw.id) return;
+  if (sw.pull) { if (sw.phase === 'fwd' && sw.fwd && sw.fwd.y - sw.y > 6) { firePull(); return; } sw = null; resetSwing(); U.tip('Pull the ball down, then swipe up'); return; }
   if (sw.phase === 'fwd' && (!sw.locked || sw.moved >= 6)) { fire(); return; }
   if (sw.locked) { sw = null; return; } // touched without rolling forward: the backswing stays set
   if (sw.maxBack > minBack()) { lockBackswing(sw.maxBack, sw.bz); sw = null; return; }
   sw = null; resetSwing(); U.tip('Roll back to set your backswing');
 }
+// ---- PULL & SWIPE
+const PULL_K = 1.25; // a full pull = 1.25 x pad radius straight down (~105 px on a phone); further adds nothing
+function pullSample(x, y, t, r) {
+  if (sw.phase === 'back') {
+    sw.back = clamp((y - sw.y0) / (r * PULL_K), 0, 1); if (sw.back > sw.maxBack) sw.maxBack = sw.back; if (y >= sw.low.y) sw.low = { x, y, t };
+    pullBall(Math.min(Math.max(0, y - sw.y0), r * PULL_K));
+    if (sw.low.y - y > 10 && sw.maxBack > minBack()) { sw.phase = 'fwd'; sw.fwd = sw.low; haptic(8); }
+    return;
+  }
+  const dx = x - sw.fwd.x, up = sw.fwd.y - y; sw.dev = up > 6 ? Math.atan2(dx, up) * 180 / Math.PI : 0; ARC.needle(sw.dev);
+  pullBall(Math.max(0, Math.min(r * PULL_K, sw.fwd.y - sw.y0) - up * 1.4));
+  if (up >= r * 0.55 || t - sw.fwd.t > 450) firePull();
+}
+function pullBall(px) { U.el.ballTop.style.transform = px ? 'translateY(' + px.toFixed(1) + 'px)' : ''; }
+// the swipe's angle off straight up (deg) -> the shot. Inside 3 deg (2 on putts... 4 on putts) is pure; past it the curve and start line grow,
+// a full hook/slice by ~25 deg. A lazy swipe (under 0.25 px/ms) loses a little distance.
+function pullShot(maxBack, dev, speed, putt) {
+  const dead = putt ? 4 : 3, a = Math.abs(dev), z = a <= dead ? 0 : Math.sign(dev) * (a - dead), k = clamp(z / (putt ? 30 : 22), -1, 1);
+  if (putt) return { power: maxBack, path: 0, aimOff: k * 0.015, name: z ? (z > 0 ? 'Putt right' : 'Putt left') : 'Putt', grade: a <= dead ? 'PURE' : a < 12 ? 'GOOD' : 'MISSED' };
+  const power = maxBack * (speed < 0.25 ? 0.88 : 1);
+  return { power, path: k * 0.95, aimOff: k * 0.025, name: z ? G.pathShape(k * 0.95) : 'Straight', grade: a <= dead ? 'PERFECT' : a < 9 ? 'GOOD' : a < 18 ? 'OFF LINE' : 'BAD MISS' };
+}
+function firePull() {
+  const s0 = sw; if (!s0) return; sw = null; const P = s0.pts, cur = P[P.length - 1], low = s0.fwd || s0.low;
+  const up = Math.max(1, low.y - cur.y), dev = Math.atan2(cur.x - low.x, up) * 180 / Math.PI, speed = up / Math.max(16, cur.t - low.t), putt = A.club === 'PT';
+  const sh = pullShot(s0.maxBack, dev, speed, putt); ARC.needle(dev); ARC.result(sh.grade, dev); pullBall(0);
+  U.power(0); world.showShape(null); A.shapeName = sh.name; A.lockBS = null; showLock(false); U.shotInfo('<b>' + sh.name.toUpperCase() + '</b>');
+  A.pending = [{ club: A.club, aim: +(A.aim + sh.aimOff).toFixed(6), power: +sh.power.toFixed(4), path: +sh.path.toFixed(4), type: putt ? 'normal' : A.type, spin: putt ? 'none' : (A.spin || 'none') }, s0.maxBack];
+}
+// the accuracy arc above the ball: red / yellow / green / yellow / red, a marker at dead straight, a needle for the swipe
+const ARC = (() => {
+  const NS = 'http://www.w3.org/2000/svg', W = 300, cx = 150, cy = 150, R0 = 118, R1 = 92, SPAN = 40, D = Math.PI / 180;
+  const box = document.createElement('div'); box.id = 'arcMeter';
+  box.style.cssText = 'position:fixed;z-index:30;left:50%;width:330px;margin-left:-165px;height:187px;bottom:calc(var(--padB, 96px) + 150px + env(safe-area-inset-bottom));pointer-events:none;display:none;transition:opacity .25s';
+  const pt = (a, r) => [cx + Math.sin(a * D) * r, cy - Math.cos(a * D) * r];
+  const band = (a0, a1, r0, r1) => { const A0 = pt(a0, r0), A1 = pt(a1, r0), B1 = pt(a1, r1), B0 = pt(a0, r1); return `M${A0} A${r0} ${r0} 0 0 1 ${A1} L${B1} A${r1} ${r1} 0 0 0 ${B0}Z`; };
+  let ticks = ''; for (let a = -SPAN; a <= SPAN; a += 5) { const p0 = pt(a, R1), p1 = pt(a, R1 + (a % 10 ? 9 : 14)); ticks += `<line x1="${p0[0]}" y1="${p0[1]}" x2="${p1[0]}" y2="${p1[1]}" stroke="rgba(255,255,255,.35)" stroke-width="${a ? 1.5 : 3}"/>`; }
+  box.innerHTML = `<svg viewBox="0 0 ${W} 170" width="330" height="187"><defs><linearGradient id="arcG" x1="0" x2="1"><stop offset="0" stop-color="#d8321e"/><stop offset=".3" stop-color="#f2c21b"/><stop offset=".45" stop-color="#55d63a"/><stop offset=".55" stop-color="#55d63a"/><stop offset=".7" stop-color="#f2c21b"/><stop offset="1" stop-color="#d8321e"/></linearGradient></defs>
+    <path d="${band(-SPAN - 4, SPAN + 4, R0 + 6, R1 - 4)}" fill="rgba(10,20,10,.55)"/><path d="${band(-SPAN, SPAN, R0, R0 - 9)}" fill="url(#arcG)"/><path d="${band(-SPAN, SPAN, R0 - 11, R1)}" fill="rgba(255,255,255,.12)"/>${ticks}
+    <path d="M${cx} ${cy - R0 - 16} l-7 -10 h14z" fill="#fff" opacity=".9"/><g id="arcN" style="display:none"><line x1="${cx}" y1="${cy}" x2="${cx}" y2="${cy - R0 - 2}" stroke="#fff" stroke-width="4" stroke-linecap="round"/><circle cx="${cx}" cy="${cy - R0 + 4}" r="5" fill="#fff"/></g>
+    <text id="arcT" x="${cx}" y="${cy - 30}" text-anchor="middle" font-size="22" font-weight="900" font-style="italic" fill="#ffcf3f" stroke="rgba(0,0,0,.6)" stroke-width="3" paint-order="stroke"></text></svg>`;
+  document.body.appendChild(box); // on the page, not the HUD, so the verdict stays up while the ball flies (the HUD hides at the swing)
+  const N = box.querySelector('#arcN'), T = box.querySelector('#arcT'); let hideT = 0;
+  return {
+    show(on) { clearTimeout(hideT); box.style.display = on ? 'block' : 'none'; box.style.opacity = 1; N.style.display = 'none'; T.textContent = ''; },
+    needle(dev) { N.style.display = ''; const a = clamp(dev, -SPAN, SPAN); N.setAttribute('transform', `rotate(${a.toFixed(1)} ${cx} ${cy})`); },
+    result(g, dev) { T.textContent = g; T.setAttribute('fill', g === 'PERFECT' || g === 'PURE' ? '#7dff5a' : g === 'GOOD' ? '#ffcf3f' : '#ff7a5a'); clearTimeout(hideT); hideT = setTimeout(() => { box.style.opacity = 0; hideT = setTimeout(() => { box.style.display = 'none'; }, 260); }, 1500); },
+    hide() { clearTimeout(hideT); box.style.display = 'none'; }
+  };
+})();
+function applyCtl() { const pull = CTL === 'pull'; Object.keys(WZ).forEach(k => { WZ[k].style.display = pull ? 'none' : ''; }); document.querySelectorAll('#padRing path[fill]').forEach(e => { if (e.getAttribute('fill') !== 'none') e.style.display = pull ? 'none' : ''; }); if (!pull) ARC.hide(); pullBall(0); }
 function lockBackswing(maxBack, bz) {
   A.lockBS = { maxBack, bz }; prevKey = ''; showLock(true); SFX.click();
   let seen = false; try { seen = localStorage.getItem('lsl-wheel') === '1'; } catch (er) {}
   if (!seen || A.practice) U.tip('Now roll forward to hit');
   previewLocked();
 }
-function resetSwing() { A.lockBS = null; sw = null; A.mode = 'aim'; A.gU = 0; golfer.set(0); U.power(0); world.showShape(null); showLock(false); wheelZones(null, null); U.shotInfo(null); refreshAim(); }
+function resetSwing() { if (CTL === 'pull') { ARC.hide(); pullBall(0); } A.lockBS = null; sw = null; A.mode = 'aim'; A.gU = 0; golfer.set(0); U.power(0); world.showShape(null); showLock(false); wheelZones(null, null); U.shotInfo(null); refreshAim(); }
 // stroke maths (pure; the scripted player and tests can call it)
 function strokeFrom(maxBack, bz, fz, peak, putt, r) {
   const ref = r * 0.0115 / TBS, z = G.zoneShot(bz, fz, putt);
@@ -472,6 +531,7 @@ resetBtn.style.cssText = 'position:absolute;left:50%;transform:translateX(-50%);
 resetBtn.addEventListener('click', () => { if (!A.lockBS) return; SFX.click(); resetSwing(); U.tip('Roll back to set your backswing'); });
 U.hud.appendChild(resetBtn);
 function showLock(on) { resetBtn.style.display = on ? 'block' : 'none'; }
+setTimeout(applyCtl, 0);
 function previewLocked() { // the shape implied by the locked back zone with a straight-forward finish
   const L = A.lockBS; if (!L) return; const sh = strokeFrom(L.maxBack, L.bz, 0, 99, A.club === 'PT', R());
   wheelZones(L.bz, null);

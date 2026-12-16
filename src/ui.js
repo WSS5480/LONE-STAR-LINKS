@@ -207,6 +207,9 @@ export function createUI(app) {
     if (app.isOnline && app.isOnline() && app.openWagers) xb('WAGERS', () => app.openWagers(() => U.card(s, opt)));
     if (app.canCancel && app.canCancel() && !opt.final) { const cb = xb('CANCEL GAME', () => { if (!cb.dataset.sure) { cb.dataset.sure = 1; cb.textContent = 'TAP AGAIN — ENDS IT FOR ALL'; return; } app.cancelGame(); }); }
     if (extra.children.length) B.appendChild(extra);
+    if (app.ctl && !opt.final) { // Dec 15 2026: pick the swing controls, kept on this phone
+      const lab = v => 'CONTROLS: ' + (v === 'pull' ? 'PULL & SWIPE' : 'TRACKBALL') + ' · TAP TO CHANGE', cb = $(`<button class="btn alt" style="height:38px;font-size:12px;width:100%;margin-bottom:8px">${lab(app.ctl())}</button>`);
+      cb.onclick = () => { cb.textContent = lab(app.cycleCtl()); }; B.appendChild(cb); }
     if (app.tbs && !opt.final) { // trackball sensitivity, kept on this phone: tap to step through 1x, 1.5x, 2x, 3x
       const lab = v => 'TRACKBALL ' + v + '× · TAP TO CHANGE', tb = $(`<button class="btn alt" style="height:38px;font-size:12px;width:100%;margin-bottom:8px">${lab(app.tbs())}</button>`);
       tb.onclick = () => { tb.textContent = lab(app.cycleTbs()); }; B.appendChild(tb); }
