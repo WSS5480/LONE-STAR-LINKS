@@ -223,7 +223,7 @@ function aimStart() {
   placeForTurn(); A.read = false; world.showGrid(false); if (typeof wheelZones === 'function') wheelZones(null, null); puttHud();
   refreshAim(true); setAimCam(!(H().kind === 'putt' && A.s.shotNo > 0 && A.solo)); if (H().kind === 'putt' && A.s.shotNo > 0 && A.solo) { cam.k = 2.5; cam.kl = 2.5; } // putting course: glide back to the aim view after the roll, no cut
   const putt = A.club === 'PT', first = A.s.shotNo === 0 || A.practice;
-  U.tip(A.practice ? null : CTL === 'pull' ? (putt ? '◀ ▶ aim · pull the ball back for pace, swipe up straight' : first ? '◀ ▶ aim · pull the ball back for power, then swipe straight up' : null) : putt ? '◀ ▶ aim · roll back for pace, then forward' : first ? '◀ ▶ aim · roll back, then forward to swing' : null);
+  U.tip(A.practice ? null : CTL === 'pull' ? (putt ? '◀ ▶ aim · pull back for pace, let go on the green' : first ? '◀ ▶ aim · pull the ball back for power, let go when the needle is in the green' : null) : putt ? '◀ ▶ aim · roll back for pace, then forward' : first ? '◀ ▶ aim · roll back, then forward to swing' : null);
   let seenWheel = false; try { seenWheel = localStorage.getItem('lsl-wheel') === '1'; } catch (er) {} if (!seenWheel && !A.practice && CTL !== 'pull') U.tip('Roll back to set your backswing');
   // players who already know the game are told once that the trackball feel changed (2x by default since Dec 8) and where to change it
   { let told = true; try { told = localStorage.getItem('lsl-tbs-told') === '1'; localStorage.setItem('lsl-tbs-told', '1'); } catch (er) {} if (!told && seenWheel && !A.practice && TBS !== 1) U.tip('Trackball now ' + TBS + '× sensitive · change on scorecard'); }
@@ -363,8 +363,8 @@ function evTime(c) { return A.manual ? nowMs() : (c.timeStamp || performance.now
 // half the roll back and half the flick speed for the same shot; 1 = the original feel. Kept on this device ('lsl-tbs'), changed
 // from the scorecard. The few-px dead zones below stay the same size at any setting.
 // Controls (Dec 15 2026, Steve: "Add the same golf game but option for these controls ... Pull ball for power"): 'ball' = the trackball
-// (roll back, roll forward, nine zone shapes); 'pull' = PULL & SWIPE: pull the ball down for power (how far you pull), then swipe up — the
-// accuracy arc above the ball shows how straight the swipe went (green = pure, yellow = draw/fade, red = hook/slice). Kept on this phone ('lsl-ctl').
+// (roll back, roll forward, nine zone shapes); 'pull' = PULL & RELEASE: pull the ball down for power, let go while the sweeping needle is in the
+// green (see PULL & RELEASE below). Kept on this phone ('lsl-ctl').
 let CTL = 'ball'; try { if (localStorage.getItem('lsl-ctl') === 'pull') CTL = 'pull'; } catch (er) {}
 function cycleCtl() { CTL = CTL === 'ball' ? 'pull' : 'ball'; try { localStorage.setItem('lsl-ctl', CTL); } catch (er) {} applyCtl(); return CTL; }
 const TB_STEPS = [1, 1.5, 2, 3]; let TBS = 2; try { const v = +localStorage.getItem('lsl-tbs'); if (TB_STEPS.indexOf(v) >= 0) TBS = v; } catch (er) {}
@@ -422,40 +422,37 @@ function padMove(e) {
 }
 function padUp(e) {
   if (!sw || e.pointerId !== sw.id) return;
-  if (sw.pull) { if (sw.phase === 'fwd' && sw.fwd && sw.fwd.y - sw.y > 6) { firePull(); return; } sw = null; resetSwing(); U.tip('Pull the ball down, then swipe up'); return; }
+  if (sw.pull) { if (sw.armT && sw.back >= minBack()) { firePull(evTime(e)); return; } sw = null; resetSwing(); U.tip('Pull the ball down, then let go when the needle is in the green'); return; }
   if (sw.phase === 'fwd' && (!sw.locked || sw.moved >= 6)) { fire(); return; }
   if (sw.locked) { sw = null; return; } // touched without rolling forward: the backswing stays set
   if (sw.maxBack > minBack()) { lockBackswing(sw.maxBack, sw.bz); sw = null; return; }
   sw = null; resetSwing(); U.tip('Roll back to set your backswing');
 }
-// ---- PULL & SWIPE
+// ---- PULL & RELEASE (Dec 15 2026, Steve: "Pull ball for power" · "The meter goes back and forth and you let the ball go at the exact
+// time for the direction"): pull the ball down for power; once pulled, the needle sweeps back and forth across the arc; let go of the ball
+// to hit — where the needle is when you let go sets the line (green middle = straight, yellow = draw/fade, red = hook/slice).
 const PULL_K = 1.25; // a full pull = 1.25 x pad radius straight down (~105 px on a phone); further adds nothing
+const SWEEP_MS = 1500, SPAN_DEG = 40; // one sweep across and back; the needle reaches +/-40 deg (the ends of the arc)
+function needleAt(t) { if (!sw || !sw.armT) return 0; const ph = ((t - sw.armT) / SWEEP_MS + 0.25) % 1; return SPAN_DEG * (ph < 0.5 ? 4 * ph - 1 : 3 - 4 * ph); } // starts in the middle, heading right
 function pullSample(x, y, t, r) {
-  if (sw.phase === 'back') {
-    sw.back = clamp((y - sw.y0) / (r * PULL_K), 0, 1); if (sw.back > sw.maxBack) sw.maxBack = sw.back; if (y >= sw.low.y) sw.low = { x, y, t };
-    pullBall(Math.min(Math.max(0, y - sw.y0), r * PULL_K));
-    if (sw.low.y - y > 10 && sw.maxBack > minBack()) { sw.phase = 'fwd'; sw.fwd = sw.low; haptic(8); }
-    return;
-  }
-  const dx = x - sw.fwd.x, up = sw.fwd.y - y; sw.dev = up > 6 ? Math.atan2(dx, up) * 180 / Math.PI : 0; ARC.needle(sw.dev);
-  pullBall(Math.max(0, Math.min(r * PULL_K, sw.fwd.y - sw.y0) - up * 1.4));
-  if (up >= r * 0.55 || t - sw.fwd.t > 450) firePull();
+  sw.back = clamp((y - sw.y0) / (r * PULL_K), 0, 1); sw.maxBack = sw.back; sw.last = { x, y, t }; // power is the pull you hold now (ease off to hit softer)
+  pullBall(Math.min(Math.max(0, y - sw.y0), r * PULL_K));
+  if (!sw.armT && sw.back > minBack()) { sw.armT = t; haptic(8); }
+  if (sw.armT && sw.back < minBack() * 0.5) { sw.armT = 0; ARC.show(true); } // pushed back to the start: no swing (let go there to cancel)
 }
 function pullBall(px) { U.el.ballTop.style.transform = px ? 'translateY(' + px.toFixed(1) + 'px)' : ''; }
-// the swipe's angle off straight up (deg) -> the shot. Inside 3 deg (2 on putts... 4 on putts) is pure; past it the curve and start line grow,
-// a full hook/slice by ~25 deg. A lazy swipe (under 0.25 px/ms) loses a little distance.
-function pullShot(maxBack, dev, speed, putt) {
+// the needle's angle at release (deg) -> the shot. Within 3 deg (4 on putts) is pure; past it the curve and start line grow to a full
+// hook/slice by ~25 deg; the red ends are worse still (clamped at the engine's limit).
+function pullShot(power, dev, putt) {
   const dead = putt ? 4 : 3, a = Math.abs(dev), z = a <= dead ? 0 : Math.sign(dev) * (a - dead), k = clamp(z / (putt ? 30 : 22), -1, 1);
-  if (putt) return { power: maxBack, path: 0, aimOff: k * 0.015, name: z ? (z > 0 ? 'Putt right' : 'Putt left') : 'Putt', grade: a <= dead ? 'PURE' : a < 12 ? 'GOOD' : 'MISSED' };
-  const power = maxBack * (speed < 0.25 ? 0.88 : 1);
+  if (putt) return { power, path: 0, aimOff: k * 0.015, name: z ? (z > 0 ? 'Putt right' : 'Putt left') : 'Putt', grade: a <= dead ? 'PURE' : a < 12 ? 'GOOD' : 'MISSED' };
   return { power, path: k * 0.95, aimOff: k * 0.025, name: z ? G.pathShape(k * 0.95) : 'Straight', grade: a <= dead ? 'PERFECT' : a < 9 ? 'GOOD' : a < 18 ? 'OFF LINE' : 'BAD MISS' };
 }
-function firePull() {
-  const s0 = sw; if (!s0) return; sw = null; const P = s0.pts, cur = P[P.length - 1], low = s0.fwd || s0.low;
-  const up = Math.max(1, low.y - cur.y), dev = Math.atan2(cur.x - low.x, up) * 180 / Math.PI, speed = up / Math.max(16, cur.t - low.t), putt = A.club === 'PT';
-  const sh = pullShot(s0.maxBack, dev, speed, putt); ARC.needle(dev); ARC.result(sh.grade, dev); pullBall(0);
+function firePull(t) {
+  const s0 = sw; if (!s0) return; const dev = needleAt(t); sw = null; const putt = A.club === 'PT', power = s0.back; // the pull you're holding when you let go
+  const sh = pullShot(power, dev, putt); ARC.needle(dev); ARC.result(sh.grade); pullBall(0);
   U.power(0); world.showShape(null); A.shapeName = sh.name; A.lockBS = null; showLock(false); U.shotInfo('<b>' + sh.name.toUpperCase() + '</b>');
-  A.pending = [{ club: A.club, aim: +(A.aim + sh.aimOff).toFixed(6), power: +sh.power.toFixed(4), path: +sh.path.toFixed(4), type: putt ? 'normal' : A.type, spin: putt ? 'none' : (A.spin || 'none') }, s0.maxBack];
+  A.pending = [{ club: A.club, aim: +(A.aim + sh.aimOff).toFixed(6), power: +sh.power.toFixed(4), path: +sh.path.toFixed(4), type: putt ? 'normal' : A.type, spin: putt ? 'none' : (A.spin || 'none') }, power];
 }
 // the accuracy arc above the ball: red / yellow / green / yellow / red, a marker at dead straight, a needle for the swipe
 const ARC = (() => {
@@ -474,7 +471,7 @@ const ARC = (() => {
   return {
     show(on) { clearTimeout(hideT); box.style.display = on ? 'block' : 'none'; box.style.opacity = 1; N.style.display = 'none'; T.textContent = ''; },
     needle(dev) { N.style.display = ''; const a = clamp(dev, -SPAN, SPAN); N.setAttribute('transform', `rotate(${a.toFixed(1)} ${cx} ${cy})`); },
-    result(g, dev) { T.textContent = g; T.setAttribute('fill', g === 'PERFECT' || g === 'PURE' ? '#7dff5a' : g === 'GOOD' ? '#ffcf3f' : '#ff7a5a'); clearTimeout(hideT); hideT = setTimeout(() => { box.style.opacity = 0; hideT = setTimeout(() => { box.style.display = 'none'; }, 260); }, 1500); },
+    result(g) { T.textContent = g; T.setAttribute('fill', g === 'PERFECT' || g === 'PURE' ? '#7dff5a' : g === 'GOOD' ? '#ffcf3f' : '#ff7a5a'); clearTimeout(hideT); hideT = setTimeout(() => { box.style.opacity = 0; hideT = setTimeout(() => { box.style.display = 'none'; }, 260); }, 1500); },
     hide() { clearTimeout(hideT); box.style.display = 'none'; }
   };
 })();
@@ -547,6 +544,7 @@ function trackballFrame(dt) {
   else { TB.bx += TB.vx * dt; TB.by += TB.vy * dt; const k = Math.exp(-3.2 * dt); TB.vx *= k; TB.vy *= k; }
   TB.ux = TB.uy = 0;
   const st = U.el.ballTop.style; st.setProperty('--bx', TB.bx.toFixed(1) + 'px'); st.setProperty('--by', TB.by.toFixed(1) + 'px');
+  if (sw && sw.pull && sw.armT) ARC.needle(needleAt(nowMs()));
   if (A.mode !== 'swing') { if (A.lockBS) { A.lockBS = null; showLock(false); } return; }
   if (!sw) { if (A.lockBS) { const tg = 0.5 * Math.pow(A.lockBS.maxBack, 0.85); A.gU = (A.gU || 0) + (tg - (A.gU || 0)) * (1 - Math.exp(-28 * dt)); golfer.set(A.gU); } return; } // locked: the golfer finishes his backswing and holds at the top (Dec 8 2026: he used to freeze part way up, then jump on the next touch)
   const target = sw.phase === 'back' ? 0.5 * Math.pow(sw.back, 0.85) : 0.5 * Math.pow(sw.maxBack, 0.85);
@@ -560,7 +558,7 @@ function trackballFrame(dt) {
   const sh = strokeFrom(sw.maxBack, sw.bz, 0, 99, A.club === 'PT', R());
   if (A.club === 'PT') { const b = ballPos(), d = G.distToPin(A.s, A.s.turn); world.puttLine(b.x, b.y, A.aim + sh.aimOff, puttSc() * sw.maxBack); return; }
   const pr = G.predict(A.s, { club: A.club, aim: A.aim + sh.aimOff, power: sw.maxBack, path: sh.path, type: A.type, spin: A.spin, flightOnly: true, coarse: true });
-  world.showShape(pr.samples); U.shotInfo('<b>' + sh.name.toUpperCase() + '</b> · ' + Math.round(sw.maxBack * 100) + '%');
+  world.showShape(pr.samples); U.shotInfo(sw.pull ? '<b>POWER</b> · ' + Math.round(sw.maxBack * 100) + '%' : '<b>' + sh.name.toUpperCase() + '</b> · ' + Math.round(sw.maxBack * 100) + '%');
 }
 pad.addEventListener('pointerdown', padDown); pad.addEventListener('pointermove', padMove); window.addEventListener('pointermove', e => { if (!sw || !pad.hasPointerCapture || !pad.hasPointerCapture(e.pointerId)) padMove(e); dragMove(e); }); window.addEventListener('pointerup', e => { padUp(e); dragUp(e); }); window.addEventListener('pointercancel', e => { padUp(e); dragUp(e); });
 pad.addEventListener('contextmenu', e => e.preventDefault());
