@@ -747,6 +747,249 @@
         mesas: [[51.3, 247.1, 20, 20, 0, 45], [0, -14, 22, 26, 0, 3]],
         ob: 58,
         elev: { a: 1.5, trend: 0 }
+      },
+      // ---------------- LAGUNA MADRE 1-9 (Dec 16 2026; original bay-marsh links — Steve: "Build me a few more courses more difficult".
+      // Forced carries over tidal water, an island green, small pot-bunkered greens, narrow fairways, tight out of bounds, wind off the bay.
+      // Source and checker: tools/hard (node tools/hard/check.js finds a regulation route on every hole.)
+      {
+        name: 'Tidal Flat', par: 4, blurb: 'Carry the tidal flat off the tee. Pot bunkers guard a small green.', seed: 6101, links: true, sea: 1, tee: [0, 0, 0], teeElev: 3,
+        route: [[0, 14, 8], [0, 40, 8], [2, 175, 13], [4, 260, 12], [2, 330, 10], [0, 350, 9]],
+        green: { c: [0, 366], rx: 12, ry: 11, rot: 0.1, tilt: [0.01, 0.012], und: 0.14, elev: 0.8 },
+        pins: [[2, 369], [-5, 362], [5, 372]],
+        bunkers: [[-15, 362, 2.5, 2.3, 0, 1], [14, 360, 2.5, 2.3, 0, 1], [-6, 351, 2.5, 2.3, 0, 1], [10, 379, 2.5, 2.3, 0, 1], [-16, 240, 2.6, 2.4, 0, 1], [14, 205, 2.5, 2.4, 0, 1]],
+        water: { shapes: [[0, 105, 46, 40, 0], [34, 250, 10, 40, 0.05]], depth: 1.3 },
+        path: [[-22, 8], [-30, 120], [-26, 250], [-18, 350]],
+        trees: { n: 10, mix: { palm: 1 }, keep: [], rows: [] },
+        palmsAt: [[-40, 60], [-44, 300]],
+        ob: 46,
+        elev: { a: 2, trend: 0 }
+      },
+      {
+        name: 'Egret Island', par: 3, blurb: 'An island green in the bay. Nothing but water short, left, right and long.', seed: 6102, links: true, sea: -1, tee: [0, 0, 0], teeElev: 5, fairStart: 136,
+        route: [[0, 8, 7], [0, 26, 7], [0, 128, 5], [0, 140, 6]],
+        green: { c: [0, 160], rx: 13, ry: 12, rot: 0, tilt: [0.008, 0.01], und: 0.12, elev: 0.6 },
+        pins: [[0, 162], [-5, 156], [5, 166]],
+        bunkers: [[-8, 175, 2.4, 2.2, 0, 1]],
+        water: { shapes: [[0, 90, 34, 42, 0], [-30, 160, 12, 34, 0], [30, 160, 12, 34, 0], [0, 191, 34, 10, 0]], depth: 1.4 },
+        path: [[-14, 6], [-40, 60], [-46, 120]],
+        trees: { n: 10, mix: { palm: 1 }, keep: [], rows: [] },
+        palmsAt: [[-50, 40]],
+        ob: 46,
+        elev: { a: 2, trend: 0 }
+      },
+      {
+        name: 'Long Reach', par: 5, blurb: 'The bay all down the right. A lagoon crosses at the lay-up: carry it or stop short.', seed: 6103, links: true, sea: 1, tee: [0, 0, 0], teeElev: 3,
+        route: [[0, 16, 8], [0, 120, 13], [-4, 230, 13], [-6, 300, 11], [-4, 360, 12], [0, 440, 11], [2, 480, 9]],
+        green: { c: [2, 496], rx: 12, ry: 11, rot: -0.1, tilt: [-0.012, 0.01], und: 0.15, elev: 0.9 },
+        pins: [[4, 499], [-4, 492], [7, 503]],
+        bunkers: [[-13, 494, 2.5, 2.3, 0, 1], [15, 486, 2.5, 2.3, 0, 1], [-2, 511, 2.5, 2.3, 0, 1], [-20, 180, 2.6, 2.4, 0, 1], [10, 260, 2.5, 2.5, 0, 1], [-18, 420, 2.5, 2.4, 0, 1]],
+        water: { shapes: [[30, 120, 10, 60, 0], [32, 230, 10, 60, 0], [-4, 326, 40, 13, 0], [30, 440, 9, 40, 0]], depth: 1.3 },
+        path: [[-22, 8], [-34, 150], [-40, 300], [-30, 470]],
+        trees: { n: 10, mix: { palm: 1 }, keep: [], rows: [] },
+        palmsAt: [[-46, 90], [-50, 380]],
+        ob: 46,
+        elev: { a: 2, trend: 0 }
+      },
+      {
+        name: 'Oyster Bar', par: 4, blurb: 'Dogleg left round the oyster bar. Cut the corner over the water if you dare.', seed: 6104, links: true, sea: -1, tee: [0, 0, 0], teeElev: 3,
+        route: [[0, 16, 8], [2, 120, 13], [0, 210, 13], [-24, 262, 12], [-70, 290, 11], [-104, 300, 9]],
+        green: { c: [-120, 306], rx: 12, ry: 11, rot: 0.3, tilt: [0.012, -0.008], und: 0.14, elev: 0.8 },
+        pins: [[-122, 308], [-114, 302], [-128, 311]],
+        bunkers: [[-117, 321, 2.5, 2.3, 0, 1], [-105, 302, 2.5, 2.3, 0, 1], [-134, 312, 2.5, 2.3, 0, 1], [18, 230, 2.6, 2.5, 0, 1], [14, 250, 2.4, 2.4, 0, 1]],
+        water: { shapes: [[-60, 200, 34, 40, 0.4], [-118, 270, 14, 9, 0.2]], depth: 1.3 },
+        path: [[20, 8], [26, 140], [10, 290], [-60, 320]],
+        trees: { n: 10, mix: { palm: 1 }, keep: [[0, 0, 36]], rows: [] },
+        palmsAt: [[40, 120]],
+        ob: 46,
+        elev: { a: 2, trend: 0 }
+      },
+      {
+        name: 'Mud Flats', par: 4, blurb: 'Fairway islands across the mud flats. Hit the islands or chip out of the marsh.', seed: 6105, links: true, sea: 1, tee: [0, 0, 0], teeElev: 3,
+        route: [[0, 16, 8], [0, 150, 11], [0, 205, 11], [6, 270, 10], [4, 330, 9], [2, 344, 8]],
+        green: { c: [2, 360], rx: 11, ry: 11, rot: 0, tilt: [0.012, 0.014], und: 0.15, elev: 1.1 },
+        pins: [[3, 363], [-4, 356], [7, 366]],
+        bunkers: [[-12, 354, 2.5, 2.3, 0, 1], [18, 356, 2.5, 2.3, 0, 1], [2, 375, 2.5, 2.3, 0, 1]],
+        waste: [[0, 100, 22, 34, 0], [2, 236, 24, 12, 0], [8, 300, 20, 10, 0.1]],
+        water: { shapes: [[34, 170, 10, 50, 0], [30, 310, 10, 30, 0]], depth: 1.2 },
+        path: [[-20, 8], [-30, 160], [-24, 340]],
+        trees: { n: 10, mix: { palm: 1 }, keep: [], rows: [] },
+        palmsAt: [[-42, 220]],
+        ob: 46,
+        elev: { a: 2, trend: 0 }
+      },
+      {
+        name: 'Pelican Roost', par: 3, blurb: 'A long carry over the bay to a peninsula green. Bail out right.', seed: 6106, links: true, sea: -1, tee: [0, 0, 0], teeElev: 6, fairStart: 140,
+        route: [[0, 8, 7], [0, 26, 7], [16, 148, 7], [10, 168, 8]],
+        green: { c: [0, 182], rx: 12, ry: 11, rot: -0.2, tilt: [-0.01, 0.01], und: 0.12, elev: 0.6 },
+        pins: [[-2, 184], [5, 178], [-6, 188]],
+        bunkers: [[15, 186, 2.5, 2.3, 0, 1], [11, 169, 2.5, 2.3, 0, 1]],
+        water: { shapes: [[-6, 92, 40, 48, 0], [-26, 180, 14, 30, 0.1], [0, 208, 30, 9, 0]], depth: 1.4 },
+        path: [[16, 6], [42, 90], [40, 170]],
+        trees: { n: 10, mix: { palm: 1 }, keep: [], rows: [] },
+        palmsAt: [[46, 140]],
+        ob: 46,
+        elev: { a: 2, trend: 0 }
+      },
+      {
+        name: 'Saltgrass', par: 4, blurb: 'Long and narrow, the bay right and pots in the landing area. Into the wind.', seed: 6107, links: true, sea: 1, tee: [0, 0, 0], teeElev: 3,
+        route: [[0, 16, 8], [0, 120, 11], [-2, 220, 10], [-2, 300, 10], [0, 380, 9], [0, 396, 8]],
+        green: { c: [0, 412], rx: 12, ry: 12, rot: 0, tilt: [0.01, 0.012], und: 0.14, elev: 0.9 },
+        pins: [[0, 415], [-6, 408], [5, 418]],
+        bunkers: [[-14, 406, 2.5, 2.3, 0, 1], [14, 406, 2.5, 2.3, 0, 1], [-9, 230, 2.5, 2.3, 0, 1], [8, 245, 2.5, 2.3, 0, 1], [-7, 262, 2.5, 2.3, 0, 1], [10, 205, 2.5, 2.3, 0, 1]],
+        water: { shapes: [[28, 150, 9, 70, 0], [28, 290, 9, 70, 0]], depth: 1.3 },
+        path: [[-22, 8], [-30, 200], [-24, 400]],
+        trees: { n: 10, mix: { palm: 1 }, keep: [], rows: [] },
+        palmsAt: [[-44, 150], [-46, 330]],
+        ob: 46,
+        elev: { a: 2, trend: 0 }
+      },
+      {
+        name: 'Redfish Run', par: 5, blurb: 'Double dogleg along the flats. A small green with water both sides.', seed: 6108, links: true, sea: -1, tee: [0, 0, 0], teeElev: 3,
+        route: [[0, 16, 8], [0, 140, 12], [18, 230, 12], [50, 300, 11], [56, 380, 11], [36, 450, 10], [28, 476, 8]],
+        green: { c: [28, 492], rx: 11, ry: 12, rot: 0, tilt: [0.01, 0.012], und: 0.15, elev: 0.9 },
+        pins: [[28, 495], [26, 486], [31, 500]],
+        bunkers: [[28, 510, 2.5, 2.3, 0, 1], [34, 260, 2.5, 2.3, 0, 1], [62, 350, 2.5, 2.3, 0, 1], [24, 420, 2.5, 2.3, 0, 1]],
+        water: { shapes: [[-30, 210, 14, 50, 0.2], [90, 330, 12, 50, 0], [6, 486, 9, 16, 0], [50, 494, 9, 16, 0]], depth: 1.3 },
+        path: [[-20, 8], [-24, 150], [10, 300], [20, 400], [0, 470]],
+        trees: { n: 10, mix: { palm: 1 }, keep: [], rows: [] },
+        palmsAt: [[-50, 120], [100, 420]],
+        ob: 46,
+        elev: { a: 2, trend: 0 }
+      },
+      {
+        name: 'The Causeway', par: 4, blurb: 'The bay down the left all the way, and a pool short of the green. Finish strong.', seed: 6109, links: true, sea: -1, tee: [0, 0, 0], teeElev: 3,
+        route: [[0, 16, 8], [2, 120, 12], [6, 220, 12], [8, 300, 10], [6, 350, 9]],
+        green: { c: [6, 372], rx: 12, ry: 11, rot: 0.1, tilt: [-0.012, 0.012], und: 0.15, elev: 1 },
+        pins: [[8, 375], [0, 368], [11, 380]],
+        bunkers: [[21, 372, 2.5, 2.3, 0, 1], [10, 386, 2.5, 2.3, 0, 1], [26, 230, 2.6, 2.5, 0, 1]],
+        water: { shapes: [[-32, 110, 10, 80, 0], [-30, 270, 11, 90, 0.05], [4, 345, 18, 8, 0]], depth: 1.4 },
+        path: [[22, 8], [34, 200], [30, 360]],
+        trees: { n: 10, mix: { palm: 1 }, keep: [], rows: [] },
+        palmsAt: [[44, 120], [40, 300]],
+        ob: 46,
+        elev: { a: 2, trend: 0 }
+      },
+      // ---------------- DIABLO RIDGE 1-9 (Dec 16 2026; original Hill Country ridge course: tight live-oak corridors, the river crossing twice,
+      // limestone bluffs on the corners, small raised greens and big drops)
+      {
+        name: 'Narrow Gate', par: 4, blurb: 'A tight live-oak corridor. Miss the fairway and you are punching out.', seed: 7101, theme: 'hills', tee: [0, 0, 0], teeElev: 4,
+        route: [[0, 16, 8], [0, 120, 10], [-4, 230, 10], [-2, 320, 9], [0, 352, 8]],
+        green: { c: [0, 368], rx: 12, ry: 11, rot: 0, tilt: [0.012, 0.012], und: 0.13, elev: 1.6 },
+        pins: [[1, 371], [-5, 364], [5, 374]],
+        bunkers: [[-19, 362, 4, 6.5, 0.1, 1.2], [19, 372, 4, 6.5, -0.1, 1.2], [11, 250, 5, 3.5, 0.2, 1.2]],
+        water: null,
+        path: [[18, 8], [26, 160], [22, 340]],
+        trees: { n: 300, lines: 1, mix: { oak: 0.85, mesq: 0.15 }, keep: [], rows: [[[-22, 30], [-24, 160], [-26, 300]], [[22, 30], [20, 170], [22, 300]]] },
+        walls: [6, 6],
+        ob: 46,
+        elev: { a: 3, trend: 0 }
+      },
+      {
+        name: 'Devil\'s Drop', par: 3, blurb: 'Off the bluff, over the river, to a green the size of a postage stamp.', seed: 7102, theme: 'hills', tee: [0, 0, 0], teeElev: 20, fairStart: 156,
+        route: [[0, 8, 7], [0, 24, 7], [0, 150, 6], [0, 160, 7]],
+        green: { c: [0, 172], rx: 11, ry: 10, rot: 0.1, tilt: [0.014, 0.01], und: 0.12, elev: 0.8 },
+        pins: [[0, 174], [-4, 169], [4, 177]],
+        bunkers: [[-17, 172, 3.5, 6, 0, 1.2], [17, 178, 3.5, 6, 0, 1.2], [0, 188, 6, 3, 0, 1]],
+        water: { shapes: [[0, 120, 44, 13, 0.05]], depth: 1.4 },
+        path: [[22, 10], [34, 120], [24, 180]],
+        trees: { n: 160, lines: 1, mix: { oak: 0.9, mesq: 0.1 }, keep: [[0, 172, 24]], rows: [] },
+        walls: [2, 2],
+        mesas: [[0, -6, 20, 24, 0, 18]],
+        ob: 46,
+        elev: { a: 3, trend: 0 }
+      },
+      {
+        name: 'Diamondback', par: 5, blurb: 'An S-bend through the oaks. The river crosses at the lay-up.', seed: 7103, theme: 'hills', tee: [0, 0, 0], teeElev: 4,
+        route: [[0, 16, 8], [2, 120, 11], [22, 210, 11], [36, 280, 10], [24, 360, 11], [0, 440, 10], [-6, 480, 8]],
+        green: { c: [-8, 496], rx: 12, ry: 11, rot: -0.2, tilt: [-0.012, 0.012], und: 0.14, elev: 1.6 },
+        pins: [[-7, 499], [-14, 492], [-2, 502]],
+        bunkers: [[-25, 490, 4, 6.5, 0.2, 1.2], [9, 504, 4, 6, -0.2, 1.2], [38, 226, 6, 4, 0.4, 1.8]],
+        water: { shapes: [[34, 320, 44, 11, 0.15]], depth: 1.4 },
+        path: [[-20, 8], [-12, 160], [6, 280], [-6, 400], [-30, 480]],
+        trees: { n: 240, lines: 1, mix: { oak: 0.8, mesq: 0.2 }, keep: [], rows: [] },
+        walls: [2, 2],
+        mesas: [[62, 150, 14, 40, 0.3, 10], [-26, 300, 12, 40, -0.2, 10]],
+        ob: 46,
+        elev: { a: 3, trend: 0 }
+      },
+      {
+        name: 'The Backbone', par: 4, blurb: 'Along the top of the ridge. The ground falls away both sides.', seed: 7104, theme: 'hills', tee: [0, 0, 0], teeElev: 6,
+        route: [[0, 16, 8], [0, 140, 11], [4, 250, 10], [6, 340, 9], [4, 366, 8]],
+        green: { c: [4, 382], rx: 12, ry: 11, rot: 0, tilt: [0.012, 0.014], und: 0.14, elev: 1.2 },
+        pins: [[5, 385], [-1, 378], [9, 388]],
+        bunkers: [[-10, 372, 4, 6, 0, 1.2], [22, 392, 4, 6, 0, 1.2]],
+        water: null,
+        path: [[16, 8], [20, 200], [20, 370]],
+        trees: { n: 120, lines: 1, mix: { oak: 0.7, mesq: 0.3 }, keep: [], rows: [] },
+        walls: [-12, -12],
+        ob: 46,
+        elev: { a: 2, trend: 3 }
+      },
+      {
+        name: 'Limestone Ledge', par: 4, blurb: 'Dogleg right round a limestone bluff. Fade the second or go over the trees.', seed: 7105, theme: 'hills', tee: [0, 0, 0], teeElev: 4,
+        route: [[0, 16, 8], [0, 130, 11], [0, 220, 11], [30, 268, 10], [78, 290, 9], [100, 296, 8]],
+        green: { c: [116, 300], rx: 12, ry: 11, rot: -0.2, tilt: [-0.012, 0.01], und: 0.13, elev: 1.4 },
+        pins: [[118, 302], [110, 296], [124, 305]],
+        bunkers: [[104, 314, 4, 6.5, 0.5, 1.2], [130, 290, 4, 6, 0, 1.2], [-15, 232, 6, 4, 0, 1.8]],
+        water: null,
+        path: [[-18, 8], [-24, 160], [-10, 260], [60, 320]],
+        trees: { n: 240, lines: 1, mix: { oak: 0.8, mesq: 0.2 }, keep: [], rows: [] },
+        walls: [6, 6],
+        mesas: [[52, 200, 22, 30, 0.2, 16]],
+        ob: 46,
+        elev: { a: 3, trend: 0 }
+      },
+      {
+        name: 'Hangman\'s Oak', par: 3, blurb: 'The old oak hangs over the left of the green. Start it right, hold the slope.', seed: 7106, theme: 'hills', tee: [0, 0, 0], teeElev: 8, fairStart: 146,
+        route: [[0, 8, 7], [0, 24, 7], [4, 140, 6], [6, 150, 7]],
+        green: { c: [6, 162], rx: 12, ry: 10, rot: 0.3, tilt: [0.016, 0.008], und: 0.12, elev: 1 },
+        pins: [[8, 164], [2, 159], [12, 167]],
+        bunkers: [[22, 158, 3.5, 6, 0, 1.2], [-6, 176, 5, 3, 0, 1]],
+        water: { shapes: [[2, 112, 30, 10, 0]], depth: 1.3 },
+        path: [[22, 8], [32, 150]],
+        trees: { n: 180, lines: 1, mix: { oak: 1 }, keep: [[6, 162, 16]], rows: [[[-12, 130], [-10, 150]]] },
+        walls: [6, 6],
+        ob: 46,
+        elev: { a: 3, trend: 0 }
+      },
+      {
+        name: 'Cedar Brake', par: 4, blurb: 'Long and uphill through the cedars to a raised green. Take more club.', seed: 7107, theme: 'hills', tee: [0, 0, 0], teeElev: 4,
+        route: [[0, 16, 8], [0, 140, 11], [-2, 260, 10], [0, 370, 9], [0, 396, 8]],
+        green: { c: [0, 412], rx: 12, ry: 11, rot: 0, tilt: [0.01, 0.016], und: 0.14, elev: 2.4 },
+        pins: [[0, 415], [-6, 408], [5, 418]],
+        bunkers: [[-15, 402, 4, 6, 0.1, 1.3], [18, 404, 4, 6, -0.1, 1.3], [15, 250, 6, 4, 0, 1.8]],
+        water: null,
+        path: [[-18, 8], [-24, 200], [-20, 400]],
+        trees: { n: 280, lines: 1, mix: { oak: 0.5, mesq: 0.5 }, keep: [], rows: [] },
+        walls: [6, 6],
+        ob: 46,
+        elev: { a: 3, trend: 9 }
+      },
+      {
+        name: 'Twin Falls', par: 5, blurb: 'The river crosses twice. Carry the first, lay up short of the second.', seed: 7108, theme: 'hills', tee: [0, 0, 0], teeElev: 4,
+        route: [[0, 16, 8], [0, 110, 9], [0, 200, 11], [10, 290, 11], [20, 380, 10], [16, 460, 10], [10, 490, 8]],
+        green: { c: [8, 506], rx: 12, ry: 11, rot: 0.1, tilt: [0.012, 0.012], und: 0.14, elev: 1.5 },
+        pins: [[9, 509], [3, 502], [13, 512]],
+        bunkers: [[-9, 500, 4, 6.5, 0.1, 1.2], [25, 512, 4, 6, -0.1, 1.2], [30, 330, 6, 4, 0.2, 1]],
+        water: { shapes: [[0, 150, 40, 12, 0], [16, 420, 42, 11, -0.05]], depth: 1.4 },
+        path: [[-20, 8], [-26, 200], [-12, 380], [-14, 500]],
+        trees: { n: 240, lines: 1, mix: { oak: 0.8, mesq: 0.2 }, keep: [], rows: [] },
+        walls: [2, 2],
+        ob: 46,
+        elev: { a: 3, trend: 0 }
+      },
+      {
+        name: 'The Pulpit', par: 4, blurb: 'The finish: a green up on a limestone pulpit, the river short of it.', seed: 7109, theme: 'hills', tee: [0, 0, 0], teeElev: 4,
+        route: [[0, 16, 8], [0, 130, 11], [-6, 240, 10], [-8, 320, 9], [-6, 340, 8]],
+        green: { c: [-6, 366], rx: 12, ry: 11, rot: 0, tilt: [0.012, 0.012], und: 0.13, elev: 2.6 },
+        pins: [[-5, 369], [-11, 362], [-1, 372]],
+        bunkers: [[-24, 360, 4, 6, 0, 1.2], [12, 372, 4, 6, 0, 1.2]],
+        water: { shapes: [[-8, 340, 32, 9, 0.05]], depth: 1.4 },
+        path: [[18, 8], [22, 200], [20, 330]],
+        trees: { n: 220, lines: 1, mix: { oak: 0.8, mesq: 0.2 }, keep: [[-6, 366, 26]], rows: [] },
+        walls: [6, 6],
+        ob: 46,
+        elev: { a: 3, trend: 0 }
       }
     ]
   };
@@ -763,7 +1006,11 @@
     // Dec 8 2026: Piedra Alta (holes 36-44), an original quarry course inspired by Hill Country resort golf
     piedra: { key: 'piedra', name: 'Piedra Alta', short: 'PIEDRA ALTA', holes: [36, 37, 38, 39, 40, 41, 42, 43, 44], level: 'Quarry', blurb: 'An old limestone quarry in the Hill Country: big drops from high tees, short risk-reward holes, roller coasters on the skyline.' },
     // Dec 8 2026: Arroyo Seco (holes 45-53), an original desert target course where the buttes on the corners make you shape shots
-    arroyo: { key: 'arroyo', name: 'Arroyo Seco', short: 'ARROYO SECO', holes: [45, 46, 47, 48, 49, 50, 51, 52, 53], level: 'Target', blurb: 'Desert target golf: fairway islands, dry washes and a creek, and buttes on the corners. Hooks and slices required.' }
+    arroyo: { key: 'arroyo', name: 'Arroyo Seco', short: 'ARROYO SECO', holes: [45, 46, 47, 48, 49, 50, 51, 52, 53], level: 'Target', blurb: 'Desert target golf: fairway islands, dry washes and a creek, and buttes on the corners. Hooks and slices required.' },
+    // Dec 16 2026 (Steve: "Build me a few more courses more difficult"): two harder nines and the two as a championship 18
+    laguna: { key: 'laguna', name: 'Laguna Madre', short: 'LAGUNA MADRE', holes: [54, 55, 56, 57, 58, 59, 60, 61, 62], level: 'Hard', blurb: 'Bay-marsh links: carries over tidal water, an island green, small pot-bunkered greens and the wind off the bay.' },
+    diablo: { key: 'diablo', name: 'Diablo Ridge', short: 'DIABLO RIDGE', holes: [63, 64, 65, 66, 67, 68, 69, 70, 71], level: 'Hard', blurb: 'Hill Country ridge golf: tight live-oak corridors, the river twice, limestone bluffs on the corners and small raised greens.' },
+    champ18: { key: 'champ18', name: 'Championship 18', short: 'CHAMPIONSHIP 18', holes: [54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71], level: 'Hardest', blurb: 'Laguna Madre out, Diablo Ridge home: the toughest eighteen in the game.' }
   };
   function mcourseKey(c) { return Object.prototype.hasOwnProperty.call(MCOURSES, c) ? c : null; }
   // what to call a lie on this hole: off the grass on a desert hole it is desert, not deep rough (it plays the same)
@@ -1372,6 +1619,24 @@
   // the forward zone over the short fire window: from where the thumb turned forward to the fire point, blended with the direction of
   // the last ~50 ms (vx, vy); a short flick only needs 5 px to count
   function fwdZone(dx, dy, vx, vy, putt) { var l = Math.hypot(dx, dy); if (l < 5) return 0; var ux = dx / l, uy = dy / l, vl = Math.hypot(vx || 0, vy || 0); if (vl > 1e-6) { ux = 0.5 * ux + 0.5 * vx / vl; uy = 0.5 * uy + 0.5 * vy / vl; } return zoneOf(ux, uy, putt, 0); }
+  // Dec 16 2026 (Steve, trackball: "Down right then swing right. Not moving right" · "move around these blocks with skill" · "Top golf
+  // movement"): full swings shape by HOW FAR the strokes angle, not just which of three zones. Back roll angle ba and forward roll angle fa
+  // (degrees, + = right): past a 4 deg dead zone each counts up to 1 at 26 deg. Curve = (F + B) x 0.75 (a full hook or slice now bends
+  // ~1.6x the old one, enough to wrap a ball round a butte); start line = (F - B) x 0.035. Putts keep the zones.
+  function angleOf(dx, dy) { return Math.hypot(dx, dy) < 5 ? 0 : Math.atan2(dx, Math.abs(dy) + 1e-6) * 180 / Math.PI; }
+  function backAngle(pts) {
+    if (!pts || pts.length < 2) return 0; var p0 = pts[0], D = 0, lo = p0, i; for (i = 1; i < pts.length; i++) if (pts[i].y - p0.y > D) { D = pts[i].y - p0.y; lo = pts[i]; }
+    if (D < 8) return 0; var p6 = lo; for (i = 1; i < pts.length; i++) if (pts[i].y - p0.y >= 0.6 * D) { p6 = pts[i]; break; }
+    var ax = p6.x - p0.x, ay = p6.y - p0.y, al = Math.hypot(ax, ay) || 1, bx = lo.x - p0.x, by = lo.y - p0.y, bl = Math.hypot(bx, by) || 1;
+    return angleOf(10 * (0.7 * ax / al + 0.3 * bx / bl), 10 * (0.7 * ay / al + 0.3 * by / bl)); // unit vector x10: angleOf ignores moves under 5 px
+  }
+  function fwdAngle(dx, dy, vx, vy) { var l = Math.hypot(dx, dy); if (l < 5) return 0; var ux = dx / l, uy = dy / l, vl = Math.hypot(vx || 0, vy || 0); if (vl > 1e-6) { ux = 0.5 * ux + 0.5 * vx / vl; uy = 0.5 * uy + 0.5 * vy / vl; } return angleOf(ux * 10, uy * 10); }
+  function angleShot(ba, fa) {
+    var k = function (a) { var m = Math.abs(a || 0); return m <= 4 ? 0 : Math.sign(a) * Math.min(1, (m - 4) / 22); }, B = k(ba), F = k(fa), curve = (F + B) * 0.75, start = (F - B) * 0.035;
+    var nm = Math.abs(curve) < 0.08 ? (Math.abs(start) < 0.012 ? 'Straight' : start > 0 ? 'Push' : 'Pull') : (Math.abs(start) >= 0.02 ? (start > 0 ? 'Push ' : 'Pull ') : '') + (curve > 0 ? (curve > 0.6 ? 'slice' : 'fade') : (curve < -0.6 ? 'hook' : 'draw'));
+    nm = nm.charAt(0).toUpperCase() + nm.slice(1);
+    return { path: curve, aimOff: start, name: nm, B: B, F: F };
+  }
   function zoneShot(b, f, putt) {
     b = b < 0 ? -1 : b > 0 ? 1 : 0; f = f < 0 ? -1 : f > 0 ? 1 : 0;
     var curve = f + b, start = f - b;
@@ -1389,7 +1654,7 @@
     opt = opt || {}; var dt = opt.coarse ? DT * 4 : DT, sampleN = opt.coarse ? 1 : SAMPLE; // coarse: 4x step for cheap previews
     if (H.kind === 'putt') pgrid(H); // putting holes roll on the sampled grid (built once per hole)
     var club = CLUB[input.club] || CLUB['7I'], lie = LIES[start.lie] || LIES.fairway, type = TYPES[input.type] || TYPES.normal;
-    var power = clamp(+input.power || 0, 0, 1.12), path = clamp(+input.path || 0, -1, 1), aim = +input.aim || 0;
+    var power = clamp(+input.power || 0, 0, 1.12), path = clamp(+input.path || 0, -1.5, 1.5), aim = +input.aim || 0;
     var ev = [], samples = [], res = { events: ev, samples: samples, club: club.id };
     var p = [start.x, start.y, heightAt(H, start.x, start.y)], v = [0, 0, 0], w = [0, 0, 0], t = 0, a = [0, 0, 0], vr = [0, 0, 0];
     var noiseP = 0, noiseA = 0;
@@ -1784,7 +2049,7 @@
     YD: YD, FT: FT, SPINS: SPINS, PUTT: PUTT, PCOURSES: PCOURSES, pcourseKey: pcourseKey, prep: pgrid, puttWaterField: puttWaterField, puttRemain: puttRemain, puttScaleP: puttScaleP, puttTarget: puttTarget, planPutt: planPutt, puttLine: puttLine, CUP_R: CUP_R, BALL_R: BALL_R, DT: DT, SAMPLE: SAMPLE, CLUBS: CLUBS, CLUB: CLUB, TYPES: TYPES, LIES: LIES, SURF: SURF, COURSE: COURSE, TREE: TREE, COLORS: COLORS,
     hole: hole, holeOf: holeOf, playE: playE, heightAt: heightAt, normalAt: normalAt, gradAt: gradAt, surfaceAt: surfaceAt, waterQ: waterQ, corr: corr,
     MCOURSES: MCOURSES, mcourseKey: mcourseKey, lieName: lieName, bunkersOf: bunkersOf, bunkerAt: bunkerAt, MSURF: MSURF, LSURF: LSURF, DSURF: DSURF, segInfo: segInfo,
-    simulate: simulate, flatCarry: flatCarry, zoneShot: zoneShot, zoneOf: zoneOf, backZone: backZone, fwdZone: fwdZone, ZONE_DEG: ZONE_DEG, ZONE_DEG_PUTT: ZONE_DEG_PUTT, clubSpeeds: clubSpeeds, puttScale: puttScale, puttSpeed: puttSpeed, pathShape: pathShape, windFor: windFor,
+    simulate: simulate, flatCarry: flatCarry, zoneShot: zoneShot, angleShot: angleShot, backAngle: backAngle, fwdAngle: fwdAngle, zoneOf: zoneOf, backZone: backZone, fwdZone: fwdZone, ZONE_DEG: ZONE_DEG, ZONE_DEG_PUTT: ZONE_DEG_PUTT, clubSpeeds: clubSpeeds, puttScale: puttScale, puttSpeed: puttSpeed, pathShape: pathShape, windFor: windFor,
     newMatch: newMatch, wagerTally: wagerTally, applyShot: applyShot, nextTurn: nextTurn, suggestClub: suggestClub, aimAtPin: aimAtPin, distToPin: distToPin, predict: predict, replay: replay,
     scoreName: scoreName, strokeLimit: strokeLimit, totals: totals, standings: standings, dropPoint: dropPoint, rng: rng, hashStr: hashStr, fbm: fbm, vnoise: vnoise, clone: clone
   };

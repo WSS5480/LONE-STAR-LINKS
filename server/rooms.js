@@ -220,7 +220,7 @@ function createRooms(cfg) {
     let type = TYPES.includes(inp.type) ? inp.type : 'normal'; if (G.CLUB[club].putter) type = 'normal';
     if (type === 'flop' && G.CLUB[club].i < G.CLUB.PW.i) type = 'normal';
     const seed = typeof inp.seed === 'string' && /^[\w:.-]{1,40}$/.test(inp.seed) ? inp.seed : crypto.randomBytes(6).toString('hex');
-    const out = { p: s.turn, club, aim: Math.atan2(Math.sin(aim), Math.cos(aim)), power: Math.max(0, Math.min(1.06, power)), path: Math.max(-1, Math.min(1, path)), type, seed };
+    const out = { p: s.turn, club, aim: Math.atan2(Math.sin(aim), Math.cos(aim)), power: Math.max(0, Math.min(1.06, power)), path: Math.max(-1.5, Math.min(1.5, path)), type, seed };
     if (typeof inp.spin === 'string' && G.SPINS && Object.prototype.hasOwnProperty.call(G.SPINS, inp.spin) && inp.spin !== 'none') out.spin = inp.spin; // round 7 spin (back/roll), same rule golf.js logs by
     return out;
   }
