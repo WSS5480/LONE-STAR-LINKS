@@ -148,15 +148,20 @@ export function createWorld(renderer, T) {
       cx += w + 8; rowH = Math.max(rowH, h); });
     atlas.needsUpdate = true;
   }
-  const bbU = THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { atlas: { value: atlas }, time: { value: 0 }, lit: { value: new THREE.Color(1.05, 1.0, 0.94) } }]); bbU.atlas.value = atlas;
+  const bbU = THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { atlas: { value: atlas }, time: { value: 0 }, wind: { value: new THREE.Vector3(1, 0, 3) }, lit: { value: new THREE.Color(1.05, 1.0, 0.94) } }]); bbU.atlas.value = atlas;
   const bbMat = new THREE.ShaderMaterial({ uniforms: bbU, fog: true, side: THREE.DoubleSide,
     vertexShader: `attribute vec3 iPos; attribute vec2 iSize; attribute vec4 iUv; attribute vec3 iTint; attribute float iPhase; attribute vec4 iTop;
-      uniform float time; varying vec2 vUv, vUvT; varying vec3 vTint; varying float vH, vNear, vS;
+      uniform float time; uniform vec3 wind; varying vec2 vUv, vUvT; varying vec3 vTint; varying float vH, vNear, vS;
       #include <fog_pars_vertex>
       void main(){
         vec3 camR = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]); vec3 right = normalize(vec3(camR.x, 0.0, camR.z) + vec3(1e-5, 0., 0.));
         float h = position.y; vec3 wp = iPos + right * position.x * iSize.x + vec3(0.0, h * iSize.y, 0.0);
-        wp += right * sin(time * 1.1 + iPhase) * 0.012 * iSize.y * h * h;
+        // Dec 18 2026 (Steve: "sway in the wind"): trees lean downwind with the hole's wind and rock in gusts — the top moves, the trunk base
+        // stays put (h^2). wind.xy = downwind direction on the ground, wind.z = speed (mph). Each tree has its own phase so they don't move in step.
+        float ws = wind.z, gust = 0.55 + 0.45 * sin(time * 0.37 + iPhase * 0.7) * sin(time * 0.23 + iPhase * 1.3), hh = h * h * iSize.y;
+        vec3 dw = vec3(wind.x, 0.0, wind.y);
+        wp += dw * hh * (0.0025 * ws + 0.0022 * ws * gust * (0.6 + 0.4 * sin(time * (1.3 + ws * 0.04) + iPhase)));
+        wp += right * hh * (0.006 + 0.0011 * ws) * sin(time * (1.7 + ws * 0.05) + iPhase * 2.1) * (0.5 + 0.5 * gust);
         // Dec 8 2026: looking down on a tree (the high aiming view, fly-bys) it turns into its crown seen from above, laid toward the camera
         vec3 cen = iPos + vec3(0.0, iSize.y * 0.66, 0.0), toT = normalize(cen - cameraPosition); float s = iTop.z != 0.0 ? smoothstep(0.42, 0.72, -toT.y) : 0.0;
         vec3 camU = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]), camRn = normalize(camR); float Dm = abs(iSize.x) * 0.92;
@@ -798,7 +803,7 @@ export function createWorld(renderer, T) {
   };
   // ---------------------------------------------------------------- per frame
   W.update = (dt, cam, wind) => {
-    W.t += dt; bbU.time.value = W.t; if (W.fan) W.fan.rotation.z -= dt * 2.2; if (W.jack) W.jack.rotation.z = Math.sin(W.t * 1.3) * 0.26; if (W.water) W.water.material.uniforms.time.value = W.t; if (W.sea) W.sea.material.uniforms.time.value = W.t;
+    W.t += dt; bbU.time.value = W.t; if (wind) { const wl = Math.hypot(wind.x, wind.y) || 1; bbU.wind.value.set(wind.x / wl, -wind.y / wl, wind.mph != null ? wind.mph : (wind.speed || 0) * 2.237); } // trees sway with the hole's wind if (W.fan) W.fan.rotation.z -= dt * 2.2; if (W.jack) W.jack.rotation.z = Math.sin(W.t * 1.3) * 0.26; if (W.water) W.water.material.uniforms.time.value = W.t; if (W.sea) W.sea.material.uniforms.time.value = W.t;
     sky.position.copy(cam.position);
     // shadow box follows the camera's focus
     if (W.focus) { sun.target.position.copy(W.focus); sun.position.copy(W.focus).addScaledVector(SUN3, 150); }
