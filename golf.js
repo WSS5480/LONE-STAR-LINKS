@@ -990,6 +990,213 @@
         walls: [6, 6],
         ob: 46,
         elev: { a: 3, trend: 0 }
+      },
+      // ---------------- PINEY WOODS 1-9 and BIG THICKET 10-18 (Dec 18 2026; an original East Texas pine-forest parkland eighteen — Steve sent a
+      // clip of a tall-pine championship course and asked for that look. Our own routing, holes and names. Source: tools/pines; check.js finds a
+      // regulation route on every hole.)
+      {
+        name: 'Loblolly', par: 4, blurb: 'Uphill through the tall pines to a green that slopes hard from back to front.', seed: 8101, theme: 'pines', tee: [0, 0, 0], teeElev: 3,
+        route: [[0, 16, 10], [0, 120, 16], [-4, 240, 15], [-2, 320, 13], [0, 340, 12]],
+        green: { c: [0, 356], rx: 15, ry: 13, rot: 0.1, tilt: [0.006, 0.016], und: 0.15, elev: 1.2 },
+        pins: [[0, 352], [-6, 360], [6, 364]],
+        bunkers: [[-20, 350, 4, 6, 0, 1.2], [22, 360, 4, 6, 0, 1.2], [18, 230, 7, 4.5, 0.2, 1.1]],
+        path: [[22, 8], [30, 180], [26, 350]],
+        trees: { n: 380, lines: 3, mix: { pine: 0.9, oak: 0.1 }, keep: [], rows: [] },
+        ob: 48,
+        elev: { a: 3, trend: 6 }
+      },
+      {
+        name: 'Longleaf', par: 5, blurb: 'A long downhill dogleg left. Draw the drive round the corner and the green is in reach.', seed: 8102, theme: 'pines', tee: [0, 0, 0], teeElev: 3,
+        route: [[0, 16, 10], [2, 130, 16], [0, 230, 16], [-30, 320, 15], [-76, 400, 14], [-96, 452, 12], [-100, 470, 11]],
+        green: { c: [-102, 488], rx: 15, ry: 13, rot: -0.3, tilt: [-0.01, 0.012], und: 0.15, elev: 0.8 },
+        pins: [[-100, 491], [-108, 484], [-95, 496]],
+        bunkers: [[-83, 484, 4, 6, 0, 1.2], [-104, 470, 6, 3, 0, 1.2], [-28, 250, 7, 5, 0.4, 1.1]],
+        water: { shapes: [[-122, 440, 10, 30, 0.3]], depth: 1.2 },
+        path: [[24, 8], [30, 200], [-10, 380], [-70, 470]],
+        trees: { n: 380, lines: 3, mix: { pine: 0.9, oak: 0.1 }, keep: [], rows: [] },
+        ob: 48,
+        elev: { a: 4, trend: -8 }
+      },
+      {
+        name: 'Pine Straw', par: 4, blurb: 'Short and sharp: a wedge in to a tiny, two-tier green on a shelf.', seed: 8103, theme: 'pines', tee: [0, 0, 0], teeElev: 3,
+        route: [[0, 16, 10], [0, 110, 15], [6, 220, 13], [8, 270, 13], [8, 290, 12]],
+        green: { c: [8, 302], rx: 12, ry: 12, rot: 0, tilt: [0.014, 0.016], und: 0.2, elev: 2.2 },
+        pins: [[8, 306], [3, 298], [13, 308]],
+        bunkers: [[-9, 304, 4, 6, 0, 1.2], [24, 296, 4, 6, 0, 1.2], [10, 320, 6, 3, 0, 1.2], [-12, 220, 6, 4, 0, 1.1], [24, 200, 6, 4, 0, 1.8]],
+        path: [[-20, 8], [-24, 160], [-16, 290]],
+        trees: { n: 380, lines: 3, mix: { pine: 0.9, oak: 0.1 }, keep: [], rows: [] },
+        ob: 48,
+        elev: { a: 4, trend: 0 }
+      },
+      {
+        name: 'Mockingbird', par: 3, blurb: 'Long par 3 from an elevated tee. Bunkers left and right, the green runs away from you.', seed: 8104, theme: 'pines', tee: [0, 0, 0], teeElev: 9, fairStart: 156,
+        route: [[0, 8, 8], [0, 24, 8], [0, 158, 8], [0, 170, 9]],
+        green: { c: [0, 184], rx: 15, ry: 13, rot: 0.2, tilt: [0.008, -0.014], und: 0.16, elev: 0.6 },
+        pins: [[0, 186], [-7, 180], [6, 191]],
+        bunkers: [[-20, 182, 4, 6, 0, 1.2], [20, 186, 4, 6, 0, 1.2], [0, 166, 7, 3, 0, 1.2]],
+        path: [[18, 8], [26, 180]],
+        trees: { n: 200, lines: 2, mix: { pine: 0.9, oak: 0.1 }, keep: [[0, 184, 26]], rows: [] },
+        ob: 48,
+        elev: { a: 4, trend: 0 }
+      },
+      {
+        name: 'Red Clay', par: 4, blurb: 'Dogleg right over a ridge. The green slopes left to right, toward the bunker.', seed: 8105, theme: 'pines', tee: [0, 0, 0], teeElev: 3,
+        route: [[0, 16, 10], [0, 130, 16], [2, 230, 15], [34, 300, 13], [70, 336, 12], [84, 346, 11]],
+        green: { c: [98, 356], rx: 14, ry: 13, rot: 0.6, tilt: [0.016, 0.008], und: 0.18, elev: 1 },
+        pins: [[100, 358], [92, 352], [106, 362]],
+        bunkers: [[117, 350, 4, 6, 0, 1.2], [102, 374, 6, 3, 0, 1.2], [24, 238, 8, 5, -0.3, 1.1], [30, 260, 6, 4, -0.3, 1.1]],
+        path: [[-22, 8], [-26, 200], [20, 330], [80, 380]],
+        trees: { n: 380, lines: 3, mix: { pine: 0.9, oak: 0.1 }, keep: [], rows: [] },
+        ob: 48,
+        elev: { a: 5, trend: 3 }
+      },
+      {
+        name: 'Honeysuckle', par: 3, blurb: 'Over the pond to a wide, shallow green. Short is wet.', seed: 8106, theme: 'pines', tee: [0, 0, 0], teeElev: 6, fairStart: 134,
+        route: [[0, 8, 8], [0, 24, 8], [0, 128, 8], [0, 140, 9]],
+        green: { c: [0, 152], rx: 17, ry: 11, rot: 0, tilt: [0.01, 0.012], und: 0.16, elev: 0.6 },
+        pins: [[2, 154], [-9, 149], [10, 156]],
+        bunkers: [[0, 168, 8, 3, 0, 1.2], [22, 152, 4, 6, 0, 1.2]],
+        water: { shapes: [[0, 96, 30, 26, 0], [-26, 136, 12, 14, 0.3]], depth: 1.4 },
+        path: [[22, 8], [36, 150]],
+        trees: { n: 180, lines: 2, mix: { pine: 0.9, oak: 0.1 }, keep: [[0, 152, 26]], rows: [] },
+        ob: 48,
+        elev: { a: 4, trend: 0 }
+      },
+      {
+        name: 'Sweetgum', par: 4, blurb: 'A narrow chute of pines off the tee, then uphill to a green ringed with sand.', seed: 8107, theme: 'pines', tee: [0, 0, 0], teeElev: 3,
+        route: [[0, 16, 9], [0, 110, 12], [-2, 230, 13], [0, 320, 12], [0, 338, 11]],
+        green: { c: [0, 354], rx: 13, ry: 12, rot: 0, tilt: [0.01, 0.013], und: 0.15, elev: 2 },
+        pins: [[0, 357], [-5, 350], [5, 361]],
+        bunkers: [[-18, 350, 4, 6, 0, 1.2], [18, 350, 4, 6, 0, 1.2], [-10, 370, 5, 3, 0.4, 1.2], [10, 370, 5, 3, -0.4, 1.2], [0, 336, 6, 3, 0, 1.2]],
+        path: [[20, 8], [24, 200], [22, 350]],
+        trees: { n: 380, lines: 3, mix: { pine: 0.9, oak: 0.1 }, keep: [], rows: [] },
+        ob: 48,
+        elev: { a: 3, trend: 7 }
+      },
+      {
+        name: 'Tall Timber', par: 5, blurb: 'Uphill all the way. Two good ones leave a blind pitch to a green in a bowl.', seed: 8108, theme: 'pines', tee: [0, 0, 0], teeElev: 3,
+        route: [[0, 16, 10], [0, 140, 16], [6, 260, 15], [4, 380, 14], [-8, 460, 12], [-10, 488, 11]],
+        green: { c: [-10, 504], rx: 15, ry: 14, rot: 0, tilt: [-0.01, 0.014], und: 0.2, elev: 0.4 },
+        pins: [[-10, 507], [-17, 500], [-3, 510]],
+        bunkers: [[-30, 496, 4, 6, 0, 1.2], [8, 494, 4, 6, 0, 1.2], [-20, 280, 9, 5, 0.1, 1.8]],
+        path: [[22, 8], [30, 260], [16, 490]],
+        trees: { n: 380, lines: 3, mix: { pine: 0.9, oak: 0.1 }, keep: [], rows: [] },
+        ob: 48,
+        elev: { a: 4, trend: 10 }
+      },
+      {
+        name: 'Clubhouse Hill', par: 4, blurb: 'Downhill, then back up to a green on the hill below the clubhouse. Do not leave it short.', seed: 8109, theme: 'pines', tee: [0, 0, 0], teeElev: 3,
+        route: [[0, 16, 10], [0, 140, 16], [-8, 250, 15], [-10, 330, 13], [-8, 350, 12]],
+        green: { c: [-8, 366], rx: 15, ry: 13, rot: 0.1, tilt: [0.008, 0.022], und: 0.18, elev: 2.4 },
+        pins: [[-8, 362], [-14, 368], [-2, 372]],
+        bunkers: [[-28, 360, 4, 6, 0, 1.2], [-8, 348, 7, 3, 0, 1.2], [12, 240, 7, 4.5, 0, 1.1]],
+        path: [[22, 8], [26, 200], [14, 360]],
+        trees: { n: 380, lines: 3, mix: { pine: 0.9, oak: 0.1 }, keep: [], rows: [] },
+        ob: 48,
+        elev: { a: 5, trend: -2 }
+      },
+      {
+        name: 'Sycamore', par: 4, blurb: 'A downhill drive into a valley, then uphill to a big green that breaks left.', seed: 8201, theme: 'pines', tee: [0, 0, 0], teeElev: 3,
+        route: [[0, 16, 10], [0, 140, 17], [4, 260, 16], [2, 350, 13], [0, 370, 12]],
+        green: { c: [0, 386], rx: 16, ry: 13, rot: -0.1, tilt: [-0.016, 0.012], und: 0.18, elev: 1.4 },
+        pins: [[2, 389], [-8, 383], [8, 393]],
+        bunkers: [[21, 386, 4, 6, 0, 1.2], [-6, 369, 6, 3, 0, 1.2], [-22, 250, 8, 5, 0, 1.8]],
+        path: [[22, 8], [28, 220], [22, 380]],
+        trees: { n: 380, lines: 3, mix: { pine: 0.9, oak: 0.1 }, keep: [], rows: [] },
+        ob: 48,
+        elev: { a: 5, trend: 2 }
+      },
+      {
+        name: 'Possum Trot', par: 4, blurb: 'Straight away, but the green tilts hard right to left toward the slope.', seed: 8202, theme: 'pines', tee: [0, 0, 0], teeElev: 3,
+        route: [[0, 16, 10], [0, 130, 15], [4, 240, 15], [4, 320, 13], [4, 336, 12]],
+        green: { c: [4, 352], rx: 14, ry: 13, rot: 0, tilt: [-0.02, 0.008], und: 0.16, elev: 1.1 },
+        pins: [[6, 354], [-2, 349], [10, 357]],
+        bunkers: [[23, 348, 4, 6, 0, 1.2], [22, 236, 7, 4.5, 0, 1.1]],
+        path: [[-22, 8], [-26, 200], [-18, 340]],
+        trees: { n: 380, lines: 3, mix: { pine: 0.9, oak: 0.1 }, keep: [], rows: [] },
+        ob: 48,
+        elev: { a: 4, trend: 0 }
+      },
+      {
+        name: 'Spring Branch', par: 3, blurb: 'Over the creek to a shallow green. Bunker behind, creek in front. Take dead aim.', seed: 8203, theme: 'pines', tee: [0, 0, 0], teeElev: 5, fairStart: 132,
+        route: [[0, 8, 8], [0, 24, 8], [-6, 128, 8], [-6, 136, 9]],
+        green: { c: [-6, 146], rx: 18, ry: 9, rot: 0.08, tilt: [0.008, 0.01], und: 0.12, elev: 0.7 },
+        pins: [[-4, 147], [-15, 145], [6, 148]],
+        bunkers: [[-10, 160, 8, 3, 0, 1.2], [6, 159, 5, 3, 0, 1.2]],
+        water: { shapes: [[-4, 124, 40, 7, 0.08]], depth: 1.3 },
+        path: [[22, 8], [38, 150]],
+        trees: { n: 180, lines: 2, mix: { pine: 0.9, oak: 0.1 }, keep: [[-6, 146, 28]], rows: [] },
+        ob: 48,
+        elev: { a: 4, trend: 0 }
+      },
+      {
+        name: 'Whippoorwill', par: 5, blurb: 'Dogleg left along a creek. Cut the corner, then go for it over the water — or lay up.', seed: 8204, theme: 'pines', tee: [0, 0, 0], teeElev: 3,
+        route: [[0, 16, 10], [0, 140, 15], [-14, 240, 15], [-60, 300, 14], [-110, 330, 13], [-150, 352, 11]],
+        green: { c: [-166, 372], rx: 15, ry: 12, rot: -0.4, tilt: [-0.014, 0.012], und: 0.18, elev: 0.8 },
+        pins: [[-166, 375], [-174, 368], [-158, 378]],
+        bunkers: [[-172, 388, 8, 3, 0, 1.2], [-148, 376, 4, 6, 0, 1.2]],
+        water: { shapes: [[-40, 220, 9, 55, 0.6], [-150, 338, 9, 18, 1.3], [-190, 350, 8, 12, 0.2]], depth: 1.3 },
+        path: [[22, 8], [24, 220], [-60, 330], [-140, 400]],
+        trees: { n: 380, lines: 3, mix: { pine: 0.9, oak: 0.1 }, keep: [], rows: [] },
+        ob: 48,
+        elev: { a: 3, trend: -3 }
+      },
+      {
+        name: 'Cardinal', par: 4, blurb: 'A blind drive over the crest, then a short iron to a green framed by pines.', seed: 8205, theme: 'pines', tee: [0, 0, 0], teeElev: 3,
+        route: [[0, 16, 10], [0, 130, 15], [10, 230, 15], [14, 310, 13], [14, 326, 12]],
+        green: { c: [14, 342], rx: 14, ry: 12, rot: 0.2, tilt: [0.012, 0.014], und: 0.18, elev: 1.2 },
+        pins: [[15, 345], [8, 339], [20, 348]],
+        bunkers: [[-7, 342, 4, 6, 0, 1.2], [34, 350, 4, 6, 0, 1.2], [-8, 230, 7, 4.5, 0, 1.1]],
+        path: [[-22, 8], [-20, 200], [-4, 330]],
+        trees: { n: 380, lines: 3, mix: { pine: 0.9, oak: 0.1 }, keep: [], rows: [] },
+        ob: 48,
+        elev: { a: 6, trend: 1 }
+      },
+      {
+        name: 'Mill Pond', par: 5, blurb: 'A reachable par 5 — if you carry the mill pond in front of the green.', seed: 8206, theme: 'pines', tee: [0, 0, 0], teeElev: 3,
+        route: [[0, 16, 10], [2, 140, 16], [8, 260, 16], [6, 360, 14], [2, 420, 12], [0, 440, 11]],
+        green: { c: [0, 470], rx: 15, ry: 12, rot: 0, tilt: [0.012, 0.012], und: 0.18, elev: 0.8 },
+        pins: [[0, 473], [-7, 466], [6, 476]],
+        bunkers: [[-19, 474, 4, 6, 0, 1.2], [0, 486, 8, 3, 0, 1.2], [-22, 270, 8, 5, 0, 1.1]],
+        water: { shapes: [[2, 436, 30, 14, 0], [30, 470, 9, 20, 0.2]], depth: 1.4 },
+        path: [[-22, 8], [-28, 260], [-34, 460]],
+        trees: { n: 380, lines: 3, mix: { pine: 0.9, oak: 0.1 }, keep: [], rows: [] },
+        ob: 48,
+        elev: { a: 4, trend: 0 }
+      },
+      {
+        name: 'Fern Glen', par: 3, blurb: 'Over the pond to a green that slopes toward the water. Above the hole is trouble.', seed: 8207, theme: 'pines', tee: [0, 0, 0], teeElev: 4, fairStart: 156,
+        route: [[0, 8, 8], [0, 24, 8], [4, 150, 8], [4, 160, 9]],
+        green: { c: [6, 172], rx: 15, ry: 12, rot: -0.2, tilt: [-0.016, -0.008], und: 0.16, elev: 0.6 },
+        pins: [[8, 174], [-2, 169], [14, 178]],
+        bunkers: [[26, 174, 4, 6, 0, 1.2], [16, 188, 6, 3, 0, 1.2]],
+        water: { shapes: [[-4, 112, 26, 36, 0.15], [-22, 168, 9, 18, 0.1]], depth: 1.4 },
+        path: [[22, 8], [36, 170]],
+        trees: { n: 180, lines: 2, mix: { pine: 0.9, oak: 0.1 }, keep: [[6, 172, 26]], rows: [] },
+        ob: 48,
+        elev: { a: 4, trend: 0 }
+      },
+      {
+        name: 'Hickory Ridge', par: 4, blurb: 'A tight drive down the ridge, then a short iron to a green that falls away.', seed: 8208, theme: 'pines', tee: [0, 0, 0], teeElev: 3,
+        route: [[0, 16, 9], [0, 120, 12], [6, 220, 13], [10, 300, 12], [10, 318, 11]],
+        green: { c: [10, 334], rx: 13, ry: 12, rot: 0, tilt: [0.008, -0.014], und: 0.16, elev: 0.8 },
+        pins: [[11, 336], [5, 331], [15, 340]],
+        bunkers: [[-10, 332, 4, 6, 0, 1.2], [30, 338, 4, 6, 0, 1.2]],
+        path: [[-20, 8], [-18, 200], [-6, 320]],
+        trees: { n: 380, lines: 3, mix: { pine: 0.9, oak: 0.1 }, keep: [], rows: [] },
+        ob: 48,
+        elev: { a: 4, trend: -4 }
+      },
+      {
+        name: 'Homeward', par: 4, blurb: 'The finish: a tight chute of pines, a slight dogleg right, and uphill to the last green.', seed: 8209, theme: 'pines', tee: [0, 0, 0], teeElev: 6,
+        route: [[0, 16, 9], [0, 120, 13], [2, 230, 14], [16, 320, 13], [24, 356, 12], [26, 370, 11]],
+        green: { c: [26, 386], rx: 15, ry: 13, rot: 0.1, tilt: [0.006, 0.02], und: 0.18, elev: 1.6 },
+        pins: [[26, 383], [20, 390], [32, 392]],
+        bunkers: [[6, 380, 4, 6, 0, 1.2], [42, 370, 5, 3, 0.4, 1.2], [-16, 236, 8, 5, 0.2, 1.8]],
+        path: [[-20, 8], [-22, 220], [4, 380]],
+        trees: { n: 380, lines: 3, mix: { pine: 0.9, oak: 0.1 }, keep: [], rows: [] },
+        ob: 48,
+        elev: { a: 4, trend: 8 }
       }
     ]
   };
@@ -1010,11 +1217,15 @@
     // Dec 16 2026 (Steve: "Build me a few more courses more difficult"): two harder nines and the two as a championship 18
     laguna: { key: 'laguna', name: 'Laguna Madre', short: 'LAGUNA MADRE', holes: [54, 55, 56, 57, 58, 59, 60, 61, 62], level: 'Hard', blurb: 'Bay-marsh links: carries over tidal water, an island green, small pot-bunkered greens and the wind off the bay.' },
     diablo: { key: 'diablo', name: 'Diablo Ridge', short: 'DIABLO RIDGE', holes: [63, 64, 65, 66, 67, 68, 69, 70, 71], level: 'Hard', blurb: 'Hill Country ridge golf: tight live-oak corridors, the river twice, limestone bluffs on the corners and small raised greens.' },
-    champ18: { key: 'champ18', name: 'Championship 18', short: 'CHAMPIONSHIP 18', holes: [54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71], level: 'Hardest', blurb: 'Laguna Madre out, Diablo Ridge home: the toughest eighteen in the game.' }
+    champ18: { key: 'champ18', name: 'Championship 18', short: 'CHAMPIONSHIP 18', holes: [54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71], level: 'Hardest', blurb: 'Laguna Madre out, Diablo Ridge home: the toughest eighteen in the game.' },
+    // Dec 18 2026 (Steve: a tall-pine championship look): an original East Texas pine-forest parkland eighteen
+    piney: { key: 'piney', name: 'Piney Woods', short: 'PINEY WOODS', holes: [72, 73, 74, 75, 76, 77, 78, 79, 80], level: 'Medium', blurb: 'Tall pine corridors, pine straw, azaleas and big tilted greens on rolling East Texas ground.' },
+    thicket: { key: 'thicket', name: 'Big Thicket', short: 'BIG THICKET', holes: [81, 82, 83, 84, 85, 86, 87, 88, 89], level: 'Medium', blurb: 'Creeks and ponds through the pines: a par 3 over the creek, a par 5 round it, a mill pond to carry.' },
+    pines18: { key: 'pines18', name: 'Piney Woods 18', short: 'PINEY WOODS 18', holes: [72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89], level: 'Medium', blurb: 'Piney Woods out, Big Thicket home: championship golf in the pines.' }
   };
   function mcourseKey(c) { return Object.prototype.hasOwnProperty.call(MCOURSES, c) ? c : null; }
   // what to call a lie on this hole: off the grass on a desert hole it is desert, not deep rough (it plays the same)
-  function lieName(H, lie) { return H && H.def && H.def.theme === 'desert' && lie === 'deep' ? 'Desert' : LIES[lie] ? LIES[lie].name : lie; }
+  function lieName(H, lie) { return H && H.def && H.def.theme === 'desert' && lie === 'deep' ? 'Desert' : H && H.def && H.def.theme === 'pines' && lie === 'deep' ? 'Pine straw' : LIES[lie] ? LIES[lie].name : lie; }
 
   // ------------------------------------------------------------------ the PUTTING COURSES (round 11): two nine-hole venue-style courses side by side, together an 18.
   // FAMOUS NINE (holes 0-8): famous holes' signatures turned into putting puzzles — the GENTLER course (soft wrinkles, most slopes help).
@@ -1532,7 +1743,8 @@
   var TREE = {
     oak: { trunkR: 0.4, base: 2.2, cz: 5.4, R: 5.6, Rz: 3.2 },
     mesq: { trunkR: 0.22, base: 1.6, cz: 4.4, R: 3.6, Rz: 2.4 },
-    palm: { trunkR: 0.22, base: 10.8, cz: 11.8, R: 2.4, Rz: 1.4 }
+    palm: { trunkR: 0.22, base: 10.8, cz: 11.8, R: 2.4, Rz: 1.4 },
+    pine: { trunkR: 0.3, base: 13.5, cz: 19.5, R: 4.3, Rz: 6 } // Dec 18 2026: tall Southern pine — a long bare trunk, the crown up high
   };
   function mkTree(type, x, y, s) { var t = TREE[type]; return { type: type, x: x, y: y, s: s, trunkR: t.trunkR * s, base: t.base * s, cz: t.cz * s, R: t.R * s, Rz: t.Rz * s, rot: h2(x * 7, y * 7, 5) * 6.283 }; }
   function plantTrees(H) {
@@ -1554,7 +1766,7 @@
     // tree lines framing the hole: both sides of the route, beyond the rough (links holes have none: dunes frame them)
     for (var fi = 0; fi < (D.links || D.theme === 'desert' ? 0 : D.route.length - 1); fi++) { var A0 = D.route[fi], A1 = D.route[fi + 1], FL = Math.hypot(A1[0] - A0[0], A1[1] - A0[1]), nx = (A1[1] - A0[1]) / FL, ny = -(A1[0] - A0[0]) / FL;
       for (var fd = 0; fd < FL; fd += 7) { var ft = fd / FL, cx0 = lerp(A0[0], A1[0], ft), cy0 = lerp(A0[1], A1[1], ft), fw = lerp(A0[2], A1[2], ft);
-        [-1, 1].forEach(function (sd) { for (var layer = 0; layer < (T.lines == null ? 2 : T.lines); layer++) { var off = fw + 24 + layer * 11 + r() * 8, x = cx0 + nx * off * sd + gauss(r) * 2, y = cy0 + ny * off * sd + gauss(r) * 2; if (ok(x, y, 5.5)) out.push(mkTree(r() < 0.5 ? 'oak' : 'mesq', x, y, 0.85 + r() * 0.4)); } }); } }
+        [-1, 1].forEach(function (sd) { for (var layer = 0; layer < (T.lines == null ? 2 : T.lines); layer++) { var off = fw + 24 + layer * 11 + r() * 8, x = cx0 + nx * off * sd + gauss(r) * 2, y = cy0 + ny * off * sd + gauss(r) * 2; if (ok(x, y, 5.5)) out.push(mkTree(D.theme === 'pines' ? (r() < 0.88 ? 'pine' : 'oak') : r() < 0.5 ? 'oak' : 'mesq', x, y, 0.85 + r() * 0.4)); } }); } }
     (T.thicket || []).forEach(function (e) { for (var n = 0; n < 160; n++) { var a = r() * 6.283, q = Math.sqrt(r()), u = Math.cos(a) * q * e[2], v = Math.sin(a) * q * e[3], c = Math.cos(e[4]), s = Math.sin(e[4]); var x = e[0] + u * c - v * s, y = e[1] + u * s + v * c; if (ok(x, y, 4.2)) out.push(mkTree('mesq', x, y, 0.75 + r() * 0.45)); } });
     var tries = 0, n0 = out.length;
     while (out.length - n0 < T.n && tries++ < T.n * 40) {

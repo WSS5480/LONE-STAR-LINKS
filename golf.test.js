@@ -277,7 +277,7 @@ ok(G.scoreName(1, 3) === 'Ace' && G.scoreName(2, 5) === 'Albatross' && G.scoreNa
 
 // ---- round 12: real bunkers (sunken bowls, grass faces, plugging, lip, roll-in) — and round 13: two full-swing nines
 { const P = require('./tools/main-plan.js'), MH = G.COURSE.holes.map((_, i) => G.hole(i));
-  ok(G.COURSE.holes.length === 72 && MH.every(H => H.def.blurb), 'seventy-two full-swing holes, each with a hole-card line');
+  ok(G.COURSE.holes.length === 90 && MH.every(H => H.def.blurb), 'ninety full-swing holes, each with a hole-card line');
   // geometry: every bunker is a bowl below the turf with its lip off the green and out of the water
   let bad = [], kinds = {}, faces = [];
   MH.forEach((H, hi) => G.bunkersOf(H).forEach((B, bi) => { kinds[B.kind] = (kinds[B.kind] || 0) + 1;
@@ -326,7 +326,10 @@ ok(G.scoreName(1, 3) === 'Ace' && G.scoreName(2, 5) === 'Albatross' && G.scoreNa
     // Dec 8 2026: Mesa Roja (holes 18-26), Bluebonnet Bluffs (27-35), and both as an 18
     const me = G.newMatch({ seed: 'c', course: 'mesa' }), bl = G.newMatch({ seed: 'c', opts: { course: 'bluffs' } }), w18 = G.newMatch({ seed: 'c', course: 'west18' });
     ok(me.holes.join() === '18,19,20,21,22,23,24,25,26' && me.course === 'Mesa Roja' && bl.holes.join() === '27,28,29,30,31,32,33,34,35' && bl.course === 'Bluebonnet Bluffs' && w18.holes.length === 18 && w18.holes[0] === 18 && w18.holes[17] === 35, 'course keys: mesa, bluffs, west18');
-    ok(new Set(G.COURSE.holes.map(h => h.name)).size === 72 && new Set(G.COURSE.holes.map(h => h.seed)).size === 72, 'every hole has its own name and seed');
+    ok(new Set(G.COURSE.holes.map(h => h.name)).size === 90 && new Set(G.COURSE.holes.map(h => h.seed)).size === 90, 'every hole has its own name and seed');
+    // Dec 18 2026: the pine eighteen (Piney Woods 72-80, Big Thicket 81-89): theme pines, mostly tall pines, par 72
+    const pw = G.newMatch({ seed: 'c', course: 'piney' }), p18 = G.newMatch({ seed: 'c', course: 'pines18' });
+    ok(pw.holes[0] === 72 && pw.course === 'Piney Woods' && p18.holes.length === 18 && p18.holes[17] === 89 && par('piney') + par('thicket') === 72 && MH.slice(72, 90).every(H => H.def.theme === 'pines' && H.trees.filter(t => t.type === 'pine').length > H.trees.length * 0.7) && G.lieName(G.hole(72), 'deep') === 'Pine straw', 'Piney Woods 18: pine theme, tall pines, par 72, pine straw');
     // Dec 16 2026: the two hard nines (Laguna Madre 54-62, Diablo Ridge 63-71) and the Championship 18
     const lg = G.newMatch({ seed: 'c', course: 'laguna' }), dr = G.newMatch({ seed: 'c', opts: { course: 'diablo' } }), ch = G.newMatch({ seed: 'c', course: 'champ18' });
     ok(lg.holes.join() === '54,55,56,57,58,59,60,61,62' && lg.course === 'Laguna Madre' && dr.holes[0] === 63 && dr.course === 'Diablo Ridge' && ch.holes.length === 18 && ch.holes[17] === 71 && par('laguna') === 36 && par('diablo') === 36 && ['laguna', 'diablo'].every(k => [3, 4, 5].every(v => pars(k).includes(v))), 'course keys: laguna, diablo, champ18 (par 36 each nine)');
