@@ -620,3 +620,13 @@ Found with the new `tools/swing-check.js` (real trackball strokes through the ga
 - server.js: WS /siege/ws -> second rooms instance (store rows game='siege'); /healthz shows siege counts.
 - server/siege-rooms.test.js (20) added to npm test.
 - Client lives in RIO-SHOWDOWN siege_site/ (online.js, net.js copy, sw.js). If net.js changes here, copy it there.
+
+### 2026-12-19 — Player notice when a deposit hits (Steve: "Be sure that casino send update notification when a deposit hits")
+- Owner side was already on: every credit (My Apps confirm, Cash App email watcher auto-credit, owner Add money) posts deposit_ok /
+  credit to My Apps -> Activity + his phone.
+- New, player side: casino.js pushPlayer(pid) pushes "Deposit landed: $X · Balance $Y" (deposit credited), "Money added" /
+  "Free credit added" (owner adds), "Share bonus" (cash referral). Subscriptions: POST /casino/push {t, sub} -> games store
+  (game 'casino', code 'p<id>', seat 0); dead ones (404/410) are dropped. createCasino now gets {store, pushSend} from server.js.
+- GET /casino/cash/news?t= -> {player, landed: credited money-in rows, waiting: open deposits}. Read-only, no geo check.
+- Test: server/casino-push.test.js (12), in npm test.
+- Client: RIO-SHOWDOWN slots_site/cashwatch.js on every casino page.

@@ -206,6 +206,14 @@ function createCasino(o) {
   const tell = (type, title, detail, key) => { if (!MYAPPS || !env.CASINO_KEY || !o.fetch && typeof fetch === 'undefined') return;
     try { (o.fetch || fetch)(MYAPPS.replace(/\/$/, '') + '/api/v1/casino-event', { method: 'POST', headers: { 'content-type': 'application/json', 'x-casino-key': env.CASINO_KEY },
       body: JSON.stringify({ type, title: String(title).slice(0, 80), detail: String(detail || '').slice(0, 160), key: key || undefined }), signal: AbortSignal.timeout(6000) }).catch(() => {}); } catch (e) {} };
+  // PLAYER ALERTS (Dec 19 2026, Steve: "Be sure that casino send update notification when a deposit hits"): a phone that turned on
+  // notifications gets a push the moment money lands on the account (deposit credited, owner adds money, share bonus). Subscriptions
+  // live in the games store under game 'casino', code 'p<player id>'. The casino page also checks /casino/cash/news so an open screen
+  // shows it right away even without push.
+  const pushStore = o.store || null, pushSend = o.pushSend || null;
+  const pushPlayer = (pid, title, body, tag) => { if (!pushStore || !pushSend || !pid) return;
+    pushStore.listPush('casino', 'p' + pid, 0).then(subs => Promise.all(subs.map(sub => pushSend(sub, { title, body, tag: tag || 'fc-money', url: SLOTS, kind: 'money' })
+      .catch(e => { const sc = e && e.statusCode; if (sc === 404 || sc === 410) return pushStore.deletePush('casino', 'p' + pid, 0, sub.endpoint); })))).catch(() => {}); };
   const installs = new Map(); const ownerTagOf = () => normTag(settings.ownerTag) || normTag(env.CASINO_CASHTAG);
   const pinHash = (pin, salt) => { salt = salt || crypto.randomBytes(12).toString('hex'); return salt + ':' + crypto.scryptSync(String(pin), salt, 32).toString('hex'); };
   const pinOk = (pin, h) => { if (!h) return false; const [salt, x] = h.split(':'); const y = crypto.scryptSync(String(pin), salt, 32).toString('hex'); return crypto.timingSafeEqual(Buffer.from(x, 'hex'), Buffer.from(y, 'hex')); };
@@ -263,6 +271,7 @@ function createCasino(o) {
           const note = String(b.note || '').slice(0, 200) || (kind === 'promo' ? 'free credit from the owner' : 'cash received, added by the owner');
           const q = await db.addById(pl.id, kind === 'promo' ? { balance: a, credited: a } : { balance: a, bought: a }); await db.log(pl.id, 'owner-' + kind, a, q ? q.balance : 0, { note });
           tell('credit', `You added ${$d(a)} to ${pl.name} (${kind === 'promo' ? 'free credit' : 'cash received'})`, (pl.mode === 'cash' ? 'Real cash' : 'Play money') + (b.note ? ' · ' + String(b.note).slice(0, 80) : ''));
+          pushPlayer(pl.id, (kind === 'promo' ? 'Free credit added: ' : 'Money added: ') + $d(a), (kind === 'promo' ? 'A free credit from Frontier Casino' : 'The cash you sent is on your account') + '. Balance ' + $d(q ? q.balance : a) + '.');
           if (pl.mode === 'cash') { const x = await db.cashNew({ kind: 'owner-' + kind, code: cashCode('MD'), player_id: pl.id, name: pl.name, phone: pl.phone, cashtag: pl.cashtag, amount: a }); await db.cashSet(x.id, 'pending', { status: 'credited', note }); }
           ok(res, { player: pub(q) }); return true; }
         if (u === '/casino/admin/cash/act' && req.method === 'POST') { if (!admin(req)) return bad(res, 403, 'key'), true; const b = await body(req), x = await db.cashGet(+b.id); if (!x) return bad(res, 404, 'row'), true;
@@ -276,10 +285,11 @@ function createCasino(o) {
             const y = await db.cashSet(x.id, 'pending', { status: 'credited', note: note2 }); if (!y) return bad(res, 409, 'already done'), true;
             const p = await db.addById(x.player_id, { balance: amt, bought: amt }); await db.log(x.player_id, 'cash-deposit', amt, p ? p.balance : 0, { code: x.code, note: note2, times });
             tell('deposit_ok', `Deposit credited: ${x.name} ${$d(amt)}${times > 1 ? ' (' + times + ' payments)' : ''}`, `Cash App ${x.code}`, x.code + '-ok');
+            pushPlayer(x.player_id, 'Deposit landed: ' + $d(amt), 'Your Cash App deposit ' + x.code + ' is on your account. Balance ' + $d(p ? p.balance : amt) + '. Tap to play.', 'fc-dep-' + x.code);
             // cash referral bonus: paid to the sharer only when the new player's first Cash App deposit is confirmed
             if (x.kind === 'first-deposit' && p && p.referred_by && refBonus()) { const rp = await db.getById(p.referred_by); if (rp && rp.mode === 'cash') { const bn = refBonus();
               const rx = await db.cashNew({ kind: 'referral', code: cashCode('RF'), player_id: rp.id, name: rp.name, phone: rp.phone, cashtag: rp.cashtag, amount: bn }); await db.cashSet(rx.id, 'pending', { status: 'credited', note: `referral bonus: ${p.name} joined (${x.code})` });
-              const q = await db.addById(rp.id, { balance: bn, credited: bn }); await db.log(rp.id, 'referral-bonus', bn, q ? q.balance : 0, { from: p.id, name: p.name, code: rx.code }); tell('referral', `${rp.name} earned ${$d(bn)} for sharing (${p.name} joined)`, 'Real cash · free credit ' + rx.code, rx.code); } }
+              const q = await db.addById(rp.id, { balance: bn, credited: bn }); await db.log(rp.id, 'referral-bonus', bn, q ? q.balance : 0, { from: p.id, name: p.name, code: rx.code }); pushPlayer(rp.id, 'Share bonus: ' + $d(bn), p.name + ' joined with your code. Balance ' + $d(q ? q.balance : bn) + '.', 'fc-ref-' + rx.code); tell('referral', `${rp.name} earned ${$d(bn)} for sharing (${p.name} joined)`, 'Real cash · free credit ' + rx.code, rx.code); } }
             ok(res, { row: y }); return true; }
           if (x.kind === 'payout' && b.action === 'paid') { const y = await db.cashSet(x.id, 'pending', { status: 'paid', note: note || ('Cash App payout ' + x.code) }); if (!y) return bad(res, 409, 'already done'), true;
             await db.log(x.player_id, 'cash-payout-paid', x.amount, 0, { code: x.code, cashtag: x.cashtag, note: y.note }); tell('payout_paid', `Payout paid: ${x.name} ${$d(x.amount)} to $${x.cashtag}`, `Cash App ${x.code}`, x.code + '-paid'); ok(res, { row: y }); return true; }
@@ -313,6 +323,10 @@ function createCasino(o) {
         if (u === '/casino/rise') { const q = new URL(req.url, 'http://x').searchParams, t = q.get('t'), g = q.get('game') || 'stampede'; const p = t && await db.get(t); const G = E.games[g];
           const st = p && G && G.rise ? await db.getGst(p.id, (p.mode === 'cash' ? 'cash:' : '') + g) : null; ok(res, { h: (st && st.h) || [4, 4, 4, 4, 4], max: G && G.rise ? G.rise.MAX : 8 }); return true; } // Stampede Gold reel heights on page load
         if (u === '/casino/fire') { const t = new URL(req.url, 'http://x').searchParams.get('t'); const p = t && await db.get(t); const f = p ? await db.getFire(p.id) : null; ok(res, { fill: (f && f.fill) || [0, 0, 0, 0], full: E.FIRE.hold.FULL }); return true; } // Rio Firecrackers strings on page load
+        // money that landed (Dec 19 2026): what the casino pages check every few seconds while a deposit is waiting. Read-only, no location needed.
+        if (u === '/casino/cash/news') { const t = new URL(req.url, 'http://x').searchParams.get('t'); const p = t && await db.get(t); if (!p) return bad(res, 404, 'player'), true;
+          const rows = p.mode === 'cash' ? await db.cashMine(p.id) : [], IN = ['deposit', 'first-deposit', 'owner-deposit', 'owner-promo', 'referral'];
+          ok(res, { player: pub(p), landed: rows.filter(x => x.status === 'credited' && IN.includes(x.kind)).map(cashPub), waiting: rows.filter(x => x.status === 'pending' && x.kind !== 'payout').length }); return true; }
         if (u === '/casino/me') { const t = new URL(req.url, 'http://x').searchParams.get('t'); const p = t && await db.get(t); if (!p) return bad(res, 404, 'player'), true; ok(res, { player: pub(p), bets: BETS, buyins: BUYINS, buyinMin: BUYIN_MIN, buyinMax: BUYIN_MAX, cents: true, skillSecs: SKILL_SECS, games: GAMES.map(g => ({ id: g, name: E.games[g].name })) }); return true; }
         // ONE PROFILE FOR EVERY GAME (Dec 13 2026, Steve: "Need same pin signin for golf to remember your profile"): golf signs in with the
         // casino's phone + PIN and keeps its profile (name, color, online games, games played) on the server with that player.
@@ -364,6 +378,8 @@ function createCasino(o) {
           const q = await db.setPin(t, ph, pinHash(pin)); if (!q) return bad(res, 409, 'that phone is already used by another player'), true;
           await db.log(p0.id, 'pin-set', 0, q.balance, { phone4: ph.slice(-4) }); ok(res, { player: pub(q) }); return true; }
         if (isCash && (u === '/casino/spin' || u === '/casino/roulette' || (u === '/casino/bj' && b.a !== 'state') || (u === '/casino/bjt' && !['state', 'join', 'create', 'leave'].includes(b.a)) || u.startsWith('/casino/cash/'))) { if (!settings.cash) return bad(res, 403, 'cash play is off'), true; if (!inTexas(b.lat, b.lng)) return bad(res, 451, 'cash play is only open inside Texas'), true; }
+        if (u === '/casino/push') { const sub = b.sub || {}; if (!pushStore || typeof sub.endpoint !== 'string' || !/^https:\/\//.test(sub.endpoint) || sub.endpoint.length > 1000 || !sub.keys || typeof sub.keys.p256dh !== 'string' || typeof sub.keys.auth !== 'string') return bad(res, 400, 'bad subscription'), true;
+          await pushStore.putPush('casino', 'p' + p0.id, 0, { endpoint: sub.endpoint, keys: { p256dh: sub.keys.p256dh.slice(0, 200), auth: sub.keys.auth.slice(0, 100) } }); ok(res, { ok: true }); return true; }
         if (u === '/casino/ref') { let code = p0.ref_code; for (let i = 0; !code && i < 8; i++) code = await db.setRef(t, newJoin()); if (!code) return bad(res, 500, 'try again'), true;
           const st2 = await db.refStats(p0.id), cash = p0.mode === 'cash'; ok(res, { code, link: SLOTS + '?' + (cash ? 'join=' : 'ref=') + code, bonus: refBonus(), joined: st2.joined, earned: st2.earned, cash }); return true; }
         if (u === '/casino/cash/mine') { ok(res, { rows: (await db.cashMine(p0.id)).map(cashPub), player: pub(p0) }); return true; }

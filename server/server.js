@@ -49,7 +49,7 @@ async function startServer(o) {
   const siege = createRooms(Object.assign({ engine: require('./siege-engine'), Net, store, pushSend }, o.rooms || {}));
   const byPath = { '/golf/ws': rooms, '/siege/ws': siege };
   // Stampede Gold (play-money slot): own tables; admin key CASINO_KEY (My Apps holds it as APP_SECRET_CASINO)
-  const casino = createCasino({ url: env.DATABASE_URL, key: env.CASINO_KEY || '', rng: o.casinoRng, env, fetch: o.fetch, skipTagCheck: o.skipTagCheck });
+  const casino = createCasino({ url: env.DATABASE_URL, key: env.CASINO_KEY || '', rng: o.casinoRng, env, fetch: o.fetch, skipTagCheck: o.skipTagCheck, store, pushSend });
   await casino.init();
 
   const server = http.createServer(async (req, res) => {
