@@ -21,8 +21,35 @@ const MAX_PLAYERS = 8;
 const TYPES = ['normal', 'punch', 'flop'];
 const DAY = 24 * 3600e3;
 
+// The same rooms run other turn games (Dec 19 2026: Gulf Siege, "two player exactly like the golf game"): pass cfg.engine
+// with {game, COLORS, newMatch, matchOpts, cleanInput, applyShot, standings, autoInput, card, result}. Without it, golf.
+function golfEngine(G) {
+  return { game: GAME, COLORS: G.COLORS,
+    matchOpts: opts => ({ skins: opts.skins !== false, ctp: opts.ctp !== false, course: G.pcourseKey(opts.course) || (G.mcourseKey && G.mcourseKey(opts.course)) || 'main' }), // course: putting famous | classic | ... ('putt' from older phones = famous), or full swings resaca | padre | ranch18 (round 13); 'main' = the old 3-hole slice
+    newMatch: o => G.newMatch(o), applyShot: (s, i) => G.applyShot(s, i), standings: s => G.standings(s), cleanInput: (s, i) => cleanGolf(G, s, i), autoInput: (s, code) => autoGolf(G, s, code),
+    card: st => ({ shotNo: st ? st.shotNo : 0, hole: st ? st.h + 1 : 0 }), wagerFrom: st => st.h,
+    result: (room, st) => ({ scores: room.state.scores, standings: st, skins: room.state.skins, ctp: room.state.ctp }) };
+}
+function cleanGolf(G, s, inp) {
+  if (!inp || typeof inp !== 'object') return null;
+  const club = String(inp.club || ''); if (!G.CLUB[club]) return null;
+  if (club === 'DR' && s.balls[s.turn].lie !== 'tee') return null;
+  const aim = +inp.aim, power = +inp.power, path = +(inp.path || 0); if (![aim, power, path].every(Number.isFinite)) return null;
+  let type = TYPES.includes(inp.type) ? inp.type : 'normal'; if (G.CLUB[club].putter) type = 'normal';
+  if (type === 'flop' && G.CLUB[club].i < G.CLUB.PW.i) type = 'normal';
+  const seed = typeof inp.seed === 'string' && /^[\w:.-]{1,40}$/.test(inp.seed) ? inp.seed : crypto.randomBytes(6).toString('hex');
+  const out = { p: s.turn, club, aim: Math.atan2(Math.sin(aim), Math.cos(aim)), power: Math.max(0, Math.min(1.06, power)), path: Math.max(-1.5, Math.min(1.5, path)), type, seed };
+  if (typeof inp.spin === 'string' && G.SPINS && Object.prototype.hasOwnProperty.call(G.SPINS, inp.spin) && inp.spin !== 'none') out.spin = inp.spin; // round 7 spin (back/roll), same rule golf.js logs by
+  return out;
+}
+function autoGolf(G, s, code) {
+  const club = G.suggestClub(s), d = G.distToPin(s, s.turn);
+  const power = club === 'PT' ? Math.min(1, Math.max(0.05, d / G.puttScale(d))) : 0.8;
+  return { p: s.turn, club, aim: G.aimAtPin(s), power: +power.toFixed(4), path: 0, type: 'normal', seed: 'auto-' + code + '-' + s.shotNo };
+}
+
 function createRooms(cfg) {
-  const G = cfg.Golf, store = cfg.store, Net = cfg.Net;
+  const store = cfg.store, Net = cfg.Net, E = cfg.engine || golfEngine(cfg.Golf), GAME = E.game, G = { COLORS: E.COLORS };
   const now = cfg.now || Date.now;
   const T = {
     turnMs: cfg.turnMs || 90e3,         // live mode: an online player who does nothing for this long gets an auto shot
@@ -105,7 +132,7 @@ function createRooms(cfg) {
   // ------------------------------------------------------------ push (turn alerts)
   function notify(room, seats, payload) {
     if (!pushSend) return;
-    const data = Object.assign({ code: room.code, url: './?game=' + room.code, tag: 'lsl-' + room.code }, payload);
+    const data = Object.assign({ code: room.code, url: './?game=' + room.code, tag: (GAME === 'golf' ? 'lsl-' : GAME + '-') + room.code }, payload);
     seats.forEach(seat => later(async () => {
       const subs = await store.listPush(GAME, room.code, seat);
       for (const sub of subs) {
@@ -177,7 +204,7 @@ function createRooms(cfg) {
       const type = ['match', 'hole', 'stroke'].includes(m.type) ? m.type : null, amt = Math.round(Number(m.amt) * 100) / 100;
       if (!type || !(amt > 0 && amt <= 100000)) return err(conn, 'bad', 'Pick a wager type and an amount.');
       if (room.wagers.length >= 20) return err(conn, 'bad', 'That game has 20 wagers already.');
-      room.wid = (room.wid || 0) + 1; room.wagers.push({ id: room.wid, by: seat, type, amt, from: room.phase === 'play' && room.state ? room.state.h : 0, at: now() });
+      room.wid = (room.wid || 0) + 1; room.wagers.push({ id: room.wid, by: seat, type, amt, from: room.phase === 'play' && room.state ? (E.wagerFrom ? E.wagerFrom(room.state) : 0) : 0, at: now() });
       notify(room, others(room, seat), { kind: 'wager', title: room.title, body: room.seats[seat].name + ' added a ' + (type === 'hole' ? 'per-hole' : type === 'stroke' ? 'per-stroke' : 'match') + ' wager: $' + amt });
     }
     presence(room); await persist(room); return room;
@@ -199,8 +226,8 @@ function createRooms(cfg) {
     if (room.phase !== 'lobby') return err(conn, 'started', 'Already started.');
     if (room.seats.length < 2) return err(conn, 'few', 'Need at least 2 players.');
     const opts = (m && m.opts) || {};
-    room.o = { players: room.seats.map(s => ({ name: s.name, color: s.color })), seed: room.code + '-' + crypto.randomBytes(4).toString('hex'), opts: { skins: opts.skins !== false, ctp: opts.ctp !== false, course: G.pcourseKey(opts.course) || (G.mcourseKey && G.mcourseKey(opts.course)) || 'main' } }; // course: putting famous | classic | ... ('putt' from older phones = famous), or full swings resaca | padre | ranch18 (round 13); 'main' = the old 3-hole slice
-    room.state = G.newMatch(room.o); room.phase = 'play'; setDeadline(room);
+    room.o = { players: room.seats.map(s => ({ name: s.name, color: s.color })), seed: room.code + '-' + crypto.randomBytes(4).toString('hex'), opts: E.matchOpts(opts) };
+    room.state = E.newMatch(room.o); room.phase = 'play'; setDeadline(room);
     broadcast(room, { t: 'start', o: room.o, state: room.state, room: view(room) });
     notify(room, others(room, seat).filter(i => !(room.mode === 'live' && room.seats[i].conn)), { kind: 'start', title: room.title, body: room.seats[seat].name + ' started the game' + (room.state.turn !== seat ? ' — ' + room.seats[room.state.turn].name + ' is up' : '') });
     turnAlert(room, seat);
@@ -212,28 +239,17 @@ function createRooms(cfg) {
     if (room.mode === 'anytime' && t === prevSeat && room.seats[t].conn) return; // you just played and are still looking
     notify(room, [t], { kind: 'turn', title: room.title, body: "It's your turn" });
   }
-  function cleanInput(s, inp) {
-    if (!inp || typeof inp !== 'object') return null;
-    const club = String(inp.club || ''); if (!G.CLUB[club]) return null;
-    if (club === 'DR' && s.balls[s.turn].lie !== 'tee') return null;
-    const aim = +inp.aim, power = +inp.power, path = +(inp.path || 0); if (![aim, power, path].every(Number.isFinite)) return null;
-    let type = TYPES.includes(inp.type) ? inp.type : 'normal'; if (G.CLUB[club].putter) type = 'normal';
-    if (type === 'flop' && G.CLUB[club].i < G.CLUB.PW.i) type = 'normal';
-    const seed = typeof inp.seed === 'string' && /^[\w:.-]{1,40}$/.test(inp.seed) ? inp.seed : crypto.randomBytes(6).toString('hex');
-    const out = { p: s.turn, club, aim: Math.atan2(Math.sin(aim), Math.cos(aim)), power: Math.max(0, Math.min(1.06, power)), path: Math.max(-1.5, Math.min(1.5, path)), type, seed };
-    if (typeof inp.spin === 'string' && G.SPINS && Object.prototype.hasOwnProperty.call(G.SPINS, inp.spin) && inp.spin !== 'none') out.spin = inp.spin; // round 7 spin (back/roll), same rule golf.js logs by
-    return out;
-  }
+  const cleanInput = (st, inp) => E.cleanInput(st, inp);
   async function applyAndBroadcast(room, input, auto) {
     const n = room.state.shotNo, seat = room.state.turn;
-    const r = G.applyShot(room.state, input);
+    const r = E.applyShot(room.state, input);
     room.state = r.state;
     if (r.state.over) room.phase = 'over';
     setDeadline(room);
     broadcast(room, { t: 'shot', seat, n, input: r.state.log[n], auto: !!auto, state: room.state, room: view(room) });
     if (room.phase === 'over') {
-      const st = G.standings(room.state), win = room.seats[st[0].p];
-      later(() => store.saveResult(GAME, room.code, { players: room.o.players, scores: { scores: room.state.scores, standings: st, skins: room.state.skins, ctp: room.state.ctp }, match: { o: room.o, log: room.state.log } }));
+      const st = E.standings(room.state), win = room.seats[st[0].p];
+      later(() => store.saveResult(GAME, room.code, { players: room.o.players, scores: E.result(room, st), match: { o: room.o, log: room.state.log } }));
       notify(room, room.seats.map((_, i) => i).filter(i => !room.seats[i].left && !(room.mode === 'live' && room.seats[i].conn)), { kind: 'over', title: room.title, body: 'Game over — ' + (win ? win.name : '') + ' wins' });
     } else turnAlert(room, seat);
     await persist(room); return r;
@@ -253,11 +269,7 @@ function createRooms(cfg) {
     room.seats[seat].lastSeen = now();
     const r = await applyAndBroadcast(room, input, false); await autoLeft(room); return r;
   }
-  function autoInput(s, code) {
-    const club = G.suggestClub(s), d = G.distToPin(s, s.turn);
-    const power = club === 'PT' ? Math.min(1, Math.max(0.05, d / G.puttScale(d))) : 0.8;
-    return { p: s.turn, club, aim: G.aimAtPin(s), power: +power.toFixed(4), path: 0, type: 'normal', seed: 'auto-' + code + '-' + s.shotNo };
-  }
+  const autoInput = (st, code) => E.autoInput(st, code);
   // LEAVE GAME: lobby -> seat removed; started -> seat marked left and auto-played; finished -> just detach
   async function leave(conn) {
     const at = seatOf(conn); if (!at) { send(conn, { t: 'left' }); return; }
@@ -290,10 +302,10 @@ function createRooms(cfg) {
       if (bad) { out.push({ code: normCode(g.code), ok: true, retry: true, players: [] }); continue; } // couldn't look it up just now: never report a game closed on a hiccup
       const seat = d ? d.seats.findIndex(s => s.token && s.token === g.token) : -1;
       if (!d || seat < 0) { out.push({ code: normCode(g.code), ok: false }); continue; }
-      const st = d.state, standings = d.phase === 'over' && st ? G.standings(st) : null;
+      const st = d.state, standings = d.phase === 'over' && st ? E.standings(st) : null;
       out.push({ code: d.code, ok: true, title: d.title || 'Game ' + d.code, mode: d.mode || 'live', phase: d.phase, host: d.host, you: seat,
         players: d.seats.map((s, i) => ({ seat: i, name: s.name, color: s.color, left: !!s.left })), turn: d.phase === 'play' && st ? st.turn : null,
-        shotNo: st ? st.shotNo : 0, hole: st ? st.h + 1 : 0, winner: standings ? standings[0].p : null });
+        ...E.card(st), winner: standings ? standings[0].p : null });
     }
     send(conn, { t: 'status', id: m.id, games: out });
   }
@@ -343,6 +355,6 @@ function createRooms(cfg) {
       }
     } catch (e) { console.error('room error', e); err(conn, 'server', 'Server error.'); }
   }
-  return { handle, create, join, resume, reclaim, wager, cancel, start, shot, leave, disconnect, status, peek, tick, flush: () => chain, live, T, view, getRoom, stats: () => ({ rooms: live.size, players: Array.from(live.values()).reduce((a, r) => a + r.seats.filter(s => s.conn).length, 0) }) };
+  return { game: GAME, handle, create, join, resume, reclaim, wager, cancel, start, shot, leave, disconnect, status, peek, tick, flush: () => chain, live, T, view, getRoom, stats: () => ({ rooms: live.size, players: Array.from(live.values()).reduce((a, r) => a + r.seats.filter(s => s.conn).length, 0) }) };
 }
 module.exports = { createRooms, GAME, MAX_PLAYERS };

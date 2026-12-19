@@ -609,3 +609,14 @@ Found with the new `tools/swing-check.js` (real trackball strokes through the ga
 - 2026-12-18: PINEY WOODS 18 (Steve sent a clip of someone's browser recreation of a famous tall-pine championship course: "Recreate agausta with these views"). Built an ORIGINAL East Texas pine-forest eighteen with that look instead of copying the real course or its name (the real club's name, hole names and layout are protected; using them in a game we sell needs a licence — flagged for David). Holes 72-89 (source tools/pines/holes.js, emit.js splices, check.js = regulation reachability, geo.js = green slopes/bunkers/lips). Keys: `piney` PINEY WOODS (front), `thicket` BIG THICKET (back), `pines18`. New theme 'pines': engine tree type `pine` (TREE.pine: 13.5 m bare trunk, crown at ~19.5 m), tree lines and framing are pines; renderer: art/trees/pine.webp (drawn in code by tools/pines/pine_art.py — our own art), emerald striped fairways, pine-straw deep rough (lie name 'Pine straw'), white sand, 5 rows of pine woods, azalea beds behind greens and by the tees, darker pine ridges, no water tower. OB 48, fairways 9-17 m half-width, greens 12-18 m with up to 2% tilt (all under the 5% puttable limit). golf 789/789, rooms 115/115.
 
 - 2026-12-18: Trees sway in the wind (Steve: "sway in the wind"): the billboard shader gets the hole's wind (uniform wind = downwind dir + mph from W.update); tops lean downwind and rock in gusts (h^2, per-tree phase), more with more wind. Realistic pine photo art: 2 Canva images made (media MAHeGOPOqkU, MAHeGJLXzgI; designs DAHeGN7N5Io, DAHeGBoUknU) — download to his PC waits on his OK.
+
+### 2026-12-19 — Gulf Siege online on the games server (Steve: "Make this two player exactly like the golf game")
+- rooms.js now takes cfg.engine (game, COLORS, matchOpts, newMatch, cleanInput, applyShot, standings, autoInput, card, result);
+  without it, golf exactly as before (golfEngine). Golf tests 116/116 unchanged.
+- server/siege-engine.js: same castle (level) for everyone, one shot per turn, 10 shots each; fewest shots to take the castle
+  wins, then least castle left. Shooter's phone sends its result (castle %, kills, tower hp, part-hp snapshot); server only lets
+  it go one way (castle can't grow back, kills/damage stay) and only counts a win with castle <=12% or all defenders down.
+  Wind made on the server from the seed (windFor). Auto/timeout/left = shot spent, nothing changes.
+- server.js: WS /siege/ws -> second rooms instance (store rows game='siege'); /healthz shows siege counts.
+- server/siege-rooms.test.js (20) added to npm test.
+- Client lives in RIO-SHOWDOWN siege_site/ (online.js, net.js copy, sw.js). If net.js changes here, copy it there.
