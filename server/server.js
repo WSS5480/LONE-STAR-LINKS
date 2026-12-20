@@ -5,6 +5,7 @@
 // Env: PORT, DATABASE_URL (Postgres; in-memory when unset), ALLOWED_ORIGINS (comma list of site origins allowed to
 // connect, e.g. https://rio-showdown.onrender.com ; unset = allow all, for local runs only), GOLF_ENGINE (path to golf.js),
 // VAPID_PUBLIC_KEY + VAPID_PRIVATE_KEY + VAPID_SUBJECT (Web Push turn alerts; push is off when any is missing).
+//   GET /golf/records, GET /golf/board?c=<course>, POST /golf/board -> course records + top 10 (see golf-board.js)
 //   GET /push/key -> {key}  (the VAPID public key, or null when push is off)
 //   /casino/*  -> Stampede Gold play-money slot (see casino.js); CASINO_KEY = admin key for My Apps
 'use strict';
@@ -13,10 +14,11 @@ const { WebSocketServer } = require('ws');
 const { makeStore } = require('./store');
 const { createRooms } = require('./rooms');
 const { createCasino } = require('./casino');
+const { createBoard } = require('./golf-board');
 
 function loadEngine() {
   const p = process.env.GOLF_ENGINE || path.join(__dirname, '..', 'golf.js');
-  return { Golf: require(p), Net: require(path.join(path.dirname(p), 'net.js')) };
+  return { Golf: require(p), Net: require(path.join(path.dirname(p), 'net.js')), enginePath: p };
 }
 
 async function startServer(o) {
@@ -26,7 +28,8 @@ async function startServer(o) {
   const okOrigin = (origin) => !allowed.length || (origin && allowed.includes(origin.replace(/\/+$/, '')));
   const store = o.store || makeStore(env.DATABASE_URL);
   await store.init();
-  const { Golf, Net } = loadEngine();
+  const { Golf, Net, enginePath } = loadEngine();
+  const board = createBoard({ store, Golf, enginePath }); // course records + top 10 (Dec 20 2026)
   // Web Push: only when all three VAPID vars are set. o.pushSend (tests) overrides the real sender.
   let pushKey = null, pushSend = o.pushSend || null;
   if (env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY && env.VAPID_SUBJECT) {
@@ -45,7 +48,7 @@ async function startServer(o) {
       pushSend = (sub, payload) => webpush.sendNotification(sub, JSON.stringify(payload), { TTL: 3 * 24 * 3600, urgency: 'normal' });
     } catch (e) { console.error('push off:', e.message); pushKey = null; pushSend = null; }
   } else pushSend = o.pushSend || null;
-  const rooms = createRooms(Object.assign({ Golf, Net, store, pushSend }, o.rooms || {}));
+  const rooms = createRooms(Object.assign({ Golf, Net, store, pushSend, onOver: room => board.addOnline(room) }, o.rooms || {}));
   const siege = createRooms(Object.assign({ engine: require('./siege-engine'), Net, store, pushSend }, o.rooms || {}));
   const byPath = { '/golf/ws': rooms, '/siege/ws': siege };
   // Stampede Gold (play-money slot): own tables; admin key CASINO_KEY (My Apps holds it as APP_SECRET_CASINO)
@@ -59,6 +62,7 @@ async function startServer(o) {
     const u = req.url.split('?')[0];
     if (u.startsWith('/casino/')) { if (origin && !okOrigin(origin) && !req.headers['x-casino-key']) { res.writeHead(403); return res.end(); } return void await casino.handle(req, res, u); }
     if (u === '/healthz' || u === '/') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify(Object.assign({ ok: true, store: store.kind, push: !!pushKey }, rooms.stats(), { siege: siege.stats() }))); }
+    if (u === '/golf/board' || u === '/golf/records') { if (req.method === 'POST' && origin && !okOrigin(origin)) { res.writeHead(403); return res.end(); } return void await board.handle(req, res, u, new URL(req.url, 'http://x').searchParams); }
     if (u === '/push/key') { res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }); return res.end(JSON.stringify({ key: pushKey })); }
     res.writeHead(404, { 'content-type': 'text/plain' }); res.end('not found');
   });
@@ -89,8 +93,8 @@ async function startServer(o) {
   await new Promise(r => server.listen(o.port != null ? o.port : (+env.PORT || 10000), r));
   const port = server.address().port;
   return {
-    port, rooms, siege, store, server, pushKey,
-    async close() { clearInterval(beat); clearInterval(timer); clearInterval(sweep); wss.clients.forEach(c => c.terminate()); await new Promise(r => server.close(r)); await rooms.flush(); await siege.flush(); await store.close(); }
+    port, rooms, siege, store, server, pushKey, board,
+    async close() { clearInterval(beat); clearInterval(timer); clearInterval(sweep); wss.clients.forEach(c => c.terminate()); await new Promise(r => server.close(r)); await rooms.flush(); await siege.flush(); board.close(); await store.close(); }
   };
 }
 

@@ -61,7 +61,8 @@ const U = createUI({
   go: (k, cfg) => go(k, cfg), skipFlyover: () => { if (A.mode === 'flyover') endFlyover(); }, nextHole: () => nextHole(), resume: () => resume(), isOnline: () => !!A.online,
   histDelete: id => { try { localStorage.setItem(HIST, JSON.stringify(histLoad().filter(x => x.id !== id))); } catch (e) {} try { window.dispatchEvent(new CustomEvent('lsl-histdel', { detail: id })); } catch (e) {} },
   gameLog: () => gameLog(), wagers: () => (A.online && lobby.room ? lobby.room.wagers || [] : null), openWagers: back => lobby.wagers(back), canCancel: () => !!(A.online && lobby.isHost()), cancelGame: () => lobby.cancel(),
-  tbs: () => TBS, cycleTbs: () => cycleTBS(), ctl: () => CTL, cycleCtl: () => cycleCtl()
+  tbs: () => TBS, cycleTbs: () => cycleTBS(), ctl: () => CTL, cycleCtl: () => cycleCtl(),
+  board: k => BOARD.get(k), records: () => BOARD.records(), postMine: (name, done) => BOARD.postMine(name, done), myName: () => BOARD.myName()
 });
 const auto = createAuto({ G, A, get world() { return world; } });
 const cam = { pos: new THREE.Vector3(0, 30, 50), look: new THREE.Vector3(), tPos: new THREE.Vector3(0, 30, 50), tLook: new THREE.Vector3(), k: 3, kl: 6, fov: 0 };
@@ -85,6 +86,7 @@ function go(k, cfg) {
   if (k === 'start') return startMatch(cfg || A.cfg);
   if (k === 'exitGame') { U.show(null); if (A.online) { lobby.exit(); A.online = null; title(); return lobby.open(); } const pk = A.cfg && G.pcourseKey(A.cfg.course); return pk ? go('puttCourse', pk) : title(); }
   if (k === 'again') { if (A.online) { lobby.course = A.online.course || (A.s && A.s.course) || null; A.online = null; title(); return lobby.rematch(); } return startMatch(A.cfg); } // Dec 19 2026: online PLAY AGAIN makes the same game again
+  if (k === 'boards') { if (A.online) { lobby.exit(); A.online = null; } if (A.mode !== 'title') title(); A.mode = 'title'; return U.boards(() => title()); } // Dec 20 2026: course records + top 10
   if (k === 'history') { if (A.online) { lobby.exit(); A.online = null; } if (A.mode !== 'title') title(); A.mode = 'title'; return U.history(histLoad(), () => title()); }
   if (k === 'online') { window.LSL_COURSE = A.mk || 'resaca'; return lobby.open(); }
   if (k === 'puttMenu') { if (A.online) { lobby.exit(); A.online = null; } if (A.mode !== 'title') title(); A.mode = 'title'; return U.puttMenu(); }
@@ -97,7 +99,7 @@ function title() {
   A.mode = 'title'; U.hud.classList.add('hide'); U.announce(null); U.tip(null);
   A.s = G.newMatch({ seed: 'title' }); loadHole(); golfer.group.visible = true;
   const b = ballPos(0); golfer.place(V3(b.x, b.y, b.z), G.hole(0).teeHead); golfer.setClub('DR'); golfer.set(0); world.setBall(b.x, b.y, b.z, camera);
-  U.title(); addHowToButton(); buildTag(document.getElementById('title')); lobby.badge();
+  U.title(); addHowToButton(); try { BOARD.flush(); } catch (e) {} buildTag(document.getElementById('title')); lobby.badge();
 }
 // build label (bottom corner): tap = check for a newer build now
 function buildTag(parent, style) {
@@ -837,11 +839,45 @@ function histSave(s) {
   try { localStorage.setItem(HIST, JSON.stringify(list.slice(0, 150))); } catch (e) { try { localStorage.setItem(HIST, JSON.stringify(list.slice(0, 40))); } catch (x) {} }
   try { window.dispatchEvent(new Event('lsl-profile')); } catch (e) {} // signed in: save to the account
 }
+/* COURSE RECORDS + TOP 10 (Dec 20 2026, Steve: "Add course record and top 10 to golf"). A finished full-course round goes to the
+   games server: solo and Pass & Play post the match options + shot list and the server replays every shot itself (its scores
+   are the ones posted); online games are posted by the server. Each player's best round per course shows; #1 is the record.
+   Solo plays as "You": the round posts under the name saved on this phone (online name / signed-in name), or the final card
+   asks for one. A post that can't reach the server waits on this phone (lsl-boardq) and goes the next time the title shows. */
+const BOARD = (() => {
+  const base = () => String(Net.serverUrl()).replace(/^ws/, 'http').replace(/\/+$/, ''), Q = 'lsl-boardq';
+  const j = r => r.json().then(x => { if (!r.ok) throw new Error(x && x.error || 'Server error'); return x; });
+  let recs = null, recsAt = 0, last = null;
+  const myName = () => { try { return (localStorage.getItem('lsl-pname') || localStorage.getItem('lsl-name') || '').trim(); } catch (e) { return ''; } };
+  const qGet = () => { try { const a = JSON.parse(localStorage.getItem(Q) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } };
+  const qPut = a => { try { localStorage.setItem(Q, JSON.stringify(a.slice(-10))); } catch (e) {} };
+  const send = body => fetch(base() + '/golf/board', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(j);
+  function post(body) { recs = null; return send(body).catch(e => { if (!/Couldn't check|no board|Only full|Bad/.test(e.message)) qPut(qGet().concat([body])); throw e; }); }
+  function flush() { const a = qGet(); if (!a.length) return; qPut([]); a.reduce((p, b) => p.then(() => send(b).catch(e => { if (/Failed to fetch|NetworkError|Load failed|Server error/i.test(e.message)) qPut(qGet().concat([b])); })), Promise.resolve()); }
+  // a full course, not practice, not a capture subset: same test the server makes
+  const counts = s => !!(s && s.over && !(s.opts && s.opts.practice) && !A.practice && s.opts && s.opts.course && s.opts.course !== 'main' && A.matchO && !A.matchO.holes);
+  function afterRound(s) {
+    last = null; if (!counts(s)) return null;
+    const k = s.opts.course;
+    if (A.online) { // the server already posted it: look ourselves up a moment later
+      last = { k, online: true, p: new Promise(r => setTimeout(r, 1500)).then(() => get(k)).then(b => ({ ok: true, course: k, top: b.top, results: s.players.map((pl, i) => { const t = G.totals(s)[i], x = b.top.find(e => e.name.toLowerCase() === String(pl.name).trim().toLowerCase() && e.strokes === t.strokes); return { p: i, name: pl.name, strokes: t.strokes, toPar: t.toPar, rank: x ? x.rank : null, record: !!x && x.rank === 1 }; }) })) };
+      return last; }
+    const solo = s.players.length === 1, nm = myName(), body = { o: { players: A.matchO.players, seed: A.matchO.seed, opts: A.matchO.opts || {}, course: A.matchO.course }, log: s.log, mode: solo ? 'solo' : 'pass' };
+    if (solo && !nm) { last = { k, needName: true, body }; return last; }
+    if (solo) body.names = [nm];
+    last = { k, body, p: post(body) }; return last;
+  }
+  function postMine(name, done) { if (!last || !last.body) return; name = String(name || '').trim().slice(0, 14); if (!name) return;
+    try { localStorage.setItem('lsl-name', name); } catch (e) {} last.body.names = [name]; last.needName = false; last.p = post(last.body); done && done(last); }
+  const get = k => fetch(base() + '/golf/board?c=' + encodeURIComponent(k)).then(j);
+  const records = () => { if (recs && Date.now() - recsAt < 30e3) return Promise.resolve(recs); return fetch(base() + '/golf/records').then(j).then(x => { recs = x.records || {}; recsAt = Date.now(); return recs; }); };
+  return { afterRound, postMine, get, records, flush, myName, get last() { return last; } };
+})();
 function final() {
-  histSave(A.s);
+  histSave(A.s); const bd = BOARD.afterRound(A.s);
   A.mode = 'final'; U.hud.classList.add('hide'); U.announce(null);
   const st = G.standings(A.s); SFX.applause(1.6); SFX.stinger(true);
-  U.card(A.s, { final: true, hole: A.s.holes.length - 1 }); U.root.querySelector('h2').textContent = A.s.players.length > 1 ? A.s.players[st[0].p].name.toUpperCase() + ' WINS' : 'FINAL · ' + (st[0].toPar === 0 ? 'EVEN PAR' : toPar(st[0].toPar));
+  U.card(A.s, { final: true, hole: A.s.holes.length - 1, board: bd }); U.root.querySelector('h2').textContent = A.s.players.length > 1 ? A.s.players[st[0].p].name.toUpperCase() + ' WINS' : 'FINAL · ' + (st[0].toPar === 0 ? 'EVEN PAR' : toPar(st[0].toPar));
 }
 // ------------------------------------------------------------------ practice tee (first PLAY): one instruction at a time
 const PSTEPS = [
@@ -1076,6 +1112,7 @@ window.__golf = {
   place(x, y, lie) { const b = A.s.balls[A.s.turn]; b.x = x; b.y = y; b.lie = lie || G.surfaceAt(H(), x, y); b.strokes = Math.max(1, b.strokes); aimStart(); }, // captures (round 12): put the ball anywhere and address it
   q: () => A.q, fps: () => fpsAcc.v, start: cfg => startMatch(cfg), // captures: start a match directly (cfg.holes = a subset)
   q: () => A.q, fps: () => fpsAcc.v,
+  final: () => final(), // tests: show the final card for the current (finished) round
   shoot: inp => shoot(Object.assign({}, inp)), // captures: fire a planned shot straight into the real impact/playback path
   check(on) { A.checkOn = on; A.checkLog = A.checkLog || []; }, checkLog: () => ({ n: A.checkN || 0, max: A.checkMax || 0, fails: A.checkLog || [], addrN: A.addrN || 0, addrMin: A.addrMin == null ? null : A.addrMin, canN: A.canN || 0 })
 };

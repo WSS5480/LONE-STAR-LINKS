@@ -22,6 +22,11 @@ function memoryStore() {
     async putPush(game, code, seat, sub) { const key = k(game, code) + ':' + seat; if (!push.has(key)) push.set(key, new Map()); push.get(key).set(sub.endpoint, JSON.parse(JSON.stringify(sub))); },
     async listPush(game, code, seat) { const m = push.get(k(game, code) + ':' + seat); return m ? Array.from(m.values()) : []; },
     async deletePush(game, code, seat, endpoint) { const m = push.get(k(game, code) + ':' + seat); if (m) m.delete(endpoint); },
+    // course boards (Dec 20 2026): one row per player per finished full-course round; rkey makes a re-post of the same round a no-op
+    async boardAdd(game, rows) { const B = this._board || (this._board = []); let n = 0; for (const r of rows) { if (B.some(x => x.game === game && x.rkey === r.rkey)) continue; B.push(Object.assign({ game, at: Date.now() }, r)); n++; } return n; },
+    async boardTop(game, course, n) { const best = new Map(); (this._board || []).filter(x => x.game === game && x.course === course).sort((a, b) => a.strokes - b.strokes || a.at - b.at).forEach(x => { if (!best.has(x.name_key)) best.set(x.name_key, x); });
+      return [...best.values()].slice(0, n || 10).map(x => ({ name: x.name, strokes: x.strokes, to_par: x.to_par, mode: x.mode, at: new Date(x.at).toISOString(), rkey: x.rkey })); },
+    async boardRecords(game) { const out = {}; (this._board || []).filter(x => x.game === game).sort((a, b) => a.strokes - b.strokes || a.at - b.at).forEach(x => { if (!out[x.course]) out[x.course] = { name: x.name, strokes: x.strokes, to_par: x.to_par, at: new Date(x.at).toISOString() }; }); return out; },
     async close() {},
     _results: results, _rooms: rooms, _push: push
   };
@@ -47,6 +52,10 @@ function pgStore(url) {
         PRIMARY KEY (game, code, seat, endpoint))`);
       await pool.query('CREATE INDEX IF NOT EXISTS games_push_updated ON games_push (updated_at)');
       await pool.query('CREATE TABLE IF NOT EXISTS games_config (key text PRIMARY KEY, value jsonb NOT NULL, created_at timestamptz NOT NULL DEFAULT now())');
+      await pool.query(`CREATE TABLE IF NOT EXISTS games_board (
+        id bigserial PRIMARY KEY, game text NOT NULL, course text NOT NULL, name text NOT NULL, name_key text NOT NULL, strokes int NOT NULL, to_par int NOT NULL,
+        mode text NOT NULL, rkey text NOT NULL, at timestamptz NOT NULL DEFAULT now(), UNIQUE (game, rkey))`);
+      await pool.query('CREATE INDEX IF NOT EXISTS games_board_course ON games_board (game, course, strokes, at)');
     },
     // small server-side settings read by key (e.g. the Web Push key pair the server made for itself on first boot)
     async getConfig(key) { const r = await pool.query('SELECT value FROM games_config WHERE key = $1', [key]); return r.rows[0] ? r.rows[0].value : null; },
@@ -74,6 +83,11 @@ function pgStore(url) {
     },
     async listPush(game, code, seat) { const r = await pool.query('SELECT endpoint, keys FROM games_push WHERE game = $1 AND code = $2 AND seat = $3', [game, code, seat]); return r.rows.map(x => ({ endpoint: x.endpoint, keys: x.keys })); },
     async deletePush(game, code, seat, endpoint) { await pool.query('DELETE FROM games_push WHERE game = $1 AND code = $2 AND seat = $3 AND endpoint = $4', [game, code, seat, endpoint]); },
+    async boardAdd(game, rows) { let n = 0; for (const r of rows) { const q = await pool.query('INSERT INTO games_board (game, course, name, name_key, strokes, to_par, mode, rkey) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (game, rkey) DO NOTHING', [game, r.course, r.name, r.name_key, r.strokes, r.to_par, r.mode, r.rkey]); n += q.rowCount; } return n; },
+    // each player's best round on the course, best first (ties: whoever got there first); a narrow indexed read, never the whole table
+    async boardTop(game, course, n) { const r = await pool.query(`SELECT name, strokes, to_par, mode, at, rkey FROM (SELECT DISTINCT ON (name_key) name, strokes, to_par, mode, at, rkey FROM games_board WHERE game = $1 AND course = $2 ORDER BY name_key, strokes, at) b ORDER BY strokes, at LIMIT $3`, [game, course, n || 10]);
+      return r.rows.map(x => ({ name: x.name, strokes: x.strokes, to_par: x.to_par, mode: x.mode, at: new Date(x.at).toISOString(), rkey: x.rkey })); },
+    async boardRecords(game) { const r = await pool.query('SELECT DISTINCT ON (course) course, name, strokes, to_par, at FROM games_board WHERE game = $1 ORDER BY course, strokes, at', [game]); const out = {}; r.rows.forEach(x => { out[x.course] = { name: x.name, strokes: x.strokes, to_par: x.to_par, at: new Date(x.at).toISOString() }; }); return out; },
     async close() { await pool.end(); }
   };
 }

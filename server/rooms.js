@@ -271,6 +271,7 @@ function createRooms(cfg) {
     if (room.phase === 'over') {
       const st = E.standings(room.state), win = room.seats[st[0].p];
       later(() => store.saveResult(GAME, room.code, { players: room.o.players, scores: E.result(room, st), match: { o: room.o, log: room.state.log } }));
+      if (cfg.onOver) later(() => cfg.onOver(room)); // golf: course records + top 10
       notify(room, room.seats.map((_, i) => i).filter(i => !room.seats[i].left && !(room.mode === 'live' && room.seats[i].conn)), { kind: 'over', title: room.title, body: 'Game over — ' + (win ? win.name : '') + ' wins' });
     } else turnAlert(room, seat);
     await persist(room); return r;
@@ -380,4 +381,4 @@ function createRooms(cfg) {
   }
   return { game: GAME, handle, create, join, resume, reclaim, wager, cancel, start, shot, leave, disconnect, status, peek, tick, flush: () => chain, live, T, view, getRoom, stats: () => ({ rooms: live.size, players: Array.from(live.values()).reduce((a, r) => a + r.seats.filter(s => s.conn).length, 0) }) };
 }
-module.exports = { createRooms, GAME, MAX_PLAYERS };
+module.exports = { createRooms, GAME, MAX_PLAYERS, cleanGolf, autoGolf };

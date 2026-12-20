@@ -689,3 +689,20 @@ and down for the skill win." Then he picked: convert those to paylines; 50-line 
 - net.js rematch()/onRematch; lobby.js rematch(), rematchOffer(); main.js 'again' online -> lobby.rematch().
 - server/rematch.test.js (12) in npm test; browser check: finished game -> PLAY AGAIN -> lobby with both players; the other
   player sees "A new game with the same players is waiting" in My Games and lands in the lobby.
+
+### 2026-12-20 — Course records + top 10 (Steve: "Add course record and top 10 to golf")
+- Every finished FULL-course round (all of a course's holes; not practice, not a capture subset, not the old 3-hole 'main')
+  puts each named player on that course's board. The board = each player's best round (name match ignores capitals), best
+  first, ties to whoever shot it first; #1 is the course record. Top 10 shown.
+- Server: server/golf-board.js + server/board-worker.js; table games_board (UNIQUE game+rkey, index game+course+strokes+at).
+  GET /golf/records, GET /golf/board?c=<course>, POST /golf/board {o, log, names, mode}. Online games: rooms cfg.onOver ->
+  board.addOnline (server's own state; seats that left are not posted). Solo / Pass & Play: the phone posts the match options
+  + shot list; the server replays every shot in a worker thread (same cleanGolf rules as online) and posts ITS scores, so a
+  made-up score can't get on. Same round twice = one entry (rkey = hash of seed + shot list). 30 posts / 10 min per IP.
+- Names: "You", "Player 2", "Guest" are not posted. Solo posts under the name saved on the phone (lsl-pname / lsl-name);
+  with none, the final card asks for a name. A post that can't reach the server waits in lsl-boardq and goes on the next title.
+- Phone: TOP 10s button on the title (all courses + records -> tap for the top 10 with PLAY THIS COURSE); course cards in
+  both pickers show "Record −4 · Name"; putting course page has a TOP 10 button; final card has a COURSE BOARD box (new
+  record / #rank / not in the top 10) with SEE THE TOP 10. __golf.final() test hook.
+- Tests: server/golf-board.test.js (17) in npm test; rooms.test.js checks onOver fires once. Browser checked: solo with no
+  name -> name box -> NEW COURSE RECORD; second player #2; Pass & Play skips "Player 2"; records on the course cards.

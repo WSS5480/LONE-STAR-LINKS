@@ -57,8 +57,8 @@ export function createUI(app) {
     const el = $(`<div id="title" class="screen"><div class="logo"><div class="star"></div><div class="w1">LONE STAR<br>LINKS</div><div class="w2">ARCADE GOLF · SOUTH TEXAS</div></div>
       <div id="titleBtns"><div class="trow"><button class="btn tbig" data-a="solo">PLAY<small>6 courses · 54 holes</small></button><button class="btn tbig putt" data-a="putt">PUTTING<br>COURSE<small>4 nines · 36 holes</small></button></div>
         <div class="trow"><button class="btn alt thalf" data-a="pass">PASS &amp; PLAY<small>1–8, one phone</small></button><button class="btn alt thalf" data-a="online">ONLINE<small>2–8, own phones</small></button></div>
-        <div class="trow"><button class="btn alt" data-a="history" style="flex:1;height:44px;font-size:15px">GAMES PLAYED</button></div></div></div>`);
-    el.querySelector('[data-a=history]').onclick = () => app.go('history');
+        <div class="trow"><button class="btn alt" data-a="history" style="flex:1;height:44px;font-size:15px">GAMES PLAYED</button><button class="btn alt" data-a="boards" style="flex:1;height:44px;font-size:15px">TOP 10s</button></div></div></div>`);
+    el.querySelector('[data-a=history]').onclick = () => app.go('history'); el.querySelector('[data-a=boards]').onclick = () => app.go('boards');
     el.querySelector('[data-a=solo]').onclick = () => app.go('play'); el.querySelector('[data-a=pass]').onclick = () => app.go('setup'); el.querySelector('[data-a=online]').onclick = () => app.go('online'); el.querySelector('[data-a=putt]').onclick = () => app.go('puttMenu');
     U.show(el); return el;
   };
@@ -86,13 +86,14 @@ export function createUI(app) {
     const el = $(`<div class="screen dim"><button class="back">&#8592; Back</button><div class="sheet panel"><h2>PUTTING COURSE</h2><div class="side" style="margin:-4px 0 8px;text-align:center">Four nines side by side, rated 1 (gentlest) to 4 (hardest). Putter only: the slopes are the game.</div>
       <div class="cgrid">${['park', 'famous', 'texas', 'classic'].map(nine).join('')}</div>${eight('putt18', 'Famous Nine + Classic Greens')}${eight('back18', 'Texas Nine + Putt Park')}</div></div>`);
     el.querySelectorAll('.ccard').forEach(b => b.onclick = () => app.go('puttCourse', b.dataset.c));
-    el.querySelector('.back').onclick = () => app.go('title'); U.show(el); return el;
+    recLines(el); el.querySelector('.back').onclick = () => app.go('title'); U.show(el); return el;
   };
   // one course: how to play it, plus its hole list
   U.puttCourse = (key) => {
     const c = G.PCOURSES[key] || G.PCOURSES.famous;
     const el = $(`<div class="screen dim"><button class="back">&#8592; Back</button><div class="sheet panel"><h2>${c.short}</h2><div class="side" style="margin:-4px 0 10px;text-align:center"><b style="color:#ffcf3f">${c.level === 'Both' ? 'BOTH COURSES' : c.level.toUpperCase() + ' COURSE'}</b><br>${esc(c.blurb)}</div>
-      <button class="btn" data-a="solo" style="width:100%">PLAY SOLO</button><button class="btn alt" data-a="pass" style="width:100%">PASS &amp; PLAY<small>1–8 players, one phone</small></button><button class="btn alt" data-a="online" style="width:100%">ONLINE<small>2–8 players, own phones</small></button><button class="btn alt" data-a="list" style="width:100%">THE ${c.holes.length === 18 ? '18' : 'NINE'} HOLES</button></div></div>`);
+      <button class="btn" data-a="solo" style="width:100%">PLAY SOLO</button><button class="btn alt" data-a="pass" style="width:100%">PASS &amp; PLAY<small>1–8 players, one phone</small></button><button class="btn alt" data-a="online" style="width:100%">ONLINE<small>2–8 players, own phones</small></button><button class="btn alt" data-a="list" style="width:100%">THE ${c.holes.length === 18 ? '18' : 'NINE'} HOLES</button><button class="btn alt" data-a="top" style="width:100%">TOP 10<small class="rec">Course record</small></button></div></div>`);
+    el.querySelector('[data-a=top]').onclick = () => U.board(key, () => U.puttCourse(key)); recLines(el, key);
     el.querySelector('[data-a=solo]').onclick = () => app.go('puttSolo'); el.querySelector('[data-a=pass]').onclick = () => app.go('puttSetup'); el.querySelector('[data-a=online]').onclick = () => app.go('puttOnline'); el.querySelector('[data-a=list]').onclick = () => U.holeList(() => U.puttCourse(key), key);
     el.querySelector('.back').onclick = () => app.go('puttMenu'); U.show(el); return el;
   };
@@ -111,7 +112,7 @@ export function createUI(app) {
     const card = k => { const c = G.MCOURSES[k]; return `<button class="ccard ${k}" data-c="${k}" style="width:100%"><span class="cl">${c.holes.length > 9 ? '18 HOLES' : '9 HOLES'}</span>${NEWC[k] ? '<span class="cl" style="background:#ffcf3f;color:#3a2600">NEW</span>' : ''}<b>${c.holes.length > 9 ? esc(c.name.toUpperCase()) : c.short}</b><small>${esc(c.blurb)}</small><div class="mstrip" style="display:flex;gap:3px;margin:6px 0 2px;justify-content:center"></div><span class="cp">${c.holes.length} holes · par ${mPar(k)}</span></button>`; };
     const el = $(`<div class="screen dim"><button class="back">&#8592; Back</button><div class="sheet panel"><h2>CHOOSE A COURSE</h2><div class="side" style="margin:-4px 0 10px;text-align:center">Full swings. Ten nines; play one, or pair two up for 18. Laguna Madre and Diablo Ridge are the hardest.</div>${card('pines18')}${card('piney')}${card('thicket')}${card('laguna')}${card('diablo')}${card('champ18')}${card('arroyo')}${card('resaca')}${card('padre')}${card('piedra')}${card('mesa')}${card('bluffs')}${card('ranch18')}${card('west18')}</div></div>`);
     el.querySelectorAll('.ccard').forEach(b => { const k = b.dataset.c, st = b.querySelector('.mstrip'); if (G.MCOURSES[k].holes.length <= 9) G.MCOURSES[k].holes.forEach(i => st.appendChild(U.holeMap(G.hole(i), 22, 50))); else st.remove(); b.onclick = () => app.go('solo', k); });
-    el.querySelector('.back').onclick = () => app.go('title'); U.show(el); return el;
+    recLines(el); el.querySelector('.back').onclick = () => app.go('title'); U.show(el); return el;
   };
   U.setup = (cfg) => {
     const el = $(`<div class="screen dim"><button class="back">&#8592; Back</button><div class="sheet panel"><h2>${isPutt(cfg.course) ? esc(G.PCOURSES[G.pcourseKey(cfg.course)].short) + ' · PASS &amp; PLAY' : 'PASS &amp; PLAY'}</h2><div class="plist"></div><button class="btn alt add" style="height:44px;font-size:15px;width:100%">+ ADD PLAYER</button>
@@ -214,6 +215,7 @@ export function createUI(app) {
     if (app.tbs && !opt.final) { // trackball sensitivity, kept on this phone: tap to step through 1x, 1.5x, 2x, 3x
       const lab = v => 'TRACKBALL ' + v + '× · TAP TO CHANGE', tb = $(`<button class="btn alt" style="height:38px;font-size:12px;width:100%;margin-bottom:8px">${lab(app.tbs())}</button>`);
       tb.onclick = () => { tb.textContent = lab(app.cycleTbs()); }; B.appendChild(tb); }
+    if (opt.final && opt.board) B.appendChild(U.boardBox(opt.board, s, () => U.card(s, opt)));
     if (opt.final) { const a = $('<button class="btn">PLAY AGAIN</button>'); a.onclick = () => app.go('again'); const b = $('<button class="btn alt">TITLE</button>'); b.onclick = () => app.go('title'); B.appendChild(a); B.appendChild(b); }
     else if (opt.hole != null) { const a = $('<button class="btn next">NEXT HOLE &#9654;</button>'); a.onclick = () => { U.show(null); app.nextHole(); }; B.appendChild(a); }
     else {
@@ -260,6 +262,63 @@ export function createUI(app) {
     if (H.kind === 'putt') el.querySelector('.mp').appendChild(U.holeMap(H, 110, 150)); else el.querySelector('.mp').appendChild(U.holeMap(H, 80, 170)); // round 13: main-course holes get their map too
     const Rw = el.querySelector('.rows'); s.players.forEach((pl, i) => { const v = s.scores[i][h]; Rw.appendChild($(`<div class="hrow"><div class="top"><span><span class="dot" style="background:${pl.color};margin-right:8px"></span>${esc(pl.name)}</span><b>${v != null ? v : '–'}</b></div><div class="sub">${v != null ? G.scoreName(v, H.par) : 'Not finished'}</div></div>`)); });
     el.querySelector('.back').onclick = back; U.show(el); return el;
+  };
+  /* ---------------- COURSE RECORDS + TOP 10 (Dec 20 2026, Steve: "Add course record and top 10 to golf") ----------------
+     Every full-course round goes on that course's board (each player's best round; #1 is the course record). TOP 10s on the title
+     lists every course with its record; tap one for its top 10. The course pickers show each course's record under its card. */
+  const BCOURSES = { swing: ['pines18', 'piney', 'thicket', 'laguna', 'diablo', 'champ18', 'arroyo', 'resaca', 'padre', 'piedra', 'mesa', 'bluffs', 'ranch18', 'west18'], putt: ['park', 'famous', 'texas', 'classic', 'putt18', 'back18'] };
+  const cName = k => { const c = G.PCOURSES[k] || G.MCOURSES[k]; return c ? c.name : k; };
+  const isP = k => !!G.PCOURSES[k], cPar = k => (G.PCOURSES[k] || G.MCOURSES[k]).holes.reduce((a, i) => a + G.hole(i, isP(k) ? 'putt' : undefined).par, 0);
+  const day = t => new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }), modeWord = { solo: 'Solo', pass: 'Pass & Play', online: 'Online' };
+  const recText = r => r ? `Record ${toPar(r.toPar)} · ${esc(r.name)}` : 'No record yet';
+  // fill in the "Record −4 · Steve" line on course cards (data-c) once the server answers; a card with no record says so
+  function recLines(el, only) { app.records && app.records().then(rec => { if (!el.isConnected) return;
+    if (only) { el.querySelectorAll('.rec').forEach(x => { x.textContent = rec[only] ? 'Record ' + toPar(rec[only].toPar) + ' · ' + rec[only].name : 'No record yet: set one'; }); return; }
+    el.querySelectorAll('.ccard[data-c]').forEach(b => { const r = rec[b.dataset.c]; let x = b.querySelector('.crec'); if (!x) { x = $('<span class="crec"></span>'); b.appendChild(x); } x.innerHTML = r ? '&#127942; ' + recText(r) : 'No record yet'; }); }, () => {}); }
+  U.boards = (back) => {
+    const row = k => `<div class="hrow brow" data-c="${k}" style="cursor:pointer"><div class="top"><span>${esc(cName(k))}</span><b class="bv">&ndash; &#8250;</b></div><div class="sub bs">${(G.PCOURSES[k] || G.MCOURSES[k]).holes.length} holes · par ${cPar(k)}</div></div>`;
+    const el = $(`<div class="screen dim"><button class="back">&#8592; Back</button><div class="sheet panel"><h2>COURSE RECORDS</h2><div class="side" style="text-align:center;margin:-4px 0 8px">Every full round you finish counts. Tap a course for its top 10.</div>
+      <div class="tip1" style="margin:6px 0 4px">Full swing</div>${BCOURSES.swing.map(row).join('')}<div class="tip1" style="margin:12px 0 4px">Putting course</div>${BCOURSES.putt.map(row).join('')}<div class="side msg" style="text-align:center;margin-top:8px"></div></div></div>`);
+    el.querySelector('.back').onclick = back;
+    el.querySelectorAll('.brow').forEach(r => { r.onclick = () => U.board(r.dataset.c, () => U.boards(back)); });
+    app.records().then(rec => { el.querySelectorAll('.brow').forEach(r => { const x = rec[r.dataset.c]; r.querySelector('.bv').innerHTML = (x ? toPar(x.toPar) : '&ndash;') + ' &#8250;';
+      r.querySelector('.bs').innerHTML = x ? `&#127942; ${esc(x.name)} · ${x.strokes} strokes · ${day(x.at)}` : `${(G.PCOURSES[r.dataset.c] || G.MCOURSES[r.dataset.c]).holes.length} holes · par ${cPar(r.dataset.c)} · no record yet`; }); },
+      () => { el.querySelector('.msg').textContent = "Couldn't reach the server. Check your connection."; });
+    U.show(el); return el;
+  };
+  U.board = (k, back) => {
+    const c = G.PCOURSES[k] || G.MCOURSES[k];
+    const el = $(`<div class="screen dim"><button class="back">&#8592; Back</button><div class="sheet panel"><h2>${esc(cName(k).toUpperCase())}</h2><div class="side" style="text-align:center;margin:-4px 0 10px">${c.holes.length} holes · par ${cPar(k)} · each player's best round</div><div class="rows"><div class="note">Loading…</div></div>
+      <button class="btn" data-a="play" style="width:100%;margin-top:12px">PLAY THIS COURSE</button></div></div>`);
+    el.querySelector('.back').onclick = back;
+    el.querySelector('[data-a=play]').onclick = () => isP(k) ? app.go('puttCourse', k) : app.go('solo', k);
+    const R = el.querySelector('.rows'), me = (app.myName && app.myName() || '').toLowerCase();
+    app.board(k).then(b => { R.innerHTML = '';
+      if (!b.top.length) { R.appendChild($('<div class="note" style="text-align:center;padding:14px 0">No rounds yet. Finish a round here and you hold the course record.</div>')); return; }
+      b.top.forEach(x => { const you = me && x.name.toLowerCase() === me;
+        if (x.rank === 1) R.appendChild($(`<div class="brec"><div class="bl">COURSE RECORD</div><div class="bn">&#127942; ${esc(x.name)}${you ? ' (you)' : ''}</div><div class="bt">${toPar(x.toPar)}</div><div class="bsub">${x.strokes} strokes · ${day(x.at)} · ${modeWord[x.mode] || ''}</div></div>`));
+        else R.appendChild($(`<div class="hrow${you ? ' bme' : ''}"><div class="top"><span><b class="brk">${x.rank}</b>${esc(x.name)}${you ? ' (you)' : ''}</span><b>${toPar(x.toPar)}</b></div><div class="sub">${x.strokes} strokes · ${day(x.at)} · ${modeWord[x.mode] || ''}</div></div>`)); }); },
+      () => { R.innerHTML = '<div class="note" style="text-align:center">Couldn\'t reach the server. Check your connection.</div>'; });
+    U.show(el); return el;
+  };
+  // the box on the final card: how this round did on the course board (or a name field for a solo round with no name yet)
+  U.boardBox = (bd, s, redraw) => {
+    const box = $('<div class="bbox"><div class="bl">COURSE BOARD · ' + esc(cName(bd.k).toUpperCase()) + '</div><div class="bb"></div></div>'), B = box.querySelector('.bb');
+    const top = $('<button class="btn alt" style="height:38px;font-size:12px;width:100%;margin-top:8px">SEE THE TOP 10</button>'); top.onclick = () => U.board(bd.k, redraw);
+    if (bd.needName) { const t = G.totals(s)[0];
+      B.innerHTML = `<div class="bline">Put your ${toPar(t.toPar)} on the board. Type your name:</div><div style="display:flex;gap:6px;margin-top:6px"><input class="nm" maxlength="14" placeholder="Your name" style="flex:1;min-width:0"><button class="btn" style="height:44px;width:auto;padding:0 16px;font-size:14px;margin:0">POST</button></div>`;
+      const inp = B.querySelector('input'), go = () => { if (!inp.value.trim()) return inp.focus(); app.postMine(inp.value, () => box.replaceWith(U.boardBox(bd, s, redraw))); }; B.querySelector('button').onclick = go; inp.onkeydown = e => { if (e.key === 'Enter') go(); };
+      box.appendChild(top); return box; }
+    B.innerHTML = '<div class="bline">Checking the board…</div>';
+    const skipped = s.players.length < 2 ? 0 : s.players.filter(p => /^(you|player ?\d*|guest)$/i.test(String(p.name).trim())).length;
+    bd.p.then(r => { const lines = r.results.map(x => x.record ? `<div class="bline brecl">&#127942; NEW COURSE RECORD! ${esc(x.name)} ${toPar(x.toPar)}</div>`
+        : x.rank ? `<div class="bline"><b>${esc(x.name)}</b> ${toPar(x.toPar)} is <b>#${x.rank}</b> on the top 10</div>`
+        : `<div class="bline">${esc(x.name)} ${toPar(x.toPar)}: not in the top 10${r.top.length >= 10 ? ' (10th is ' + toPar(r.top[9].toPar) + ')' : ''}</div>`);
+      const rec = r.top[0]; if (rec && !r.results.some(x => x.record)) lines.push(`<div class="bline" style="opacity:.85">Course record: ${toPar(rec.toPar)} · ${esc(rec.name)}</div>`);
+      if (!bd.online && skipped) lines.push('<div class="bline" style="opacity:.75">Players named "Player 2" and so on aren\'t posted. Give them names next time.</div>');
+      B.innerHTML = lines.join('') || '<div class="bline">Not posted</div>'; if (r.results.some(x => x.record)) { try { SFX.applause(1.2); } catch (e) {} } },
+      e => { B.innerHTML = `<div class="bline">Couldn't post right now. It will go on the board next time the game is online.</div>`; });
+    box.appendChild(top); return box;
   };
   U.replayBtn = (fn) => { let e = q('replay'); if (!fn) { if (e) e.remove(); return; } if (!e) { e = $('<button id="replay" class="btn" style="position:absolute;left:50%;margin-left:-110px;width:220px;height:50px;font-size:18px;bottom:calc(120px + env(safe-area-inset-bottom))">&#9654; REPLAY</button>'); root.appendChild(e); } e.onclick = fn; };
   U.fps = (t) => { let e = q('fps'); if (!e) { e = $('<div id="fps"></div>'); root.appendChild(e); } e.textContent = t; };

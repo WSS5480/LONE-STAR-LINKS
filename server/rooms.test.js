@@ -8,7 +8,7 @@ let pass = 0, fail = 0;
 const ok = (c, m) => { if (c) pass++; else { fail++; console.log('FAIL', m); } };
 function conn() { const c = { box: [], send(m) { c.box.push(JSON.parse(JSON.stringify(m))); } }; c.last = t => c.box.filter(m => !t || m.t === t).slice(-1)[0]; c.all = t => c.box.filter(m => m.t === t); return c; }
 function mk() { let t = 1e6; const store = memoryStore(), sent = []; const pushSend = async (sub, p) => { sent.push({ ep: sub.endpoint, ...p }); if (/gone/.test(sub.endpoint)) { const e = new Error('gone'); e.statusCode = 410; throw e; } };
-  const R = createRooms({ Golf: G, Net: N, store, now: () => t, turnMs: 60e3, awayMs: 10e3, idleMs: 5 * 60e3, pushSend }); return { R, store, sent, adv: ms => { t += ms; }, now: () => t }; }
+  const overs = []; const R = createRooms({ Golf: G, Net: N, store, now: () => t, turnMs: 60e3, awayMs: 10e3, idleMs: 5 * 60e3, pushSend, onOver: room => { overs.push(room.code); } }); return { R, store, sent, overs, adv: ms => { t += ms; }, now: () => t }; }
 const sub = (ep) => ({ endpoint: 'https://push.example/' + ep, keys: { p256dh: 'BPk' + ep, auth: 'a' + ep } });
 const inp = (s, x) => Object.assign({ club: G.suggestClub(s), aim: G.aimAtPin(s), power: 0.85, path: 0, type: 'normal', seed: 'k' + s.shotNo }, x || {});
 
@@ -70,7 +70,7 @@ const inp = (s, x) => Object.assign({ club: G.suggestClub(s), aim: G.aimAtPin(s)
     ok(c.last('shot').input.power === 1.06, 'power is clamped by the server');
   }
   // ---- reconnect + timeout auto-play
-  { const { R, adv } = mk(); const a = conn(), b = conn();
+  { const { R, adv, overs } = mk(); const a = conn(), b = conn();
     await R.create(a, { name: 'A', mode: 'live' }); const code = a.last('joined').code;
     await R.join(b, { code, name: 'B' }); const tokB = b.last('joined').token; await R.start(a, {});
     await R.shot(a, { n: 0, input: inp(R.live.get(code).state) });
@@ -91,6 +91,7 @@ const inp = (s, x) => Object.assign({ club: G.suggestClub(s), aim: G.aimAtPin(s)
     R.disconnect(a); for (let i = 0; i < 400 && R.live.get(code) && R.live.get(code).phase === 'play'; i++) { adv(11e3); await R.tick(); }
     const room = R.live.get(code); ok(room && room.phase === 'over' && room.state.over, 'all-away match still runs to the end');
     await R.flush();
+    ok(overs.length === 1 && overs[0] === code, 'a finished game is handed to the course board once (Dec 20 2026)');
   }
   // ---- restore after server restart (store survives, memory does not)
   { const store = memoryStore(); let t = 5e6; const R1 = createRooms({ Golf: G, Net: N, store, now: () => t });
