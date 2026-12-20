@@ -633,3 +633,9 @@ Found with the new `tools/swing-check.js` (real trackball strokes through the ga
 
 ### 2026-12-19 — Roulette renamed: Rio Fireball -> Frontier Roulette (Steve: "Change frontier fireball to frontier roulette")
 - casino.js gameName('roulette') and the jackpot alert now say Frontier Roulette (My Apps activity). Engine unchanged.
+
+### 2026-12-19 — Photo-real pines (Steve: "make trees more real", download OK'd "2 yes")
+- art/trees/pine.webp is now a cut-out of Canva photo pine1.png (design DAHeGN7N5Io; saved in Steve's Rio Showdown Art folder,
+  pine2.png too, not used: pale haze halo). White keyed out (alpha from distance to white), thin edges take the nearby needle
+  colour (no white halo), needles 8% darker, 199x512 (the atlas caps slots at 512 tall). The old drawn pine: tools/pines/pine_drawn.webp.
+- course-cap 390x844 piney: 9 holes, 0 mismatches, 0 flyby fails, no errors.
