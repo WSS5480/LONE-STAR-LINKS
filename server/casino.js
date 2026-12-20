@@ -15,23 +15,23 @@ const E = require('./casino-engine');
 const BJ = require('./casino-blackjack'); // Frontier 21 blackjack (Dec 14 2026)
 const HDT = require('./casino-holdem-tables'); // Frontier Hold'em, up to 6 players (Dec 14 2026)
 const BJT = require('./casino-bjtable'); // Frontier 21 multiplayer tables, up to 6 players (Dec 14 2026)
-const UI_VER = 2; // Dec 19 2026: bump when the slot page must reload to match the server (an old open page reloads itself after the round)
+const UI_VER = 3; // Dec 19 2026: bump when the slot page must reload to match the server (an old open page reloads itself after the round)
 const RL = require('./casino-roulette'); // Rio Fireball roulette; Rio Blaze Fireball is the slot (games.blaze) (Dec 11 2026)
 // Money is play money counted in CENTS (Dec 10 2026, Steve: bets $0.25 to $5 in quarters; buy-in $5 minimum and up).
 const BETS = Array.from({ length: 20 }, (_, i) => 25 * (i + 1)), BUYINS = [500, 1000, 2000, 5000, 10000], BUYIN_MIN = 500, BUYIN_MAX = 100000;
 // payback measured at pay scale k (400k spins each, 1-dollar bets): [k, perfect skill, never skill]. k for a setting is read off this table.
 // (nudge round, moves worth >= 3x bet). One table per game.
 const KTABS = {
-  stampede: [[0.2,0.636,0.401],[0.25,0.755,0.462],[0.3,0.873,0.524],[0.35,0.992,0.585],[0.4,1.110,0.646],[0.45,1.230,0.707]], // Dec 13 2026: growing reels + Stampede Run (250k-spin sims, heights carried spin to spin)
-  mustang: [[1.05,0.8048,0.2068],[1.2,0.9198,0.2363],[1.35,1.035,0.2659],[1.5,1.1497,0.2954],[1.65,1.2645,0.325]],
-  ridge: [[1.2,0.7899,0.1691],[1.35,0.8793,0.1807],[1.5,0.9683,0.1924],[1.65,1.0573,0.204],[1.8,1.1467,0.2157]],
+  stampede: [[0.3,0.6336,0.441],[0.4,0.7962,0.5382],[0.5,0.9595,0.6355],[0.6,1.1213,0.7328]], // Dec 19 2026: 50 lines on the bottom 4 rows (was 1,024+ ways), 250k-spin sims with growing reels
+  mustang: [[1.05,0.7252,0.1258],[1.35,0.9322,0.1616],[1.65,1.1387,0.1974]], // Dec 19 2026: 50 lines (was 1,024 ways), 250k-spin sims
+  ridge: [[1.2,0.771,0.1534],[1.5,0.9444,0.1724],[1.8,1.1157,0.1913]], // Dec 19 2026: 50 lines (was 1,024 ways), 250k-spin sims
   // reef: jackpots counted at their seeds; pool growth (1.5%), the Rio Link wheel and Cast the Lines come on top (see k() below). Rows 24/27 added Dec 11 2026
   // fire (Rio Firecrackers, Dec 11 2026): base pays scale with k (~0.41 x k); the firecracker hold & spin adds ~0.33 (800k-spin sims, two seeds), firecracker state carried spin to spin
   fire: [[1.0, 0.741, 0.333], [1.1, 0.782, 0.333], [1.2, 0.823, 0.333], [1.3, 0.863, 0.333], [1.4, 0.904, 0.333], [1.5, 0.945, 0.333], [1.6, 0.986, 0.333], [1.7, 1.027, 0.333]], // Dec 11 2026 7 PM: a fully burnt string (120 crackers) also starts the bonus (1.6M-spin sims)
   // blaze (Rio Blaze Fireball slot): 5x4 + 50 lines since Dec 11 2026 night (Steve's video); base 0.568 x k, growing 8-row fireball hold & spin ~0.305, bonus ~1 in 190 (150k-spin sims)
   blaze: [[0.6, 0.6458, 0.305], [0.8, 0.7594, 0.305], [1.0, 0.8730, 0.305], [1.2, 0.9866, 0.305], [1.4, 1.1002, 0.305]],
   // gulf (Lord of the Gulf, Dec 11 2026): 243 ways, trident-strike free games ~45% of the return (400k-spin sims at k 0.8/1/1.2)
-  gulf: [[0.8, 0.8222, 0.378], [1.0, 1.0286, 0.4725], [1.2, 1.2337, 0.5669]],
+  gulf: [[0.8,0.6236,0.181],[1.0,0.7802,0.2263],[1.2,0.933,0.2712],[1.4,1.0951,0.3175],[1.6,1.2486,0.3622]], // Dec 19 2026: 50 lines (was 243 ways), 250k-spin sims
   dragon: [[0.95, 0.8182, 0.1808], [1.05, 0.8853, 0.1808], [1.15, 0.9524, 0.1808], [1.25, 1.0195, 0.1808], [1.35, 1.0866, 0.1808]],
   // roulette (Rio Fireball): [k, straight-up payback with the move, without]; k scales the fireball cash values. Outside bets pay fixed odds (97.3%).
   roulette: [[0.4,0.8167,0.1140],[0.6,0.8736,0.1709],[0.8,0.9306,0.2279],[1.0,0.9876,0.2849],[1.2,1.0446,0.3419],[1.4,1.1016,0.3989]], // grid bonus ~89x the chip at k=1 incl. boosters (40k-grid sims x3 k, linear in k)

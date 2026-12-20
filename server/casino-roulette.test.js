@@ -53,8 +53,9 @@ let pass = 0, fail = 0; const T = (n, f) => Promise.resolve().then(f).then(() =>
         b.rise.grown.forEach((v, c) => { if (!b.rise.hit.includes(c)) assert.strictEqual(F.st.h[c], v, 'other reels keep their height'); }); }
       else assert.deepStrictEqual(F.st.h, b.rise.grown); }
     assert.deepStrictEqual(Object.keys(seen).sort(), ['big', 'run', 'stampede']);
-    assert(runs >= 1 && grew >= runs); const w = g.evaluate([['BISON', 'BISON'], ['BISON'], ['BISON', 'A', 'BISON'], ['A'], ['A']], [[1, 1], [1], [1, 1, 1], [1], [1]], 100, false, 1);
-    assert.strictEqual(w.wins.find(x => x.s === 'BISON').ways, 4, 'ways multiply across uneven reels'); });
+    assert(runs >= 1 && grew >= runs); // Dec 19 2026: 50 lines on the bottom 4 rows of each reel (a grown reel's extra top rows don't count for lines)
+    const w = g.evaluate([['T', 'J', 'Q', 'BISON'], ['Q', 'Q', 'T', 'J', 'Q', 'BISON'], ['K', 'J', 'T', 'BISON'], ['A', 'A', 'A', 'A'], ['K', 'K', 'K', 'K']], [[1, 1, 1, 1], [1, 1, 1, 1, 1, 1], [1, 1, 1, 1], [1, 1, 1, 1], [1, 1, 1, 1]], 100, false, 1);
+    const bw = w.wins.find(x => x.s === 'BISON'); assert(bw && bw.n === 3 && bw.cells[1][1] === 5, 'a line across uneven reels uses each reel\'s bottom rows'); });
   await T('stampede gold route: heights saved per player and returned', async () => { const k = (await post('/casino/join', { name: 'RZ' })).j; await post('/casino/buyin', { t: k.t, amount: 50000 }); let last = null;
     for (let i = 0; i < 25; i++) { await new Promise(r => setTimeout(r, 260)); const x = await post('/casino/spin', { t: k.t, bet: 100, game: 'stampede' }); if (x.code === 409) { await new Promise(r => setTimeout(r, 400)); continue; } if (x.code !== 200) continue;
       assert(x.j.base.rise, 'rise info'); if (last && !x.j.run) assert.deepStrictEqual(x.j.base.rise.h, last, 'next spin starts at the saved heights'); last = x.j.base.rise.grown.map((v, c) => x.j.tops && x.j.tops.some(t => t.reel === c) ? 4 : v);

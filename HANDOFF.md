@@ -662,3 +662,14 @@ have two in a line and one movement from what's on the board makes it that's the
 - Same day, Steve: "The move down for the win bounces back up. No win" — his tab was opened before the deploy (old reel-move page,
   no row sent). /casino/skill now accepts a move without row when reel + way match (old pages), and every spin answer carries
   ui: UI_VER (2); the slot page reloads itself after the round when the server's ui is newer than its own UI.
+
+### 2026-12-19 — Up/down moves only; the 4 ways games are now 50-line games (Steve: "Wheels are moving left to right. Only up
+and down for the skill win." Then he picked: convert those to paylines; 50-line wins with no possible move pay without one.)
+- makeSkill: only swaps inside one reel (up/down). Ways games can't work with that (a symbol anywhere in a reel counts), so
+  Stampede Gold, Mustang Wilds, Sunset Ridge and Lord of the Gulf now pay 50 lines (def.lines 50, evalPaylines in makeGame):
+  LINES50_4 on the bottom 4 rows (Stampede's grown rows don't count for lines; growing a reel still wins the prize at its top),
+  LINES50 for Gulf's 3 rows. 2-5 of a kind from reel 1, WILD from reel 2 on, wild multipliers multiply the line.
+  lineScale keeps the base pay level (stampede 2.289, mustang 2.486, ridge 2.25, gulf 0.921 = ways/lines base ratio, 300k spins).
+- KTABS for those 4 re-measured (250k-spin sims, perfect skill / never). Move offered on 92-97% of their wins; dragon/blaze/fire
+  ~40-50% (rest pay without a move, Steve's call). evaluate.ways = true forces the old ways math (sims only).
+- UI_VER 3 so open slot pages reload. Tests: growing-reels test now checks a line across uneven reels. npm test green.

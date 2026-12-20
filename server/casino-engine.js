@@ -11,15 +11,15 @@ const NUDGE_MIN = 3; // a "Move the wheel" round only when the move is worth at 
 // SKILL RULE (Dec 10 2026, Steve: "need to move a reel for a win except in bonus"): a winning regular spin is shown ONE MOVE AWAY from
 // its result, and only the right move pays the line/way wins. Scatter pays, jackpot lines and bonuses never need a move.
 // Dec 19 2026 (Steve: "Only wins can come from what is on the board. If you have two in a line and one movement from what's on the
-// board makes it, that's the win, not off board. For all games."): the move is now ONE SYMBOL ON THE BOARD sliding one spot (left,
-// right, up or down) and trading places with its neighbour. Nothing comes in from above or below the reels any more: every symbol
+// board makes it, that's the win, not off board. For all games."; then "Only up and down for the skill win"): the move is now ONE SYMBOL
+// ON THE BOARD sliding one spot UP or DOWN in its reel and trading places with the symbol next to it. Nothing comes in from above or below the reels any more: every symbol
 // of the win is already showing. The board is shown with the two symbols traded, so the line is one short ("two in a line").
 // Coins, arrows and wilds never move; reels that turned all-wild are left alone. evalLines(grid, mult) -> {total, scat, wins, jack}.
 const STAY = x => x === 'COIN' || x === 'ARROW' || x === 'WILD';
 function makeSkill(def, W, evalLines) {
   return function skillize(r, res) { const sc = res.scat || 0, lw = res.total - sc; if (lw <= 0 || (res.jack && res.jack.length)) return null;
     const G = res.grid, NC = G.length, exp = res.expanded || [], win = new Set(); (res.wins || []).forEach(w => (w.cells || []).forEach(([c, row]) => win.add(c + ',' + row)));
-    const pairs = []; for (let c = 0; c < NC; c++) for (let row = 0; row < G[c].length; row++) { if (row + 1 < G[c].length) pairs.push([c, row, c, row + 1]); if (c + 1 < NC && row < G[c + 1].length) pairs.push([c, row, c + 1, row]); }
+    const pairs = []; for (let c = 0; c < NC; c++) for (let row = 0; row + 1 < G[c].length; row++) pairs.push([c, row, c, row + 1]); // up and down only, inside one reel (Dec 19 2026, Steve: "Only up and down for the skill win")
     for (let i = pairs.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [pairs[i], pairs[j]] = [pairs[j], pairs[i]]; }
     let best = null;
     for (const [c1, r1, c2, r2] of pairs) { const a = G[c1][r1], b = G[c2][r2]; if (a === b || STAY(a) || STAY(b) || exp.includes(c1) || exp.includes(c2)) continue;
@@ -52,7 +52,20 @@ function makeGame(def) {
     // the symbol just above and just below each reel's window (shown peeking in; the nudge skill round moves them in)
     out.above = W.map(w => pick(r, w)); out.below = W.map(w => pick(r, w)); return out;
   }
-  function evaluate(grid, mult, bet, free, k) { k = k || 1;
+  // PAYLINES (Dec 19 2026, Steve: "Only up and down for the skill win" -> the 4 ways games become 50-line games, so sliding a symbol
+  // up or down in its reel can make or break a win). def.lines: 50 lines on the bottom NR rows of each reel (taller growing reels:
+  // the rows above don't count for lines); wins left to right from reel 1, WILD substitutes from reel 2 on and its multiplier
+  // multiplies the line. Pay = PAY[s][n-2] x bet x k x def.lineScale (lineScale keeps each game's pay level). Scatter rules unchanged.
+  function evalPaylines(grid, mult, bet, free, k) { const LN = NR === 3 ? LINES50 : LINES50_4, LS = def.lineScale || 1, wins = []; let total = 0;
+    LN.forEach((ln, li) => { let s = null, n = 0, mw = 1; const cells = [];
+      for (let c = 0; c < 5; c++) { const row = grid[c].length - NR + ln[c], g = grid[c][row]; if (g === 'COIN' || g === 'ARROW') break;
+        if (g === 'WILD' && c > 0) { n++; mw *= mult[c][row] || 1; cells.push([c, row]); continue; } if (s === null) { if (g === 'WILD') break; s = g; n++; cells.push([c, row]); continue; } if (g === s) { n++; cells.push([c, row]); } else break; }
+      if (!s || n < 2 || !PAY[s]) return; const p = PAY[s][n - 2]; if (!(p > 0)) return; const win = Math.round(p * bet * mw * k * LS); if (win > 0) { wins.push({ s, n, ways: 1, mult: mw, win, line: li, cells }); total += win; } });
+    const coins = grid.reduce((a, col) => a + col.filter(x => x === 'COIN').length, 0); let fg = 0, scat = 0;
+    if (free) fg = RETRIG[Math.min(5, coins)] || 0; else if (coins >= 3) { const sc = SCAT[Math.min(5, coins)]; scat = Math.round(sc[0] * bet * k); fg = sc[1]; }
+    if (free && coins >= 3) scat = Math.round(SCAT[Math.min(5, coins)][0] * bet * k);
+    total += scat; return { grid, mult, wins, scat, coins, fg, total }; }
+  function evaluate(grid, mult, bet, free, k) { k = k || 1; if (def.lines && !evaluate.ways) return evalPaylines(grid, mult, bet, free, k);
     const wins = []; let total = 0;
     for (const s of Object.keys(PAY)) { let ways = 1, mw = 1, n = 0; const cells = [];
       for (let c = 0; c < 5; c++) { let cnt = 0, mm = 0; for (let row = 0; row < grid[c].length; row++) { const g = grid[c][row]; if (g === s || (g === 'WILD' && c > 0)) { cnt++; mm += mult[c][row]; cells.push([c, row]); } }
@@ -142,7 +155,7 @@ function makeGame(def) {
   function rtpRise(n, seed, k, skilled) { const r = rng(seed || 99); let paid = 0, won = 0, base = 0, free = 0, run = 0, runs = 0, holds = 0, st = null; const tc = {};
     for (let i = 0; i < n; i++) { const p = playRise(r, 100, k, skilled, st); st = p.st; paid += 100; won += p.won; base += p.base; free += p.free; run += p.run; runs += p.runs; if (p.fg) holds++; p.tops.forEach(t => { tc[t.t] = (tc[t.t] || 0) + 1; }); }
     return { rtp: won / paid, base: base / paid, free: free / paid, run: run / paid, runEvery: n / Math.max(1, runs), holdEvery: n / Math.max(1, holds), every: Object.fromEntries(Object.entries(tc).map(([t, v]) => [t, Math.round(n / v)])) }; }
-  return Object.assign({ id: def.id, name: def.name, PAY, SCAT, RETRIG, W, spin, evaluate, nudge, shifted, feature, hold, play, rtp, skillize }, RS ? { rise: RS, spinRise, featureRise, playRise, rtpRise } : {});
+  return Object.assign({ id: def.id, name: def.name, def, PAY, SCAT, RETRIG, W, spin, evaluate, nudge, shifted, feature, hold, play, rtp, skillize }, RS ? { rise: RS, spinRise, featureRise, playRise, rtpRise } : {});
 }
 
 const HOLD = { P: 0.035, PM: 0.012, MARK0: 1, PX: 0.04, GRAND: 1000, JP: { mini: 10, minor: 25, major: 100 },
@@ -153,21 +166,21 @@ const HOLD = { P: 0.035, PM: 0.012, MARK0: 1, PX: 0.04, GRAND: 1000, JP: { mini:
 // cash (x bet), MINOR 25x, MAJOR 100x, or 8/12/15 free games where every wild carries 3x or 5x.
 const WHEEL = [{ t: 'cash', x: 5, w: 10 }, { t: 'fg', n: 8, w: 13 }, { t: 'cash', x: 10, w: 12 }, { t: 'minor', x: 25, w: 4 }, { t: 'cash', x: 15, w: 9 }, { t: 'fg', n: 12, w: 7 },
   { t: 'cash', x: 8, w: 12 }, { t: 'major', x: 100, w: 0.7 }, { t: 'cash', x: 20, w: 7 }, { t: 'fg', n: 15, w: 4 }, { t: 'cash', x: 12, w: 10 }, { t: 'cash', x: 50, w: 2.2 }];
-const STAMPEDE = { id: 'stampede', hold: HOLD, name: 'Stampede Gold', multFree: [2, 3], rise: { MIN: 4, MAX: 7, REELS: [1, 2, 3], KRUN: 1.6,
+const STAMPEDE = { id: 'stampede', hold: HOLD, name: 'Stampede Gold', lines: 50, lineScale: 2.289, /* Dec 19 2026: 50 lines (was ways) */ multFree: [2, 3], rise: { MIN: 4, MAX: 7, REELS: [1, 2, 3], KRUN: 1.6,
     TOP: { 1: { t: 'stampede', name: 'STAMPEDE', x: { 25: 5, 40: 4, 55: 3, 80: 2, 120: 1 } }, 2: { t: 'run', name: 'FREE GAMES', n: 8 }, 3: { t: 'big', name: 'BIG STAMPEDE', x: { 60: 5, 90: 4, 140: 3, 240: 1.5, 500: 0.5 } } } },
   PAY: { BISON: [0.2, 0.8, 2, 6], EAGLE: [0, 0.48, 1.2, 4], COUGAR: [0, 0.4, 1, 3], WOLF: [0, 0.32, 0.8, 2], ELK: [0, 0.24, 0.6, 1.6],
     A: [0, 0.16, 0.4, 1], K: [0, 0.16, 0.4, 1], Q: [0, 0.08, 0.24, 0.6], J: [0, 0.08, 0.24, 0.6], T: [0, 0.08, 0.2, 0.4], N: [0, 0.08, 0.2, 0.4] },
   SCAT: { 3: [2, 8], 4: [10, 15], 5: [50, 20] }, RETRIG: { 2: 5, 3: 8, 4: 15, 5: 20 },
   W: [0, 1, 2, 3, 4].map(c => Object.assign({ BISON: 6, EAGLE: 5, COUGAR: 6, WOLF: 7, ELK: 8, A: 10, K: 10, Q: 11, J: 11, T: 12, N: 12 }, c >= 1 && c <= 3 ? { WILD: 6 } : {}, { COIN: 2.0 }, c >= 1 && c <= 3 ? { ARROW: 0.32 } : {})) }; // arrows land on the middle three reels only
 STAMPEDE.WF = STAMPEDE.W.map(w => { const x = Object.assign({}, w); delete x.ARROW; return x; }); // no arrows in free games or the Stampede Run
-const MUSTANG = { id: 'mustang', name: 'Mustang Wilds', expand: true,
+const MUSTANG = { id: 'mustang', name: 'Mustang Wilds', lines: 50, lineScale: 2.486, /* Dec 19 2026: 50 lines (was ways) */ expand: true,
   PAY: { STALLION: [0.2, 1, 2.5, 8], PALOMINO: [0, 0.6, 1.5, 5], HAT: [0, 0.4, 1, 3], BOOTS: [0, 0.32, 0.8, 2.4], LASSO: [0, 0.24, 0.6, 1.6],
     A: [0, 0.16, 0.4, 1], K: [0, 0.16, 0.4, 1], Q: [0, 0.08, 0.24, 0.6], J: [0, 0.08, 0.24, 0.6], T: [0, 0.08, 0.2, 0.4] },
   SCAT: { 3: [2, 7], 4: [8, 10], 5: [40, 12] }, RETRIG: { 3: 4, 4: 6, 5: 8 },
   W: [0, 1, 2, 3, 4].map(c => Object.assign({ STALLION: 5, PALOMINO: 6, HAT: 7, BOOTS: 8, LASSO: 9, A: 11, K: 11, Q: 12, J: 12, T: 13 }, c >= 1 && c <= 3 ? { WILD: 0.75 } : {}, { COIN: 2.4 })) };
 
 // Sunset Ridge Wilds: every WILD carries a multiplier, 2x or 3x in the base game and 3x or 5x in free games (they multiply together on a way)
-const RIDGE = { id: 'ridge', wheel: WHEEL, name: 'RGV Sunset Ridge Wilds', multBase: [2, 3], multFree: [3, 5], multP: 0.7,
+const RIDGE = { id: 'ridge', wheel: WHEEL, name: 'RGV Sunset Ridge Wilds', lines: 50, lineScale: 2.25, /* Dec 19 2026: 50 lines (was ways) */ multBase: [2, 3], multFree: [3, 5], multP: 0.7,
   PAY: { BULL: [0.2, 0.8, 2, 6], BEAR: [0, 0.48, 1.2, 4], RAM: [0, 0.4, 1, 3], MOOSE: [0, 0.32, 0.8, 2], LYNX: [0, 0.24, 0.6, 1.6],
     A: [0, 0.16, 0.4, 1], K: [0, 0.16, 0.4, 1], Q: [0, 0.08, 0.24, 0.6], J: [0, 0.08, 0.24, 0.6], T: [0, 0.08, 0.2, 0.4] },
   SCAT: { 3: [2, 8], 4: [10, 12], 5: [50, 15] }, RETRIG: { 3: 5, 4: 8, 5: 10 },
@@ -175,7 +188,7 @@ const RIDGE = { id: 'ridge', wheel: WHEEL, name: 'RGV Sunset Ridge Wilds', multB
 RIDGE.WF = RIDGE.W.map(w => w.WILD ? Object.assign({}, w, { WILD: w.WILD * 3.5 }) : w); // free games: many more multiplier wilds
 // LORD OF THE GULF (Dec 11 2026, Steve's video of an underwater sea-god slot: "can you make a game this good?"). Our own god, name and art.
 // 5x3, 243 ways. 3+ sunken temples pay and start free games; in every free game the sea god's TRIDENT STRIKE turns 1-3 of reels 2-5 fully WILD.
-const GULF = { id: 'gulf', name: 'Lord of the Gulf', rows: 3, strike: { 1: 72, 2: 24, 3: 4 },
+const GULF = { id: 'gulf', name: 'Lord of the Gulf', lines: 50, lineScale: 0.921, /* Dec 19 2026: 50 lines (was ways) */ rows: 3, strike: { 1: 72, 2: 24, 3: 4 },
   PAY: { SEAHORSE: [0.32, 1.6, 4, 12.8], GALLEON: [0, 0.96, 2.4, 8], AMPHORA: [0, 0.64, 1.6, 4.8], HELMET: [0, 0.512, 1.28, 3.84],
     SCALLOP: [0, 0.256, 0.64, 1.6], CONCH: [0, 0.256, 0.64, 1.6], NAUTILUS: [0, 0.128, 0.384, 0.96], STARFISH: [0, 0.128, 0.384, 0.96] },
   SCAT: { 3: [2, 8], 4: [8, 10], 5: [40, 12] }, RETRIG: { 3: 5, 4: 8, 5: 10 },
