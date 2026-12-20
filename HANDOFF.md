@@ -630,3 +630,6 @@ Found with the new `tools/swing-check.js` (real trackball strokes through the ga
 - GET /casino/cash/news?t= -> {player, landed: credited money-in rows, waiting: open deposits}. Read-only, no geo check.
 - Test: server/casino-push.test.js (12), in npm test.
 - Client: RIO-SHOWDOWN slots_site/cashwatch.js on every casino page.
+
+### 2026-12-19 — Roulette renamed: Rio Fireball -> Frontier Roulette (Steve: "Change frontier fireball to frontier roulette")
+- casino.js gameName('roulette') and the jackpot alert now say Frontier Roulette (My Apps activity). Engine unchanged.

@@ -202,7 +202,7 @@ function createCasino(o) {
   // every money move and new player is reported to My Apps (/api/v1/casino-event, same shared key), which writes Activity and pushes his phone.
   // Fire-and-forget: a slow or down My Apps never slows a spin. Off when MYAPPS_URL is empty (tests) unless running on Render.
   const MYAPPS = env.MYAPPS_URL !== undefined ? String(env.MYAPPS_URL || '') : (process.env.RENDER ? 'https://my-apps-management.onrender.com' : '');
-  const $d = c => '$' + (c / 100).toFixed(2), gameName = g => g === 'roulette' ? 'Rio Fireball' : g === 'holdem' ? "Frontier Hold'em (house players)" : g === 'bj' || g === 'blackjack' ? 'Frontier 21 Blackjack' : (E.games[g] || {}).name || g;
+  const $d = c => '$' + (c / 100).toFixed(2), gameName = g => g === 'roulette' ? 'Frontier Roulette' : g === 'holdem' ? "Frontier Hold'em (house players)" : g === 'bj' || g === 'blackjack' ? 'Frontier 21 Blackjack' : (E.games[g] || {}).name || g;
   const tell = (type, title, detail, key) => { if (!MYAPPS || !env.CASINO_KEY || !o.fetch && typeof fetch === 'undefined') return;
     try { (o.fetch || fetch)(MYAPPS.replace(/\/$/, '') + '/api/v1/casino-event', { method: 'POST', headers: { 'content-type': 'application/json', 'x-casino-key': env.CASINO_KEY },
       body: JSON.stringify({ type, title: String(title).slice(0, 80), detail: String(detail || '').slice(0, 160), key: key || undefined }), signal: AbortSignal.timeout(6000) }).catch(() => {}); } catch (e) {} };
@@ -499,7 +499,7 @@ function createCasino(o) {
           Object.assign(pools, D.P); for (const x in JP_RATE) pools[x] += tot * JP_RATE[x];
           if (D.hits.length || now - lastSave > 5000) { lastSave = now; await db.setCfg(Object.assign({}, settings, { jp, jpc })); }
           const won = D.fire; let p = p1; if (won > 0) p = await db.add(t, { balance: won, won });
-          for (const j of D.hits) { await db.log(p.id, 'jackpot-' + j.pot, j.amount, p.balance, { bet: tot, game: 'roulette' }); tell('jackpot', `${p.name} won the ${j.pot.toUpperCase()} ${$d(j.amount)} in Rio Fireball`, isCash ? 'Real cash' : 'Play money'); }
+          for (const j of D.hits) { await db.log(p.id, 'jackpot-' + j.pot, j.amount, p.balance, { bet: tot, game: 'roulette' }); tell('jackpot', `${p.name} won the ${j.pot.toUpperCase()} ${$d(j.amount)} in Frontier Roulette`, isCash ? 'Real cash' : 'Play money'); }
           await db.gameAdd(gkey, { bet: tot, won, spins: 1 });
           const rbon = [R0.fire ? 'fireball' : null, D.link ? 'link-' + D.link.pot : null].filter(Boolean).join(', ') || null;
           let sid = null; try { sid = await db.spinAdd({ player_id: p.id, game: 'roulette', mode: isCash ? 'cash' : 'play', bet: tot, won, gain: SK ? R0.base : 0, bonus: rbon, balance_after: p.balance }); } catch (e) { console.error('spin log', e.message); }
