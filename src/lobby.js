@@ -171,7 +171,8 @@ export function createLobby(o) {
     draw(pending);
     ensureNet().connect().then(() => L.net.status(list.map(g => ({ code: g.code, token: g.token })))).then(rows => {
       if (L.stage !== 'games') return;
-      rows.forEach(r => { if (r.ok) upsert(r.code, null, { title: r.title }); });
+      let fresh = 0; rows.forEach(r => { if (r.ok) upsert(r.code, null, { title: r.title }); if (r.ok && r.next && !list.some(g => g.code === r.next.code)) { upsert(r.next.code, r.next.token, { title: r.title }); fresh++; } }); // a rematch someone started shows up here too
+      if (fresh && !L.rematchListed) { L.rematchListed = true; return myGames('A new game with the same players is waiting'); } L.rematchListed = false;
       draw(rows); setBadge(rows);
     }, () => { if (L.stage === 'games') el.querySelector('.msg').textContent = "Can't reach the game server — try again in a minute"; });
   }
@@ -355,9 +356,22 @@ export function createLobby(o) {
     net.onError(e => { if (e.code === 'replaced' && L.inMatch) { L.inMatch = false; status('This game was opened on another screen'); } });
     net.onStatus(s => status(s === 'reconnecting' && L.inMatch ? 'Reconnecting…' : null));
     net.onShot(m => { if (net.info.code) setSeen(net.info.code, m.n + 1); });
+    // PLAY AGAIN (Dec 19 2026, Steve: "Play again is not recreating"): this lobby is a rematch (same course), or another player started one
+    net.onRematch(m => { if (m.t === 'rematchInfo') { if (m.opts && m.opts.course) setCourse(net.info.code, m.opts.course); return; }
+      upsert(m.code, m.token, { title: m.title }); if (L.stage === 'lobby' || L.stage === 'rematch') return; rematchOffer(m); });
     net.onCancelled(m => { const r = m.room, mine = net.info.code === r.code; if (!mine) return; const msg = cancelledMsg(r); if (L.inMatch) { exit(); o.home(); } L.room = null; myGames(msg); });
   }
   function joined(m, fresh) { L.room = m.room; remember(); if (fresh) return afterJoin(); lobbyScreen(); }
+  function setCourse(code, course) { try { const c = JSON.parse(localStorage.getItem('lsl-courses') || '{}'); c[code] = course; localStorage.setItem('lsl-courses', JSON.stringify(c)); } catch (e) {} }
+  // PLAY AGAIN from the final card: new game, same players, same name, mode and course. The first to tap hosts; the rest are seated already.
+  function rematch() { const n = L.net, crs = L.lastCourse; if (!n || !n.info.token) return myGames();
+    L.inMatch = false; L.stage = 'rematch'; hideMatchBits(); sheet('<h2>PLAY AGAIN</h2><div class="tip1">Setting up the new game with the same players…</div><div class="msg"></div>', () => myGames());
+    n.rematch().then(m => { if (crs && !(JSON.parse(localStorage.getItem('lsl-courses') || '{}')[m.room.code])) setCourse(m.room.code, crs); joined(m, false); }, e => myGames(e.message || 'Could not start a new game')); }
+  function rematchOffer(m) { if (L.inMatch && L.stage === 'match') { /* offer over the final card */ }
+    const el = sheet(`<h2>PLAY AGAIN?</h2><div class="tip1">${esc(m.by || 'A player')} started a new game of <b>${esc(m.title || 'this game')}</b> with the same players.</div><div class="msg"></div>
+      <button class="btn" data-a="go">JOIN</button><button class="btn alt" data-a="no">NOT NOW</button>`, () => myGames());
+    el.querySelector('[data-a=no]').onclick = () => { el.remove(); L.stage = L.inMatch ? 'match' : L.stage; };
+    el.querySelector('[data-a=go]').onclick = () => { L.inMatch = false; hideMatchBits(); o.home && o.home(); ensureNet().resume(m.code, m.token).then(r => joined(r, false), e => myGames(e.message)); }; }
   // ---------------------------------------------------------------- in-match bits
   let bar = null, pill = null, barT = null, gbtn = null;
   function hideMatchBits() { L.waitSeat = null; banner(); status(null); }
@@ -419,7 +433,7 @@ export function createLobby(o) {
   if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', e => { const d = e.data || {}; if (d.type === 'lsl-open' && d.code) { takePending(); openCode(d.code); } });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkPending(); });
   return {
-    open() { return myGames(); },
+    open() { return myGames(); }, rematch() { return rematch(); }, set course(c) { L.lastCourse = c; },
     isHost: () => !!(L.room && L.net && L.net.info.seat === L.room.host), wagers: back => wagerScreen(back), cancel: () => L.net && L.net.cancel().catch(() => {}),
     exit, boot, badge,
     wait(seat) { L.waitSeat = seat; banner(); },

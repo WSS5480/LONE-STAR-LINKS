@@ -61,7 +61,7 @@
   // Drops reconnect by themselves (resume with the seat token) and the server answers with a full sync.
   function ws(base, o) {
     o = o || {}; var WS = o.WebSocket || (root && root.WebSocket) || (typeof WebSocket !== 'undefined' ? WebSocket : null), url = wsUrl(base, o.game);
-    var sock = null, closed = false, wait = null, tries = 0, pingT = null, calls = {}, callN = 0, leftFn = null, H = { shot: [], presence: [], room: [], start: [], sync: [], error: [], status: [], cancelled: [] };
+    var sock = null, closed = false, wait = null, tries = 0, pingT = null, calls = {}, callN = 0, leftFn = null, H = { shot: [], presence: [], room: [], start: [], sync: [], error: [], status: [], cancelled: [], rematch: [] };
     var info = { code: null, seat: null, token: null, room: null }, lastRx = Date.now(), probe = null;
     // a phone that was in the background (or lost signal) can hold a socket that looks open but is dead: nothing arrives and nothing it sends
     // gets through. Drop it ourselves and reconnect + resume (the server answers with a full sync) instead of waiting for TCP to give up.
@@ -92,6 +92,7 @@
       if (m.t === 'sync') { emit('sync', m); emit('room', m.room); return; }
       if (m.t === 'cancelled') { emit('room', m.room); emit('cancelled', m); return; }
       if ((m.t === 'status' || m.t === 'peek') && calls[m.id]) { var c = calls[m.id]; delete calls[m.id]; c(m); return; }
+      if (m.t === 'rematch' || m.t === 'rematchInfo') { emit('rematch', m); return; } // PLAY AGAIN (Dec 19 2026): a new game with the same players is waiting / this lobby is a rematch
       if (m.t === 'left') { if (leftFn) { var lf = leftFn; leftFn = null; lf(); } return; }
     }
     function ask(m) {
@@ -116,6 +117,7 @@
       wager: function (w) { return tx(Object.assign({ t: 'wager' }, w)) ? Promise.resolve() : Promise.reject(new Error('offline')); },
       cancel: function () { return tx({ t: 'cancel' }) ? Promise.resolve() : Promise.reject(new Error('offline')); },
       onCancelled: function (f) { H.cancelled.push(f); },
+      rematch: function () { closed = false; return ask({ t: 'rematch' }); }, onRematch: function (f) { H.rematch.push(f); },
       reclaim: function (code, seat) { closed = false; return ask({ t: 'reclaim', code: String(code).toUpperCase(), seat: seat }); },
       start: function (opts) { return tx({ t: 'start', opts: opts || {} }) ? Promise.resolve() : Promise.reject(new Error('offline')); },
       sendShot: function (input) { var inp = Object.assign({}, input), n = inp.n; delete inp.n; return tx({ t: 'shot', n: n, input: inp }) ? Promise.resolve() : Promise.reject(new Error('offline')); },

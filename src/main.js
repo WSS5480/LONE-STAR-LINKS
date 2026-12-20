@@ -84,7 +84,7 @@ function go(k, cfg) {
   if (k === 'solo') { A.mk = G.mcourseKey(cfg) || A.mk || 'resaca'; A.cfg = { players: [{ name: 'You', color: G.COLORS[0] }], opts: { ctp: false }, course: A.mk }; let done = false; try { done = localStorage.getItem('lsl-practiced') === '1'; } catch (e) {} if (!done && !QS.has('nopractice')) return practice(); return startMatch(A.cfg); }
   if (k === 'start') return startMatch(cfg || A.cfg);
   if (k === 'exitGame') { U.show(null); if (A.online) { lobby.exit(); A.online = null; title(); return lobby.open(); } const pk = A.cfg && G.pcourseKey(A.cfg.course); return pk ? go('puttCourse', pk) : title(); }
-  if (k === 'again') { if (A.online) { lobby.exit(); A.online = null; title(); return lobby.open(); } return startMatch(A.cfg); }
+  if (k === 'again') { if (A.online) { lobby.course = A.online.course || (A.s && A.s.course) || null; A.online = null; title(); return lobby.rematch(); } return startMatch(A.cfg); } // Dec 19 2026: online PLAY AGAIN makes the same game again
   if (k === 'history') { if (A.online) { lobby.exit(); A.online = null; } if (A.mode !== 'title') title(); A.mode = 'title'; return U.history(histLoad(), () => title()); }
   if (k === 'online') { window.LSL_COURSE = A.mk || 'resaca'; return lobby.open(); }
   if (k === 'puttMenu') { if (A.online) { lobby.exit(); A.online = null; } if (A.mode !== 'title') title(); A.mode = 'title'; return U.puttMenu(); }

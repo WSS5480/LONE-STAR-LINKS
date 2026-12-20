@@ -678,3 +678,14 @@ and down for the skill win." Then he picked: convert those to paylines; 50-line 
 - settings.rtpGame {game: 0.80..0.99}; k(g) uses rtpOf(g) = rtpGame[g] || settings.rtp (slots + roulette). POST
   /casino/admin/settings {rtpGame: {g: v|null}} (null = back to the casino setting), can go with rtp in one save.
   server/casino-rtpgame.test.js (7), in npm test. My Apps build .67 has the per-game pickers.
+
+### 2026-12-19 — Online PLAY AGAIN makes the same game again (Steve, My Games screenshot: "Play again is not recreating")
+- Before: PLAY AGAIN on the final card of an online game just opened My Games.
+- rooms.js 'rematch' (over games only): first tap makes a new lobby with the same title, mode and players (fresh seat tokens),
+  the tapper hosts; old room keeps next/nextTok/nextBy; new room keeps prev/prevOpts. Later taps join that same new game.
+  Players on the final card get {t:'rematch', code, token, by}; closed phones get a push "X wants to play again"; opening the
+  old game sends the offer; My Games status carries next:{code, token} so the new game shows up there. The new lobby sends
+  {t:'rematchInfo', opts} so the course is kept (lsl-courses). Works for golf and Gulf Siege (same rooms).
+- net.js rematch()/onRematch; lobby.js rematch(), rematchOffer(); main.js 'again' online -> lobby.rematch().
+- server/rematch.test.js (12) in npm test; browser check: finished game -> PLAY AGAIN -> lobby with both players; the other
+  player sees "A new game with the same players is waiting" in My Games and lands in the lobby.

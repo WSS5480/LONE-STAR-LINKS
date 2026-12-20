@@ -84,7 +84,7 @@ function createRooms(cfg) {
   function broadcast(room, m) { room.seats.forEach(s => send(s.conn, m)); }
   function presence(room) { broadcast(room, { t: 'room', room: view(room) }); }
   function persistable(room) {
-    return { game: room.game, code: room.code, title: room.title, mode: room.mode, phase: room.phase, host: room.host, o: room.o, state: room.state, deadline: room.deadline, createdAt: room.createdAt, touchedAt: room.touchedAt, wagers: room.wagers || [], wid: room.wid || 0, cancelledBy: room.cancelledBy || null,
+    return { game: room.game, code: room.code, title: room.title, mode: room.mode, phase: room.phase, host: room.host, o: room.o, state: room.state, deadline: room.deadline, createdAt: room.createdAt, touchedAt: room.touchedAt, wagers: room.wagers || [], wid: room.wid || 0, cancelledBy: room.cancelledBy || null, next: room.next || null, nextTok: room.nextTok || null, nextBy: room.nextBy || null, prevOpts: room.prevOpts || null, prev: room.prev || null,
       seats: room.seats.map(s => ({ name: s.name, color: s.color, token: s.token, lastSeen: s.lastSeen, left: !!s.left })) };
   }
   function persist(room) { room.updatedAt = now(); room.touchedAt = now(); const data = persistable(room); return later(() => store.putRoom(GAME, room.code, data)); }
@@ -178,7 +178,28 @@ function createRooms(cfg) {
     if (room.phase === 'play' && room.mode === 'live' && room.state.turn === seat) room.deadline = Math.max(room.deadline || 0, now() + Math.min(T.turnMs, 30e3));
     send(conn, { t: 'joined', code: room.code, seat, token: room.seats[seat].token, room: view(room), resumed: true });
     if (room.phase !== 'lobby') send(conn, { t: 'sync', o: room.o, state: room.state, room: view(room) });
+    if (room.phase === 'lobby' && room.prevOpts) send(conn, { t: 'rematchInfo', opts: room.prevOpts, prev: room.prev });
+    else rematchOffer(room, seat, conn);
     presence(room); return room;
+  }
+  // PLAY AGAIN (Dec 19 2026, Steve: "Play again is not recreating"): the finished game makes a new game with the same players, name,
+  // mode and course. The first player to tap PLAY AGAIN hosts it; every other player is already seated (new seat tokens) and is told
+  // (live message if they're on, a phone alert if not, and My Games picks it up). Tapping PLAY AGAIN after someone else did joins that one.
+  function rematchOffer(room, seat, conn) { if (room.phase === 'over' && room.next && room.nextTok && room.nextTok[seat]) send(conn, { t: 'rematch', code: room.next, token: room.nextTok[seat], by: room.nextBy || null, title: room.title }); }
+  async function rematch(conn) {
+    const at = seatOf(conn); if (!at) return err(conn, 'nope', 'You are not in a game.');
+    const { room, seat } = at; if (room.phase !== 'over') return err(conn, 'nope', 'That game is not finished yet.');
+    if (room.next && room.nextTok && room.nextTok[seat]) { const nr = await getRoom(room.next);
+      if (nr && nr.phase !== 'cancelled') return resume(conn, { code: nr.code, token: room.nextTok[seat] }); }
+    const code = await newCode(), keep = room.seats.map((s0, i) => i).filter(i => !room.seats[i].left), tok = {};
+    const nr = { game: GAME, code, title: room.title, mode: room.mode, phase: 'lobby', host: 0, seats: [], o: null, state: null, deadline: null, createdAt: now(), updatedAt: now(), touchedAt: now(),
+      prev: room.code, prevOpts: room.o && room.o.opts ? room.o.opts : null };
+    keep.forEach(i => { const s0 = room.seats[i]; const t = newToken(); tok[i] = t; nr.seats.push({ name: s0.name, color: s0.color, token: t, conn: null, lastSeen: 0 }); });
+    nr.host = keep.indexOf(seat); room.next = code; room.nextTok = tok; room.nextBy = room.seats[seat].name;
+    live.set(code, nr); await persist(nr); await persist(room);
+    room.seats.forEach((s0, i) => { if (i !== seat && s0.conn && tok[i]) send(s0.conn, { t: 'rematch', code, token: tok[i], by: room.seats[seat].name, title: room.title }); });
+    notify(room, keep.filter(i => i !== seat), { kind: 'rematch', title: room.title, body: room.seats[seat].name + ' wants to play again — tap to join' });
+    return resume(conn, { code, token: tok[seat] });
   }
   // a player who lost their token (another browser, cleared storage, the invite opened in a different app) takes their seat back by name;
   // only when that seat isn't open on any screen right now, and never a seat that left the game
@@ -305,6 +326,7 @@ function createRooms(cfg) {
       const st = d.state, standings = d.phase === 'over' && st ? E.standings(st) : null;
       out.push({ code: d.code, ok: true, title: d.title || 'Game ' + d.code, mode: d.mode || 'live', phase: d.phase, host: d.host, you: seat,
         players: d.seats.map((s, i) => ({ seat: i, name: s.name, color: s.color, left: !!s.left })), turn: d.phase === 'play' && st ? st.turn : null,
+        next: d.next && d.nextTok && d.nextTok[seat] ? { code: d.next, token: d.nextTok[seat] } : null,
         ...E.card(st), winner: standings ? standings[0].p : null });
     }
     send(conn, { t: 'status', id: m.id, games: out });
@@ -346,6 +368,7 @@ function createRooms(cfg) {
         case 'start': return await start(conn, m);
         case 'shot': return await shot(conn, m);
         case 'leave': return await leave(conn);
+        case 'rematch': return await rematch(conn);
         case 'status': return await status(conn, m);
         case 'peek': return await peek(conn, m);
         case 'push': return await pushSub(conn, m);
