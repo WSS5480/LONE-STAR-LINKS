@@ -96,7 +96,7 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   ok((await get('/casino/admin/cash', K)).rows.find(x => x.code === d1.row.code).status === 'canceled', 'replaced deposit is canceled in the log'); const d1b = d3;
   await post('/casino/admin/cash/act', { id: d1b.row.id, action: 'credit', received: d1b.row.amount }, K);
   let minHouse = 0; for (let i = 0; i < 120; i++) { const r = await post('/casino/spin', at({ bet: 500, game: ['stampede', 'mustang', 'ridge', 'reef'][i % 4] })); if (r.status === 429) { await new Promise(z => setTimeout(z, 260)); continue; } if (r.status) break;
-    if (r.skill) { for (const dir of ['up', 'down']) { const a = await post('/casino/skill', at({ reel: r.skill.reel, dir })); if (a.hit) break; } }
+    if (r.skill) await post('/casino/skill', at({ reel: r.skill.reel, row: r.skill.row, dir: r.skill.dir }));
     const sm = await get('/casino/admin/summary', K); minHouse = Math.min(minHouse, sm.cashBooks.totals.house); await new Promise(z => setTimeout(z, 255)); }
   const sm = await get('/casino/admin/summary', K); ok(minHouse >= 0 && sm.cashBooks.totals.bet > 0, 'cash house never went negative (' + minHouse + ')');
   ok(sm.totals.bet === 0 && sm.games.every(g => !g.game.startsWith('cash')) && sm.cashBooks.games.length > 0, 'play and cash books kept apart');

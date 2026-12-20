@@ -647,3 +647,15 @@ until all lines break from a fish. 5 lines to start. Make fish swim also here")
   order {line, lane, kind, v, caught, pot?}; result also has lines: 5. FISH_CATCH (exact, with the cap) = 5.00 fish on average,
   same as the old 5 hooked fish, so FISH_COST / payback is unchanged (0.0976 x bet per spin).
 - casino-link.test.js checks: 5 breaks, each line once, no bite on a broken line, breakers pay nothing. npm test all green.
+
+### 2026-12-19 — Skill move is now a slide ON the board, every slot (Steve: "Only wins can come from what is on the board. If you
+have two in a line and one movement from what's on the board makes it that's the win not off board. For all games.")
+- Before: the win's reel was shown one row off and moving it pulled a winning symbol in from above/below the window (measured:
+  that happened on 50-95% of skill rounds depending on the game).
+- casino-engine.js makeSkill: the board is shown with two neighbouring symbols traded (one of them sits in the win). The move =
+  slide that symbol one spot (up/down/left/right) back. Every symbol of the win is on the board. Coins, arrows, wilds and
+  all-wild reels never move; jackpot lines are never made by a move. Returns {reel, row, dir, to, gain, final}.
+  A move exists on 93-97% of ways/3x3 wins and 65-69% of 50-line wins (dragon/blaze/fire); the rest pay without a move
+  (same as before when no move existed). Perfect-skill payback unchanged; the "never skill" payback is a bit higher than KTAB says.
+- casino.js: pending moves [[reel, dir, row]], spin answer skill {secs, reel, row, dir, to}, /casino/skill {t, reel, row, dir};
+  roulette's ball move unchanged (no row). Resume info includes row/to. Tests updated; npm test all green.

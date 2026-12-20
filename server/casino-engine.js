@@ -8,29 +8,34 @@ function rng(seed) { let s = (seed >>> 0) || 7; return () => { s ^= s << 13; s >
 function pick(r, w) { let t = 0; for (const k in w) t += w[k]; let x = r() * t; for (const k in w) { x -= w[k]; if (x < 0) return k; } return Object.keys(w)[0]; }
 const NUDGE_MIN = 3; // a "Move the wheel" round only when the move is worth at least 3x the bet
 
-// SKILL RULE (Dec 10 2026, Steve: "need to move a reel for a win except in bonus"): a winning regular spin is shown ONE CLICK AWAY from
-// its result. The player must move the named reel the right way (up or down) to land it; only then do the line/way wins pay.
-// Scatter pays, jackpot lines and bonuses never need a move. evalLines(grid, mult) -> {total, scat, wins}; W = the reel weights.
+// SKILL RULE (Dec 10 2026, Steve: "need to move a reel for a win except in bonus"): a winning regular spin is shown ONE MOVE AWAY from
+// its result, and only the right move pays the line/way wins. Scatter pays, jackpot lines and bonuses never need a move.
+// Dec 19 2026 (Steve: "Only wins can come from what is on the board. If you have two in a line and one movement from what's on the
+// board makes it, that's the win, not off board. For all games."): the move is now ONE SYMBOL ON THE BOARD sliding one spot (left,
+// right, up or down) and trading places with its neighbour. Nothing comes in from above or below the reels any more: every symbol
+// of the win is already showing. The board is shown with the two symbols traded, so the line is one short ("two in a line").
+// Coins, arrows and wilds never move; reels that turned all-wild are left alone. evalLines(grid, mult) -> {total, scat, wins, jack}.
+const STAY = x => x === 'COIN' || x === 'ARROW' || x === 'WILD';
 function makeSkill(def, W, evalLines) {
-  const coins = g => g.reduce((a, col) => a + col.filter(x => x === 'COIN' || x === 'ARROW').length * 1 + col.filter(x => x === 'ARROW').length * 100, 0); // coins and growing-reel arrows both stay put
   return function skillize(r, res) { const sc = res.scat || 0, lw = res.total - sc; if (lw <= 0 || (res.jack && res.jack.length)) return null;
-    const NC = res.grid.length, NR = res.grid[0].length, c0 = coins(res.grid), opts = []; for (let c = 0; c < NC; c++) for (const dir of ['up', 'down']) opts.push([c, dir]);
-    for (let i = opts.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [opts[i], opts[j]] = [opts[j], opts[i]]; }
+    const G = res.grid, NC = G.length, exp = res.expanded || [], win = new Set(); (res.wins || []).forEach(w => (w.cells || []).forEach(([c, row]) => win.add(c + ',' + row)));
+    const pairs = []; for (let c = 0; c < NC; c++) for (let row = 0; row < G[c].length; row++) { if (row + 1 < G[c].length) pairs.push([c, row, c, row + 1]); if (c + 1 < NC && row < G[c + 1].length) pairs.push([c, row, c + 1, row]); }
+    for (let i = pairs.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [pairs[i], pairs[j]] = [pairs[j], pairs[i]]; }
     let best = null;
-    for (const [c, dir] of opts) { if ((res.expanded || []).includes(c) || (res.fg && res.grid[c].includes('COIN'))) continue;
-      for (let tries = 0; tries < 8; tries++) { const X = pick(r, W[c]); if (X === 'COIN' || X === 'WILD' || X === 'ARROW') continue;
-        const G = res.grid[c], m = res.mult[c], NR = G.length, D = res.grid.map(col => col.slice()), mD = res.mult.map(col => col.slice()), A = res.above.slice(), B = res.below.slice();
-        if (dir === 'up') { D[c] = [X].concat(G.slice(0, NR - 1)); mD[c] = [1].concat(m.slice(0, NR - 1)); B[c] = G[NR - 1]; }
-        else { D[c] = G.slice(1).concat([X]); mD[c] = m.slice(1).concat([1]); A[c] = G[0]; }
-        if (coins(D) !== c0) continue; const e = evalLines(D, mD); if (e.jack && e.jack.length) continue; const dl = e.total - (e.scat || 0);
-        if (!best || dl < best.dl) best = { c, dir, D, mD, A, B, dl }; if (best.dl === 0) break; }
-      if (best && best.dl === 0) break; }
+    for (const [c1, r1, c2, r2] of pairs) { const a = G[c1][r1], b = G[c2][r2]; if (a === b || STAY(a) || STAY(b) || exp.includes(c1) || exp.includes(c2)) continue;
+      const w1 = win.has(c1 + ',' + r1), w2 = win.has(c2 + ',' + r2); if (!w1 && !w2) continue; // the move has to put a winning symbol into place
+      const D = G.map(col => col.slice()), mD = res.mult.map(col => col.slice()); D[c1][r1] = b; D[c2][r2] = a; const m1 = mD[c1][r1]; mD[c1][r1] = mD[c2][r2]; mD[c2][r2] = m1;
+      const e = evalLines(D, mD); if (e.jack && e.jack.length) continue; const dl = e.total - (e.scat || 0); if (dl >= lw) continue;
+      // the symbol the player moves: the one that slides into a winning spot (if both do, the first)
+      const mv = w1 ? { c: c2, row: r2, to: [c1, r1] } : { c: c1, row: r1, to: [c2, r2] };
+      if (!best || dl < best.dl) best = { D, mD, dl, mv }; if (best.dl === 0) break; }
     if (!best) return null;
-    const fin = { grid: res.grid, mult: res.mult, wins: res.wins, total: res.total };
-    if (res.cv) { const cv = res.cv.map(col => col.slice()), v = res.cv[best.c], NR = v.length; cv[best.c] = best.dir === 'up' ? [null].concat(v.slice(0, NR - 1)) : v.slice(1).concat([null]); res.cv = cv; }
-    // nothing on the line pays until the move is made: the reels show the spin one click short, no wins marked
-    res.grid = best.D; res.mult = best.mD; res.above = best.A; res.below = best.B; res.wins = []; res.total = sc;
-    return { reel: best.c, dir: best.dir, gain: lw, final: fin }; }; }
+    const fin = { grid: res.grid, mult: res.mult, wins: res.wins, total: res.total }, { c, row, to } = best.mv;
+    const dir = to[0] > c ? 'right' : to[0] < c ? 'left' : to[1] > row ? 'down' : 'up';
+    if (res.cv) { const cv = res.cv.map(col => col.slice()); const t2 = cv[c][row]; cv[c][row] = cv[to[0]][to[1]]; cv[to[0]][to[1]] = t2; res.cv = cv; }
+    // nothing on the line pays until the move is made: the reels show the spin one move short, no wins marked
+    res.grid = best.D; res.mult = best.mD; res.wins = []; res.total = sc;
+    return { reel: c, row, dir, to, gain: lw, final: fin }; }; }
 
 function makeGame(def) {
   const { PAY, SCAT, RETRIG, W } = def, NR = def.rows || 4; // rows: 4 (1,024 ways) or 3 (243 ways, Lord of the Gulf)

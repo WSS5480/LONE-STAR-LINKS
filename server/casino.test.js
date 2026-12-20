@@ -12,7 +12,12 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   for (let i = 0; i < 70; i++) { const r = await post('/casino/spin', { t: j.t, bet: 100 }); if (r.status === 429) { await new Promise(z => setTimeout(z, 260)); continue; }
     ok(r.player.balance === bal - 100 + r.won, 'balance after spin'); bal = r.player.balance;
     if (r.skill) { skills++; await new Promise(z => setTimeout(z, 260)); ok((await post('/casino/spin', { t: j.t, bet: 100 })).status === 409, 'must finish the nudge first');
-      ok(r.skill.reel >= 0 && r.skill.reel < 5, 'skill names the reel'); let a = null; for (let c = r.skill.reel; c <= r.skill.reel && !(a && a.hit); c++) for (const dir of ['up', 'down']) { a = await post('/casino/skill', { t: j.t, reel: c, dir }); if (a.hit) break; ok(a.retry, 'wrong move = retry'); }
+      ok(r.skill.reel >= 0 && r.skill.reel < 5 && r.skill.row >= 0 && ['up', 'down', 'left', 'right'].includes(r.skill.dir), 'skill names the symbol and the way it slides');
+      { const S = r.skill, g = r.base.grid, [c2, r2] = S.to; ok(Math.abs(c2 - S.reel) + Math.abs(r2 - S.row) === 1 && g[c2] && g[c2][r2] != null, 'the move is one spot, onto a symbol on the board');
+        const fin = g.map(col => col.slice()), x = fin[S.reel][S.row]; fin[S.reel][S.row] = fin[c2][r2]; fin[c2][r2] = x; }
+      let a = await post('/casino/skill', { t: j.t, reel: r.skill.reel, row: r.skill.row, dir: r.skill.dir === 'up' ? 'down' : r.skill.dir === 'down' ? 'up' : r.skill.dir === 'left' ? 'right' : 'left' }); ok(a.retry, 'wrong move = retry');
+      a = await post('/casino/skill', { t: j.t, reel: r.skill.reel, row: (r.skill.row + 1) % 3, dir: r.skill.dir }); ok(a.retry || a.hit === false, 'right way, wrong symbol = retry');
+      a = await post('/casino/skill', { t: j.t, reel: r.skill.reel, row: r.skill.row, dir: r.skill.dir });
       ok(a.hit && a.player.balance === bal + a.win && a.win > 0 && Array.isArray(a.wins), 'right move pays'); bal = a.player.balance; ok((await post('/casino/skill', { t: j.t, reel: 0, dir: 'up' })).status === 410, 'skill once'); }
     await new Promise(z => setTimeout(z, 255)); }
   const c = await post('/casino/cashout', { t: j.t }); ok(c.cashed === bal && c.player.balance === 0, 'cash out all');
