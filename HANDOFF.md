@@ -673,3 +673,8 @@ and down for the skill win." Then he picked: convert those to paylines; 50-line 
 - KTABS for those 4 re-measured (250k-spin sims, perfect skill / never). Move offered on 92-97% of their wins; dragon/blaze/fire
   ~40-50% (rest pay without a move, Steve's call). evaluate.ways = true forces the old ways math (sims only).
 - UI_VER 3 so open slot pages reload. Tests: growing-reels test now checks a line across uneven reels. npm test green.
+
+### 2026-12-19 — Payout per game (Steve: "Or build in my apps where I can losen each")
+- settings.rtpGame {game: 0.80..0.99}; k(g) uses rtpOf(g) = rtpGame[g] || settings.rtp (slots + roulette). POST
+  /casino/admin/settings {rtpGame: {g: v|null}} (null = back to the casino setting), can go with rtp in one save.
+  server/casino-rtpgame.test.js (7), in npm test. My Apps build .67 has the per-game pickers.

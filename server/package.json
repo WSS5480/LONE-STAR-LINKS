@@ -9,7 +9,7 @@
   },
   "scripts": {
     "start": "node server.js",
-    "test": "node rooms.test.js && node siege-rooms.test.js && node casino.test.js && node casino-cash.test.js && node casino-link.test.js && node casino-pin.test.js && node casino-alerts.test.js && node casino-roulette.test.js && node casino-blackjack.test.js && node casino-bjtable.test.js && node casino-restart.test.js && node casino-holdem.test.js && node casino-push.test.js"
+    "test": "node rooms.test.js && node siege-rooms.test.js && node casino.test.js && node casino-cash.test.js && node casino-link.test.js && node casino-pin.test.js && node casino-alerts.test.js && node casino-roulette.test.js && node casino-blackjack.test.js && node casino-bjtable.test.js && node casino-restart.test.js && node casino-holdem.test.js && node casino-push.test.js && node casino-rtpgame.test.js"
   },
   "dependencies": {
     "pg": "^8.13.1",

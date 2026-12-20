@@ -224,7 +224,8 @@ function createCasino(o) {
   const newJoin = () => { let r = ''; for (let i = 0; i < 6; i++) r += ABC[crypto.randomInt(0, ABC.length)]; return r; };
   const cashPub = x => x && ({ id: x.id, kind: x.kind, code: x.code, amount: x.amount, status: x.status, cashtag: x.cashtag, created_at: x.created_at, done_at: x.done_at });
   // k is read below the setting by what the shared extras pay back: pool growth (1.5%), the Rio Link wheel, and (reef) Cast the Lines
-  const k = g => lerpTab(settings.rtp - 0.015 - E.LINK_COST - (g === 'reef' ? E.FISH_COST : 0), 1, 0, g); let jp = seedPools(), jpc = seedPools(), lastSave = 0; // play-money and cash pools never mix
+  const rtpOf = g => (settings.rtpGame && settings.rtpGame[g]) || settings.rtp; // Dec 19 2026 (Steve: "build in my apps where I can loosen each"): a game can have its own payout; otherwise the casino's
+  const k = g => lerpTab(rtpOf(g) - 0.015 - E.LINK_COST - (g === 'reef' ? E.FISH_COST : 0), 1, 0, g); let jp = seedPools(), jpc = seedPools(), lastSave = 0; // play-money and cash pools never mix
   const pub = p => p && ({ name: p.name, mode: p.mode || 'play', cashtag: p.cashtag || null, phone4: p.phone ? p.phone.slice(-4) : null, balance: p.balance, bought: p.bought, cashed: p.cashed, credited: p.credited || 0, bet: p.bet, won: p.won, spins: p.spins });
   const ok = (res, body) => { res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(body)); };
   const bad = (res, code, msg) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify({ error: msg })); };
@@ -256,6 +257,10 @@ function createCasino(o) {
             const nb = { decks: x.decks !== undefined ? +x.decks : cur.decks, h17: x.h17 !== undefined ? !!x.h17 : cur.h17, bjPays: x.bjPays === '6:5' || x.bjPays === '3:2' ? x.bjPays : cur.bjPays,
               surrender: x.surrender !== undefined ? !!x.surrender : cur.surrender, das: x.das !== undefined ? !!x.das : cur.das, side: x.side !== undefined ? !!x.side : cur.side, at: new Date().toISOString() };
             settings = Object.assign({}, settings, { bj: nb }); await db.setCfg(Object.assign({}, settings, { jp, jpc })); ok(res, { settings }); return true; }
+          if (b.rtpGame !== undefined) { const cur = Object.assign({}, settings.rtpGame || {}), x = b.rtpGame || {}; // per-game payout: {game: 0.80..0.99, or null = use the casino setting}
+            for (const g in x) { if (!(GAMES.includes(g) || g === 'roulette')) return bad(res, 400, 'unknown game ' + g), true; const v = x[g];
+              if (v === null || v === '' || v === 0) { delete cur[g]; continue; } if (!(+v >= 0.8 && +v <= 0.99)) return bad(res, 400, 'payout must be 0.80 to 0.99'), true; cur[g] = Math.round(+v * 1000) / 1000; }
+            settings = Object.assign({}, settings, { rtpGame: cur, rtpGameAt: new Date().toISOString() }); if (b.rtp === undefined) { await db.setCfg(Object.assign({}, settings, { jp, jpc })); ok(res, { settings }); return true; } }
           if (b.cash !== undefined && b.rtp === undefined) { if (b.cash && !settings.joinCode) settings = Object.assign({}, settings, { joinCode: newJoin() }); settings = Object.assign({}, settings, { cash: !!b.cash, cashAt: new Date().toISOString() }); await db.setCfg(Object.assign({}, settings, { jp, jpc })); ok(res, { settings }); return true; }
           if (!(r >= 0.8 && r <= 0.99)) return bad(res, 400, 'rtp must be 0.80 to 0.99'), true; settings = Object.assign({}, settings, { rtp: Math.round(r * 1000) / 1000, at: new Date().toISOString() }); await db.setCfg(Object.assign({}, settings, { jp, jpc })); ok(res, { settings }); return true; }
         // one player's play (Dec 12 2026): account, totals, play by game, last 300 spins, money moves and Cash App rows
