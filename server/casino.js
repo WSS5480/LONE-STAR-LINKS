@@ -15,6 +15,7 @@ const E = require('./casino-engine');
 const BJ = require('./casino-blackjack'); // Frontier 21 blackjack (Dec 14 2026)
 const HDT = require('./casino-holdem-tables'); // Frontier Hold'em, up to 6 players (Dec 14 2026)
 const BJT = require('./casino-bjtable'); // Frontier 21 multiplayer tables, up to 6 players (Dec 14 2026)
+const UI_VER = 2; // Dec 19 2026: bump when the slot page must reload to match the server (an old open page reloads itself after the round)
 const RL = require('./casino-roulette'); // Rio Fireball roulette; Rio Blaze Fireball is the slot (games.blaze) (Dec 11 2026)
 // Money is play money counted in CENTS (Dec 10 2026, Steve: bets $0.25 to $5 in quarters; buy-in $5 minimum and up).
 const BETS = Array.from({ length: 20 }, (_, i) => 25 * (i + 1)), BUYINS = [500, 1000, 2000, 5000, 10000], BUYIN_MIN = 500, BUYIN_MAX = 100000;
@@ -481,7 +482,7 @@ function createCasino(o) {
           let sid = null; try { sid = await db.spinAdd({ player_id: p.id, game: gid, mode: isCash ? 'cash' : 'play', bet, won, gain: SK ? SK.gain : 0, bonus, balance_after: p.balance }); } catch (e) { console.error('spin log', e.message); }
           let sk = null; if (SK) { await pending.set(t, { game: gkey, sid, reel: SK.reel, row: SK.row, to: SK.to, moves: [[SK.reel, SK.dir, SK.row]], gain: SK.gain, wins: SK.final.wins, exp: now + (SKILL_SECS + 2) * 1000, view: { gid, grid: base.grid, above: base.above, below: base.below } }); sk = { secs: SKILL_SECS, reel: SK.reel, row: SK.row, dir: SK.dir, to: SK.to }; /* Dec 19 2026: the move is one symbol on the board sliding one spot */ } // dir shown to the player (Dec 11 2026, Steve: "Need to show direction on the win")
           if (won >= bet * 20) await db.log(p.id, 'bigwin', won, p.balance, { bet, game: gid, free: free.length });
-          ok(res, { game: gid, base, free, hold: F.hold || null, wheel: F.wheel || null, run: F.run || null, tops: F.tops || null, link: D.link, fish: D.fish, freeTotal, won, skill: sk, jackWins, jackpots: pools, player: pub(p) }); return true; }
+          ok(res, { ui: UI_VER, game: gid, base, free, hold: F.hold || null, wheel: F.wheel || null, run: F.run || null, tops: F.tops || null, link: D.link, fish: D.fish, freeTotal, won, skill: sk, jackWins, jackpots: pools, player: pub(p) }); return true; }
         // Rio Blaze Fireball roulette: {t, bets:{key:cents}} -> wheel stop, bonus numbers, fireball hold & spin; regular wins wait for the ball move
         if (u === '/casino/roulette') { const bets = {}; let tot = 0;
           for (const kk0 in (b.bets || {})) { const a = +b.bets[kk0]; if (!RL.cover(kk0) || !Number.isInteger(a) || a < 25 || a % 25) return bad(res, 400, 'bad bet ' + kk0), true; bets[kk0] = a; tot += a; }
@@ -509,7 +510,7 @@ function createCasino(o) {
         // nudge answer {reel, dir:'up'|'down'}: right = paid and done; wrong = try again until the 30 s run out; {giveup} or time up = forfeit
         if (u === '/casino/skill') { const q = await pending.get(t); if (!q) return bad(res, 410, 'no skill round'), true;
           if (Date.now() > q.exp || b.giveup) { await pending.delete(t); ok(res, { hit: false, over: true, moves: q.moves, gain: q.gain, player: pub(p0) }); return true; }
-          const hit = q.moves.some(([c, d, rw]) => c === +b.reel && d === b.dir && (rw == null || rw === +b.row)); /* slots: the symbol at reel/row slides dir; roulette: no row */ if (!hit) { ok(res, { hit: false, retry: true, left: Math.max(0, Math.round((q.exp - 2000 - Date.now()) / 1000)) }); return true; }
+          const hit = q.moves.some(([c, d, rw]) => c === +b.reel && d === b.dir && (rw == null || b.row == null || rw === +b.row)); /* b.row missing = a page opened before the Dec 19 update (reel + way still have to be right) */ /* slots: the symbol at reel/row slides dir; roulette: no row */ if (!hit) { ok(res, { hit: false, retry: true, left: Math.max(0, Math.round((q.exp - 2000 - Date.now()) / 1000)) }); return true; }
           await pending.delete(t); const p = await db.add(t, { balance: q.gain, won: q.gain, skill_won: q.gain }); await db.gameAdd(q.game || 'stampede', { won: q.gain, skill_won: q.gain }); if (q.sid) try { await db.spinSkill(q.sid, q.gain); } catch (e) {}
           ok(res, { hit: true, win: q.gain, moves: q.moves, wins: q.wins, player: pub(p) }); return true; }
         bad(res, 404, 'not found'); return true;

@@ -659,3 +659,6 @@ have two in a line and one movement from what's on the board makes it that's the
   (same as before when no move existed). Perfect-skill payback unchanged; the "never skill" payback is a bit higher than KTAB says.
 - casino.js: pending moves [[reel, dir, row]], spin answer skill {secs, reel, row, dir, to}, /casino/skill {t, reel, row, dir};
   roulette's ball move unchanged (no row). Resume info includes row/to. Tests updated; npm test all green.
+- Same day, Steve: "The move down for the win bounces back up. No win" — his tab was opened before the deploy (old reel-move page,
+  no row sent). /casino/skill now accepts a move without row when reel + way match (old pages), and every spin answer carries
+  ui: UI_VER (2); the slot page reloads itself after the round when the server's ui is newer than its own UI.
