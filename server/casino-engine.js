@@ -347,14 +347,23 @@ function linkWheel(r) { if (r() >= LINK.P) return null; const pot = pick(r, LINK
   return { pot, i: idx[Math.floor(r() * idx.length)] }; }
 const LINK_COST = (() => { const w = LINK.W, t = Object.values(w).reduce((a, b) => a + b, 0); let e = 0; for (const k in w) e += w[k] / t * LINK_SEEDX[k]; return LINK.P * e; })();
 // PADRE REEF "CAST THE LINES" bonus (Dec 11 2026, Steve: "Reef bonus should be a boat with fishing lines catching fish as they swim by
-// with $ amounts"): 1 in FISH.P reef spins the boat drops 3 lines; 12 fish swim by, each carrying a cash value (x bet); 5 get hooked.
-// A hooked fish can be a gold MINI or MINOR jackpot fish (paid from the shared pools).
-const FISH = { P: 1 / 250, SWIM: 12, CATCH: 5, V: { 1: 20, 2: 25, 3: 20, 5: 15, 8: 8, 10: 6, 15: 3, 25: 2, 50: 1 }, GOLD: { mini: 0.015, minor: 0.003 } };
-function fishBonus(r) { if (r() >= FISH.P) return null; const fish = [], hooked = new Set();
-  while (hooked.size < FISH.CATCH) hooked.add(1 + Math.floor(r() * (FISH.SWIM - 1))); // the first fish always gets away (it shows how it works)
-  for (let i = 0; i < FISH.SWIM; i++) { const f = { lane: Math.floor(r() * 3), v: +pick(r, FISH.V), caught: hooked.has(i), kind: ['red', 'trout', 'mahi'][Math.floor(r() * 3)] };
-    if (f.caught) { const g = r(); if (g < FISH.GOLD.minor) f.pot = 'minor'; else if (g < FISH.GOLD.minor + FISH.GOLD.mini) f.pot = 'mini'; } fish.push(f); }
-  return { fish }; }
+// with $ amounts"). Dec 19 2026 (Steve: "Should be below the water and you catch until all lines break from a fish. 5 lines to start."):
+// 1 in FISH.P reef spins the boat drops FISH.LINES lines under the water. Fish keep biting; each bite is landed (pays its cash value,
+// x bet) or the fish breaks that line. The bonus ends when every line is broken (FISH.MAX bites at most). A landed fish can be a gold
+// MINI or MINOR jackpot fish (paid from the shared pools). fish[] lists the bites in order: { line, kind, v, caught, pot? }.
+const FISH = { P: 1 / 250, LINES: 5, LAND: 0.5, MAX: 40, V: { 1: 20, 2: 25, 3: 20, 5: 15, 8: 8, 10: 6, 15: 3, 25: 2, 50: 1 }, GOLD: { mini: 0.015, minor: 0.003 } };
+function fishBonus(r) { if (r() >= FISH.P) return null; const fish = [], alive = Array.from({ length: FISH.LINES }, (_, i) => i);
+  while (alive.length && fish.length < FISH.MAX) { const k = Math.floor(r() * alive.length), line = alive[k];
+    const f = { line, lane: line, kind: ['red', 'trout', 'mahi'][Math.floor(r() * 3)], v: +pick(r, FISH.V), caught: r() < FISH.LAND };
+    if (f.caught) { const g = r(); if (g < FISH.GOLD.minor) f.pot = 'minor'; else if (g < FISH.GOLD.minor + FISH.GOLD.mini) f.pot = 'mini'; }
+    else alive.splice(k, 1); // that fish broke the line
+    fish.push(f); }
+  return { fish, lines: FISH.LINES }; }
+// expected fish landed per bonus: landings before the last line breaks (negative binomial), cut off at FISH.MAX bites
+const FISH_CATCH = (() => { let P = new Map([['0,0', 1]]), ev = 0; for (let n = 0; n < FISH.MAX; n++) { const N = new Map();
+    for (const [key, pr] of P) { const [c, b] = key.split(',').map(Number); if (b >= FISH.LINES) continue;
+      const up = (k, v) => N.set(k, (N.get(k) || 0) + v); up((c + 1) + ',' + b, pr * FISH.LAND); ev += pr * FISH.LAND; up(c + ',' + (b + 1), pr * (1 - FISH.LAND)); }
+    P = N; } return ev; })();
 const FISH_COST = (() => { const t = Object.values(FISH.V).reduce((a, b) => a + b, 0); let ev = 0; for (const v in FISH.V) ev += FISH.V[v] / t * v;
-  const gold = FISH.GOLD.mini + FISH.GOLD.minor, per = (1 - gold) * ev + FISH.GOLD.mini * LINK_SEEDX.mini + FISH.GOLD.minor * LINK_SEEDX.minor; return FISH.P * FISH.CATCH * per; })();
-module.exports = Object.assign({ FIRE, FIRE_ZONES, FIRE_STR, LINK, LINK_SEEDX, LINK_COST, linkWheel, FISH, FISH_COST, fishBonus, HOLD, WHEEL, LINES50, rng, games, makeGame, makeLines, makeDragon, NUDGE_MIN, JACK }, games.stampede);
+  const gold = FISH.GOLD.mini + FISH.GOLD.minor, per = (1 - gold) * ev + FISH.GOLD.mini * LINK_SEEDX.mini + FISH.GOLD.minor * LINK_SEEDX.minor; return FISH.P * FISH_CATCH * per; })();
+module.exports = Object.assign({ FIRE, FIRE_ZONES, FIRE_STR, LINK, LINK_SEEDX, LINK_COST, linkWheel, FISH, FISH_COST, FISH_CATCH, fishBonus, HOLD, WHEEL, LINES50, rng, games, makeGame, makeLines, makeDragon, NUDGE_MIN, JACK }, games.stampede);

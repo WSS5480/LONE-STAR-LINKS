@@ -15,7 +15,9 @@ const wait = ms => new Promise(z => setTimeout(z, ms));
   // force the Jackpot Wheel and Cast the Lines
   E.LINK.P = 1; E.FISH.P = 1; let bal = r2.player.balance;
   const before = (await get('/casino/jackpots')).jackpots;
-  const r3 = await spin('reef', 100); ok(r3.link && LINK_OK(r3.link), 'jackpot wheel result'); ok(r3.fish && r3.fish.fish.length === 12 && r3.fish.fish.filter(f => f.caught).length === 5, 'cast the lines: 12 fish, 5 hooked');
+  const r3 = await spin('reef', 100); ok(r3.link && LINK_OK(r3.link), 'jackpot wheel result'); { const F = r3.fish.fish, brk = F.filter(f => !f.caught);
+    ok(r3.fish.lines === 5 && (brk.length === 5 || F.length === E.FISH.MAX) && new Set(brk.map(f => f.line)).size === brk.length && F.every(f => f.line >= 0 && f.line < 5), 'fish: 5 lines, keeps biting until every line breaks, each line breaks once');
+    ok(F.every((f, i) => !F.slice(0, i).some(g => !g.caught && g.line === f.line)), 'fish: no bite on a line that already broke'); ok(F.filter(f => f.caught).every(f => f.amount > 0) && F.filter(f => !f.caught).every(f => !f.amount), 'landed fish pay, line-breakers pay nothing'); }
   function LINK_OK(l) { return ['grand', 'major', 'minor', 'mini'].includes(l.pot) && E.LINK.SEG[l.i] === l.pot && l.amount === Math.round(before[l.pot] * 100 / 100); }
   ok(r3.fish.total === r3.fish.fish.filter(f => f.caught).reduce((a, f) => a + f.amount, 0), 'fish total adds up');
   ok(r3.player.balance === bal - 100 + r3.won, 'balance after wheel + fish'); ok(r3.won >= r3.link.amount + r3.fish.total, 'won includes the wheel and the fish');

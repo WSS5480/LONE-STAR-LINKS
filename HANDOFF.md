@@ -639,3 +639,11 @@ Found with the new `tools/swing-check.js` (real trackball strokes through the ga
   pine2.png too, not used: pale haze halo). White keyed out (alpha from distance to white), thin edges take the nearby needle
   colour (no white halo), needles 8% darker, 199x512 (the atlas caps slots at 512 tall). The old drawn pine: tools/pines/pine_drawn.webp.
 - course-cap 390x844 piney: 9 holes, 0 mismatches, 0 flyby fails, no errors.
+
+### 2026-12-19 — Padre Reef Cast the Lines: 5 lines, catch until they all break (Steve: "Should be below the water and you catch
+until all lines break from a fish. 5 lines to start. Make fish swim also here")
+- casino-engine.js fishBonus: FISH.LINES 5; bites keep coming on a random unbroken line; each bite is landed (FISH.LAND 0.5,
+  pays v x bet or a gold MINI/MINOR) or breaks that line; ends when all 5 are broken (FISH.MAX 40 bites cap). fish[] = bites in
+  order {line, lane, kind, v, caught, pot?}; result also has lines: 5. FISH_CATCH (exact, with the cap) = 5.00 fish on average,
+  same as the old 5 hooked fish, so FISH_COST / payback is unchanged (0.0976 x bet per spin).
+- casino-link.test.js checks: 5 breaks, each line once, no bite on a broken line, breakers pay nothing. npm test all green.
