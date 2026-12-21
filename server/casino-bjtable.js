@@ -13,7 +13,7 @@ const BJ = require('./casino-blackjack');
 const SEATS = 8, BET_MS = 15000, INS_MS = 12000, TURN_MS = 30000, DONE_MS = 5000, AWAY_MS = 90000, IDLE_MS = 2 * 3600e3;
 const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 
-function makeTables({ db, rand, rulesOf, pub, onSettle }) {
+function makeTables({ db, rand, rulesOf, pub, onSettle, room, capMsg, worst }) {
   const T = new Map(), locks = new Map();
   const now = () => Date.now();
   const lock = (code, fn) => { const prev = locks.get(code) || Promise.resolve(); const next = prev.then(fn, fn); locks.set(code, next.catch(() => {})); return next; };
@@ -77,6 +77,9 @@ function makeTables({ db, rand, rulesOf, pub, onSettle }) {
       if (bet && (bet < Rr.min || bet > Rr.max || bet % 25)) return { error: `bets are ${Rr.min / 100}–${Rr.max / 100}` }; if (!bet && (pp || t3)) return { error: 'side bets need a main bet' };
       for (const v of [pp, t3]) if (v && (!Rr.side || v < 100 || v > Rr.sideMax || v % 25)) return { error: Rr.side ? `side bets are $1 to $${Rr.sideMax / 100}` : 'side bets are off' };
       if (bet + pp + t3 > p.balance) return { error: 'not enough credit', code: 402 };
+      // cash tables follow the "house never goes negative" cap in My Apps: every bet on the table together must be coverable (casino.js BJ_WORST)
+      if (bet && room && worst) { const r = await room(tb); if (r !== Infinity) { const need = worst({ bet, pp, t3 }) + tb.seats.reduce((q, x, j) => q + (x && j !== i && x.bet ? worst(x) : 0), 0);
+        if (need > r) return { error: capMsg ? capMsg(r) : 'over the table limit', code: 409 }; } }
       s.bet = bet; s.pp = pp; s.t3 = t3; s.ready = !!b.ready && !!bet; if (bet && !tb.deadline) tb.deadline = now() + BET_MS;
       if (tb.seats.some(x => x && x.bet) && tb.seats.every(x => !x || !x.bet || x.ready)) await deal(tb); // everyone who bet tapped DEAL
       return {}; }

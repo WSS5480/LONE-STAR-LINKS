@@ -193,7 +193,7 @@ function createCasino(o) {
   const env = o.env || {}, minAge = +(env.CASINO_MIN_AGE || 21);
   const holdem = HDT.makeHoldem({ db, rand });
   // multiplayer blackjack tables; each player's result goes to their own books, log and stats like the solo table
-  const tables = BJT.makeTables({ db, rand, rulesOf: () => settings.bj, onSettle: async (s, r, p, tb) => { const gkey = (tb.mode === 'cash' ? 'cash:' : '') + 'bj';
+  const tables = BJT.makeTables({ db, rand, rulesOf: () => settings.bj, room: tb => houseRoom(tb.mode === 'cash'), capMsg: r => capMsg(r), worst: x => BJ_WORST(x), onSettle: async (s, r, p, tb) => { const gkey = (tb.mode === 'cash' ? 'cash:' : '') + 'bj';
       await db.gameAdd(gkey, { bet: r.wagered, won: r.paid, spins: r.hands.length });
       const pl = p || await db.get(s.t); await db.spinAdd({ player_id: s.pid, game: 'bj', mode: tb.mode, bet: r.wagered, won: r.paid, gain: 0, bonus: 'table ' + tb.code + ': ' + r.hands.join(', '), balance_after: pl ? pl.balance : 0 });
       const S = (await db.getGst(s.pid, gkey)) || {}; const st2 = S.stats = Object.assign({ hands: 0, wins: 0, losses: 0, pushes: 0, bj: 0, wagered: 0, paid: 0, best: 0, moves: 0, book: 0 }, S.stats || {});
@@ -228,6 +228,14 @@ function createCasino(o) {
   const k = g => lerpTab(rtpOf(g) - 0.015 - E.LINK_COST - (g === 'reef' ? E.FISH_COST : 0), 1, 0, g); let jp = seedPools(), jpc = seedPools(), lastSave = 0; // play-money and cash pools never mix
   const pub = p => p && ({ name: p.name, mode: p.mode || 'play', cashtag: p.cashtag || null, phone4: p.phone ? p.phone.slice(-4) : null, balance: p.balance, bought: p.bought, cashed: p.cashed, credited: p.credited || 0, bet: p.bet, won: p.won, spins: p.spins });
   const ok = (res, body) => { res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(body)); };
+  // blackjack and the "house never goes negative" cap (Dec 21 2026, Steve: "Make sure the blackjack and roulette are tied to the payout
+  // max in My Apps"). Roulette redraws a spin the house can't cover. Blackjack's cards are never changed, so it keeps the cap with a
+  // table limit instead: a cash bet is only taken when the house can cover its biggest possible win (8x the hand for splits and
+  // doubles, 25x Perfect Pairs, 100x 21+3). Play money is never limited.
+  const BJ_WORST = s => 8 * (s.bet || 0) + 25 * (s.pp || 0) + 100 * (s.t3 || 0);
+  async function houseRoom(cash) { if (!cash || !settings.noNeg) return Infinity; const c = await db.totals('cash'); return c.bet - c.won - (c.credited || 0) + (settings.bank || 0); }
+  const capMsg = room => room < 200 ? "The cash blackjack table is closed for now: the house can't cover a win at the moment. Try play money, or come back later."
+    : `Table limit right now: $${(Math.floor(room / 8 / 25) * 25 / 100).toFixed(2)} a hand with no side bets (the house can cover $${(room / 100).toFixed(2)} in wins right now).`;
   const bad = (res, code, msg) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify({ error: msg })); };
   const body = req => new Promise(r => { let s = ''; req.on('data', d => { s += d; if (s.length > 4096) req.destroy(); }); req.on('end', () => { try { r(JSON.parse(s || '{}')); } catch (e) { r({}); } }); });
   const admin = req => key && crypto.timingSafeEqual(Buffer.from(String(req.headers['x-casino-key'] || '').padEnd(64).slice(0, 64)), Buffer.from(key.padEnd(64).slice(0, 64)));
@@ -431,6 +439,7 @@ function createCasino(o) {
           if (a === 'deal') { if (open) return bad(res, 409, 'finish this hand first'), true;
             const seats = (Array.isArray(b.seats) ? b.seats : []).slice(0, 3).map(x => ({ bet: Math.round(+x.bet || 0), pp: Math.round(+x.pp || 0), t3: Math.round(+x.t3 || 0) }));
             const tot = seats.reduce((q, x) => q + x.bet + x.pp + x.t3, 0); if (!tot) return bad(res, 400, 'place a bet'), true;
+            if (isCash) { const room = await houseRoom(true); if (seats.reduce((q, x) => q + BJ_WORST(x), 0) > room) return bad(res, 409, capMsg(room)), true; }
             if (S.shoe.pos >= S.shoe.cut) fresh(); // the cut card came out last round: shuffle before this one
             let rd = BJ.deal(S.shoe, seats, R); if (rd.error === 'shuffle') { fresh(); rd = BJ.deal(S.shoe, seats, R); } if (rd.error) return bad(res, 400, rd.error), true;
             p = await db.add(t, { balance: -tot, bet: tot, spins: 1 }); if (!p) { S.shoe.pos = rd.start; return bad(res, 402, 'not enough credits'), true; }

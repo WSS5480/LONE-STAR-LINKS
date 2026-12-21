@@ -706,3 +706,12 @@ and down for the skill win." Then he picked: convert those to paylines; 50-line 
   record / #rank / not in the top 10) with SEE THE TOP 10. __golf.final() test hook.
 - Tests: server/golf-board.test.js (17) in npm test; rooms.test.js checks onOver fires once. Browser checked: solo with no
   name -> name box -> NEW COURSE RECORD; second player #2; Pass & Play skips "Player 2"; records on the course cards.
+
+### 2026-12-21 — Blackjack + roulette tied to the My Apps cap (Steve: "Make sure the blackjack and roulette are tied to the payout max in My Apps")
+- Roulette already followed both My Apps controls: payout % (k('roulette') via rtpOf, incl. the "Each game" picker) and
+  House never goes negative (redraws a cash spin the house can't cover).
+- Blackjack now follows House never goes negative with a table limit (cards are never changed): casino.js houseRoom(cash) =
+  cash bets - wins - free credits + cushion; BJ_WORST = 8x hand + 25x Perfect Pairs + 100x 21+3. Solo /casino/bj deal and cash
+  tables (casino-bjtable.js bet, counting every seat's bet) refuse a cash bet over the room with "Table limit right now: $X"
+  (or "closed for now" under $2 of room). Play money is never limited. Blackjack's payout % stays its rules (decks, 3:2, S17).
+- Test: casino-bjcap.test.js (10) in npm test.
