@@ -12,7 +12,7 @@
 'use strict';
 const crypto = require('crypto');
 const E = require('./casino-engine');
-const BJ = require('./casino-blackjack'); // Frontier 21 blackjack (Dec 14 2026)
+const BJ = require('./casino-blackjack'); const CR = require('./casino-craps'); const CRT = require('./casino-crapstable'); // Frontier 21 blackjack (Dec 14 2026)
 const HDT = require('./casino-holdem-tables'); // Frontier Hold'em, up to 6 players (Dec 14 2026)
 const BJT = require('./casino-bjtable'); // Frontier 21 multiplayer tables, up to 6 players (Dec 14 2026)
 const UI_VER = 3; // Dec 19 2026: bump when the slot page must reload to match the server (an old open page reloads itself after the round)
@@ -193,6 +193,8 @@ function createCasino(o) {
   const env = o.env || {}, minAge = +(env.CASINO_MIN_AGE || 21);
   const holdem = HDT.makeHoldem({ db, rand });
   // multiplayer blackjack tables; each player's result goes to their own books, log and stats like the solo table
+  // live craps tables (Dec 21 2026), play money only
+  const crapsTables = CRT.makeCrapsTables({ db, rand, pub: p => pub(p) });
   const tables = BJT.makeTables({ db, rand, rulesOf: () => settings.bj, room: tb => houseRoom(tb.mode === 'cash'), capMsg: r => capMsg(r), worst: x => BJ_WORST(x), onSettle: async (s, r, p, tb) => { const gkey = (tb.mode === 'cash' ? 'cash:' : '') + 'bj';
       await db.gameAdd(gkey, { bet: r.wagered, won: r.paid, spins: r.hands.length });
       const pl = p || await db.get(s.t); await db.spinAdd({ player_id: s.pid, game: 'bj', mode: tb.mode, bet: r.wagered, won: r.paid, gain: 0, bonus: 'table ' + tb.code + ': ' + r.hands.join(', '), balance_after: pl ? pl.balance : 0 });
@@ -203,7 +205,7 @@ function createCasino(o) {
   // every money move and new player is reported to My Apps (/api/v1/casino-event, same shared key), which writes Activity and pushes his phone.
   // Fire-and-forget: a slow or down My Apps never slows a spin. Off when MYAPPS_URL is empty (tests) unless running on Render.
   const MYAPPS = env.MYAPPS_URL !== undefined ? String(env.MYAPPS_URL || '') : (process.env.RENDER ? 'https://my-apps-management.onrender.com' : '');
-  const $d = c => '$' + (c / 100).toFixed(2), gameName = g => g === 'roulette' ? 'Frontier Roulette' : g === 'holdem' ? "Frontier Hold'em (house players)" : g === 'bj' || g === 'blackjack' ? 'Frontier 21 Blackjack' : (E.games[g] || {}).name || g;
+  const $d = c => '$' + (c / 100).toFixed(2), gameName = g => g === 'roulette' ? 'Frontier Roulette' : g === 'holdem' ? "Frontier Hold'em (house players)" : g === 'bj' || g === 'blackjack' ? 'Frontier 21 Blackjack' : g === 'craps' ? 'Frontier Craps' : (E.games[g] || {}).name || g;
   const tell = (type, title, detail, key) => { if (!MYAPPS || !env.CASINO_KEY || !o.fetch && typeof fetch === 'undefined') return;
     try { (o.fetch || fetch)(MYAPPS.replace(/\/$/, '') + '/api/v1/casino-event', { method: 'POST', headers: { 'content-type': 'application/json', 'x-casino-key': env.CASINO_KEY },
       body: JSON.stringify({ type, title: String(title).slice(0, 80), detail: String(detail || '').slice(0, 160), key: key || undefined }), signal: AbortSignal.timeout(6000) }).catch(() => {}); } catch (e) {} };
@@ -420,6 +422,9 @@ function createCasino(o) {
         // The shoe is dealt in order and never touched by bets; the "never go negative" redraw for slots does NOT apply here (it would rig the deal).
         if (u === '/casino/hdt') { if (b.a !== 'state') { const n = Date.now(); if (n - (last.get('hdt' + t) || 0) < 100) return bad(res, 429, 'slow down'), true; last.set('hdt' + t, n); }
           const r = await holdem.handle(p0, b); if (r.code) { res.writeHead(r.code, { 'content-type': 'application/json' }); res.end(JSON.stringify(r.body)); return true; } ok(res, r.body); return true; }
+        if (u === '/casino/crt') { if (isCash) return bad(res, 403, 'Frontier Craps is play money only for now.'), true;
+          if (b.a && b.a !== 'state') { const n = Date.now(); if (n - (last.get('crt' + t) || 0) < 150) return bad(res, 429, 'slow down'), true; last.set('crt' + t, n); }
+          const r = await crapsTables.handle(p0, b); if (r.code) { res.writeHead(r.code, { 'content-type': 'application/json' }); res.end(JSON.stringify(r.body)); return true; } ok(res, r.body); return true; }
         if (u === '/casino/bjt') { if (b.a !== 'state') { const n = Date.now(); if (n - (last.get('bjt' + t) || 0) < 100) return bad(res, 429, 'slow down'), true; last.set('bjt' + t, n); }
           const r = await tables.handle(p0, b); if (r.code) { res.writeHead(r.code, { 'content-type': 'application/json' }); res.end(JSON.stringify(r.body)); return true; } ok(res, r.body); return true; }
         if (u === '/casino/bj') { const R = BJ.rules(settings.bj), gkey = (isCash ? 'cash:' : '') + 'bj', now = Date.now(), a = String(b.a || 'state');
@@ -456,6 +461,29 @@ function createCasino(o) {
             try { await db.spinAdd({ player_id: p.id, game: 'bj', mode: isCash ? 'cash' : 'play', bet: rd.wagered, won: rd.paid, gain: 0, bonus: sum, balance_after: p.balance }); } catch (e) { console.error('bj log', e.message); }
             if (rd.paid - rd.wagered >= 2000 && rd.paid >= rd.wagered * 5) await db.log(p.id, 'bigwin', rd.paid, p.balance, { bet: rd.wagered, game: 'bj' }); }
           await db.setGst(p0.id, gkey, S); ok(res, out()); return true; }
+        // FRONTIER CRAPS (Dec 21 2026, Steve: "Build me a craps game with the thrower grabs and throws"): the server rolls; the phone's
+        // grab-and-throw is the animation. Play money only until David Solis reviews craps for cash (it has no skill step).
+        if (u === '/casino/craps') { if (isCash) return bad(res, 403, 'Frontier Craps is play money only for now.'), true;
+          const a = String(b.a || 'state'), now = Date.now(); if (a !== 'state') { if (now - (last.get(t) || 0) < 400) return bad(res, 429, 'slow down'), true; last.set(t, now); }
+          const S = (await db.getGst(p0.id, 'craps')) || CR.fresh(); let p = p0;
+          const out = x => Object.assign({ point: S.point, bets: S.bets, hist: S.hist, stats: S.stats, limits: CR.LIMITS, oddsMax: CR.ODDS_MAX, player: pub(p) }, x || {});
+          if (a === 'state') { ok(res, out()); return true; }
+          if (a !== 'roll') return bad(res, 400, 'unknown action'), true;
+          const c = CR.check(S, b.bets); if (c.error) return bad(res, 400, c.error), true;
+          // money: put up what was added, give back what was taken down
+          let put = 0, back = 0; for (const k of new Set([...Object.keys(c.want), ...Object.keys(S.bets)])) { const d = (c.want[k] || 0) - (S.bets[k] || 0); if (d > 0) put += d; else back -= d; }
+          if (!Object.keys(c.want).length) return bad(res, 400, 'put a bet on the table'), true;
+          if (put - back > 0) { p = await db.add(t, { balance: -(put - back), bet: put - back }); if (!p) return bad(res, 402, 'not enough credits'), true; }
+          else if (back - put > 0) p = await db.add(t, { balance: back - put, bet: -(back - put) });
+          S.bets = c.want;
+          const d1 = 1 + Math.floor(rand() * 6), d2 = 1 + Math.floor(rand() * 6), R = CR.resolve(S, d1, d2);
+          if (R.paid > 0) p = await db.add(t, { balance: R.paid, won: R.paid });
+          const st0 = S.stats; st0.rolls++; st0.wagered += Math.max(0, put - back); st0.paid += R.paid; st0.best = Math.max(st0.best, R.paid);
+          if (S.point && R.point === null) { if (R.sum === 7) st0.sevenOuts++; else st0.pointsMade++; }
+          S.bets = R.bets; S.point = R.point; S.hist = [[d1, d2]].concat(S.hist || []).slice(0, 12);
+          await db.gameAdd('craps', { bet: Math.max(0, put - back), won: R.paid, spins: 1 });
+          try { await db.spinAdd({ player_id: p.id, game: 'craps', mode: 'play', bet: Math.max(0, put - back), won: R.paid, gain: 0, bonus: R.sum + (R.hard ? ' hard' : ''), balance_after: p.balance }); } catch (e) { console.error('craps log', e.message); }
+          await db.setGst(p0.id, 'craps', S); ok(res, out({ roll: { dice: R.dice, sum: R.sum, hard: R.hard, call: R.call, res: R.res, paid: R.paid, put, back } })); return true; }
         if (u === '/casino/spin') { const bet = +b.bet, gid = GAMES.includes(b.game) ? b.game : 'stampede', G = E.games[gid]; if (!BETS.includes(bet)) return bad(res, 400, 'bet'), true;
           const now = Date.now(); if (now - (last.get(t) || 0) < 250) return bad(res, 429, 'slow down'), true; last.set(t, now); { const q = await pending.get(t); if (q && now <= q.exp) { // Dec 13 2026 (Steve: "Stuck saying finish move. Nothing to move"): send the open round back so the page can put it on screen again
               res.writeHead(409, { 'content-type': 'application/json' }); res.end(JSON.stringify({ error: 'move a reel to finish the skill round first', open: q.view ? { game: q.view.gid, base: { grid: q.view.grid, above: q.view.above, below: q.view.below }, reel: q.reel, row: q.row, to: q.to, dir: q.moves[0][1], secs: Math.max(1, Math.round((q.exp - 2000 - now) / 1000)) } : null })); return true; } await pending.delete(t); }
