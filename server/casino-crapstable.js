@@ -78,7 +78,7 @@ function makeCrapsTables({ db, rand, pub }) {
       tb.wagers.push(w); note(tb, `${s.name} added a wager: ${WTYPES[type]} $${amt}`); return {}; }
     if (a === 'wager_del') { const k = (tb.wagers || []).findIndex(w => w.id === +b.id); if (k < 0) return { error: 'no such wager' }; const w = tb.wagers[k];
       if (w.by !== s.pid && tb.host !== s.pid) return { error: 'only who added it or the host can remove it' }; tb.wagers.splice(k, 1); note(tb, `${s.name} removed a wager`); return {}; }
-    if (a === 'leave') { if (onFelt(s.bets) && tb.point && (s.bets.pass || s.bets.dp || Object.keys(s.bets).some(k => /^c\d+$/.test(k)))) return { error: 'your line and come bets are working until the point is decided' };
+    if (a === 'leave') { if (onFelt(s.bets) && tb.point && (s.bets.pass || s.bets.dp || Object.keys(s.bets).some(k => /^[cd]\d+$/.test(k)))) return { error: 'your line and come bets are working until the point is decided' };
       // everything that can come down comes back to the player
       const back = onFelt(s.bets); if (back && !isFree(tb)) { const pp = await db.add(s.t, { balance: back, bet: -back }); if (pp) s.bal = pp.balance; }
       note(tb, s.name + ' left the table'); tb.seats[i] = null; if (tb.shooter === i) { const nx = nextShooter(tb, i); tb.shooter = nx >= 0 ? nx : 0; } return {}; }

@@ -24,6 +24,22 @@ r = R(5, { yo: 100, any7: 100, anyc: 100 }, 5, 6); ok(r.paid === 1500 && r.bets.
 r = R(5, { come: 1000 }, 2, 2); ok(r.bets.c4 === 1000 && !r.bets.come && r.paid === 0, 'come bet moves to its number');
 r = R(5, { c4: 1000 }, 3, 1); ok(r.paid === 2000 && !r.bets.c4, 'come bet on 4 wins even and comes down');
 r = R(5, { c4: 1000, come: 500 }, 3, 4); ok(!r.bets.c4 && r.bets.come === 500 && r.paid === 500, 'seven: come bets on numbers lose, a new come bet wins');
+// don't come + come odds + lay odds (Dec 21 2026)
+r = R(5, { c6: 1000, o6: 2000 }, 4, 2); ok(r.paid === 1000 + 1000 + 2400 + 2000 && !r.bets.c6 && !r.bets.o6, 'come 6 with odds: even + 6:5 odds, both come down');
+r = R(5, { c6: 1000, o6: 2000 }, 3, 4); ok(r.paid === 0 && !r.bets.c6 && !r.bets.o6, 'seven: come and its odds lose');
+r = R(null, { c6: 1000, o6: 2000, pass: 500 }, 3, 4); ok(r.paid === 2000 + 500 && !r.bets.c6 && r.res.find(x => x.k === 'o6').r === 'push', 'come-out seven: come bet loses, its odds come back (off)');
+r = R(null, { c6: 1000, o6: 2000 }, 4, 2); ok(r.paid === 2000 + 2000, 'come-out 6: come wins even, odds returned without pay');
+r = R(5, { dc: 1000 }, 4, 4); ok(r.bets.d8 === 1000 && !r.bets.dc, "don't come moves to 8");
+r = R(5, { dc: 1000 }, 6, 6); ok(r.bets.dc === 1000 && r.paid === 0, "don't come pushes on 12");
+r = R(5, { dc: 1000 }, 5, 6); ok(!r.bets.dc && r.paid === 0, "don't come loses on 11");
+r = R(5, { d8: 1000, l8: 1200 }, 3, 4); ok(r.paid === 1000 + 1000 + 1000 + 1200 && !r.bets.d8 && !r.bets.l8, "seven: don't come wins even, lay 8 pays 5:6, both down");
+r = R(5, { d8: 1000, l8: 1200 }, 5, 3); ok(r.paid === 0 && !r.bets.d8 && !r.bets.l8, "8 rolls: don't come and lay lose");
+ok(CR.check({ point: 5, bets: { c6: 1000 } }, { c6: 1000, o6: 6000 }).error && !CR.check({ point: 5, bets: { c6: 1000 } }, { o6: 5000 }).error, 'come odds up to 5x on 6');
+ok(CR.check({ point: 5, bets: {} }, { o6: 500 }).error, 'come odds need a come bet there');
+ok(!CR.check({ point: 5, bets: { d4: 1000 } }, { l4: 6000 }).error && CR.check({ point: 5, bets: { d4: 1000 } }, { l4: 6100 }).error, 'lay up to 6x');
+ok(CR.check({ point: null, bets: {} }, { dc: 500 }).error, "no don't come on the come-out");
+ok(!CR.check({ point: 5, bets: { pass: 500, c6: 1000 } }, { pass: 500, c6: 1000, come: 500 }).error, 'regression: layout sent back with a come bet on 6 is accepted (new come bet takes)');
+ok(CR.check({ point: 5, bets: { pass: 500, c6: 1000 } }, { pass: 500, c6: 9999, come: 500 }).want.c6 === 1000, 'come bet on a number cannot be changed from the phone');
 // checks
 ok(CR.check({ point: 6, bets: { pass: 1000 } }, { pass: 2000 }).error, 'pass locked once a point is on');
 ok(CR.check({ point: null, bets: {} }, { podds: 1000, pass: 1000 }).error, 'no odds without a point');
