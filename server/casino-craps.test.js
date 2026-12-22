@@ -36,8 +36,10 @@ ok(CR.check({ point: 5, bets: { c6: 1000 } }, {}).want.c6 === 1000, 'come bets o
   for (let i = 0; i < 400000; i++) { if (!S.point && !S.bets.pass) { S.bets.pass = 1000; bet += 1000; } const x = CR.resolve(S, 1 + Math.floor(rnd() * 6), 1 + Math.floor(rnd() * 6)); won += x.paid; S.bets = x.bets; S.point = x.point; if (S.bets.pass && !S.point) { won += S.bets.pass; delete S.bets.pass; } }
   const rtp = won / bet; ok(rtp > 0.97 && rtp < 0.995, 'pass line returns about 98.6% (' + rtp.toFixed(4) + ')'); }
 (async () => {
+  let db_;
   const s = await startServer({ port: 0, env: { DATABASE_URL: '', CASINO_KEY: 'k', ALLOWED_ORIGINS: '' } }); const B = 'http://127.0.0.1:' + s.port;
   const post = (u, b) => fetch(B + u, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) }).then(async x => Object.assign(await x.json(), { status: x.status }));
+  db_ = async t => (await fetch(B + '/casino/me?t=' + encodeURIComponent(t)).then(r => r.json())).player.balance;
   const wait = () => new Promise(r => setTimeout(r, 420));
   const j = await post('/casino/join', { name: 'Shooter' }); await post('/casino/buyin', { t: j.t, amount: 10000 });
   let st = await post('/casino/craps', { t: j.t, a: 'state' }); ok(st.player.balance === 10000 && st.point === null, 'state: fresh table');
@@ -71,5 +73,17 @@ ok(CR.check({ point: 5, bets: { c6: 1000 } }, {}).want.c6 === 1000, 'come bets o
   const fin = await post('/casino/crt', { t: g.t, a: 'state', code: T1.code }); const felt = Object.values(fin.seats[1].bets).reduce((a, b) => a + b, 0);
   ok(fin.balance + felt === 10000 + fin.seats[1].net, 'guest balance + felt = start + net (' + fin.balance + '+' + felt + ' vs ' + (10000 + fin.seats[1].net) + ')');
   ok((await post('/casino/crt', { t: g.t, a: 'state', code: 'ZZZZZ' })).status === 404, 'bad code is a 404');
+  // ---- free table with friends + tracked wagers (like golf)
+  const a1 = await post('/casino/join', { name: 'Ann' }), b1 = await post('/casino/join', { name: 'Bo' }); // no buy-in: free tables never touch the balance
+  let F1 = await post('/casino/crt', { t: a1.t, a: 'create', free: true }); ok(F1.free && F1.balance === 100000, 'free table: $1,000 practice chips');
+  let F2 = await post('/casino/crt', { t: b1.t, a: 'join', code: F1.code }); ok(F2.balance === 100000 && F2.you === 1, 'friend gets practice chips too');
+  await wait(); x = await post('/casino/crt', { t: a1.t, a: 'wager_add', code: F1.code, type: 'sevenout', amt: 5 }); ok(x.wagers.length === 1 && x.wagers[0].amt === 5, 'wager added');
+  await wait(); x = await post('/casino/crt', { t: b1.t, a: 'wager_add', code: F1.code, type: 'match', amt: 2.5 }); ok(x.wagers.length === 2, 'friend adds a match wager');
+  await wait(); x = await post('/casino/crt', { t: b1.t, a: 'wager_del', code: F1.code, id: x.wagers[0].id }); ok(x.status === 400, 'only the adder or host removes a wager');
+  let outs = 0; for (let k = 0; k < 60 && !outs; k++) { await wait(); const st2 = await post('/casino/crt', { t: a1.t, a: 'state', code: F1.code }); if (st2.shooter !== 0) break;
+    const want = Object.assign({}, st2.seats[0].bets); if (!st2.point && !want.pass) want.pass = 1000; x = await post('/casino/crt', { t: a1.t, a: 'roll', code: F1.code, bets: want }); if (x.last && x.last.sevenOut) outs++; }
+  const me1 = await db_(a1.t); ok(me1 === 0, 'free play never touched the casino balance');
+  if (outs) { ok(x.tally.seats[0] <= -5 + 2.5 + 0.001, 'seven-out wager: shooter pays (' + x.tally.seats[0] + ')'); ok(Math.abs(x.tally.seats[0] + x.tally.seats[1]) < 0.001, 'wagers net to zero'); }
+  await wait(); x = await post('/casino/crt', { t: a1.t, a: 'refill', code: F1.code }); ok(x.balance === 100000, 'refill');
   await s.close(); console.log(pass + ' passed, ' + fail + ' failed'); process.exit(fail ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });
