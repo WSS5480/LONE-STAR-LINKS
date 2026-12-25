@@ -447,25 +447,34 @@ function winVel(t) { // px/ms over the last ~50 ms of samples (not just the last
   const P = sw.pts, cur = P[P.length - 1]; let j = P.length - 2; while (j > 0 && cur.t - P[j - 1].t <= 50) j--;
   if (j < 0) return { v: 0, x: 0, y: 0 }; const o = P[j], dt = Math.max(8, j === P.length - 2 ? Math.min(34, cur.t - o.t) : cur.t - o.t), /* after a pause the move began at most a frame before this sample */ dx = cur.x - o.x, dy = cur.y - o.y; return { v: Math.hypot(dx, dy) / dt, x: dx, y: dy };
 }
+// Dec 25 2026 (Steve: "look for issues. My swing also"): did the thumb really roll forward? A slip of a few px at the top of the backswing used to
+// fire a 25% shot (after 320 ms, or on lifting). Now it takes a roll of a fifth of the ball's radius, or a quick flick.
+const meant = up => up >= R() * 0.2 || sw.peak >= 0.35 * R() * 0.0115 / TBS;
 function padSample(x, y, t) {
   TB.ux += x - sw.x; TB.uy += y - sw.y; sw.x = x; sw.y = y;
   sw.pts.push({ x, y, t }); while (sw.pts.length > 3 && t - sw.pts[0].t > 160) sw.pts.shift();
   const r = R();
   if (sw.pull) { pullSample(x, y, t, r); return; }
-  if (sw.phase === 'back') {
+  if (sw.phase === 'back') { padBack(x, y, t, r); return; }
+  padFwd(x, y, t, r);
+}
+function padBack(x, y, t, r) {
     sw.back = clamp((y - sw.y0) * TBS / (r * BACK_K), 0, 1); if (sw.back > sw.maxBack) sw.maxBack = sw.back;
     if (!A.shortTip && y > window.innerHeight - 150 - safeBottom()) { A.shortTip = true; let seen = false; try { seen = localStorage.getItem('lsl-short') === '1'; localStorage.setItem('lsl-short', '1'); } catch (er) {} if (!seen) U.tip('Short rolls work — keep your thumb on the ball'); }
     if (sw.bpts.length < 400) sw.bpts.push({ x, y }); if (y >= sw.low.y) sw.low = { x, y, t };
     { const nb = G.backZone(sw.bpts, A.club === 'PT'); zoneTick(sw.bz, nb); sw.bz = nb; sw.ba = G.backAngle(sw.bpts); } // round 12b: the dominant direction of the back roll, live
     if (sw.low.y - y > 8 && sw.maxBack > minBack()) { sw.phase = 'fwd'; sw.fwd = sw.low; }
-    return;
-  }
+}
+function padFwd(x, y, t, r) {
   // forward: the start point follows the thumb down until it begins to roll up (a locked forward stroke may start anywhere)
   if (sw.locked && sw.moved < 6) { if (y >= sw.fwd.y) { sw.fwd = { x, y, t }; } sw.moved = Math.max(0, sw.fwd.y - y); if (sw.moved < 6) return; }
+  { const pv = sw.pts[sw.pts.length - 2]; if (pv && t - pv.t > 120 && !meant(sw.fwd.y - pv.y)) { sw.fwd = { x: pv.x, y: pv.y, t: t - 16 }; sw.peak = 0; } } // slipped up, waited, now rolls: the roll starts here
   const w = winVel(t); if (w.v > sw.peak) sw.peak = w.v;
   { const nf = G.fwdZone(x - sw.fwd.x, y - sw.fwd.y, w.x, w.y, A.club === 'PT'); if (sw.fz != null) zoneTick(sw.fz, nf); sw.fz = nf; sw.wv = w; sw.fa = G.fwdAngle(x - sw.fwd.x, y - sw.fwd.y, w.x, w.y); } // round 12b: the forward zone, live
   const up = sw.fwd.y - y;
-  if (up >= r * 0.4 || t - sw.fwd.t > 320) fire(); // power is speed over a short roll; the rest of the flick is ignored
+  if (!sw.locked && up < -2 && !meant(0)) { sw.phase = 'back'; sw.fz = null; sw.peak = 0; padBack(x, y, t, r); return; } // rolled back down past the top: still the backswing
+  if (up >= r * 0.4 || (t - sw.fwd.t > 320 && meant(up))) fire();
+  else if (t - sw.fwd.t > 320) { sw.fwd = { x, y, t }; sw.peak = 0; } // power is speed over a short roll; the rest of the flick is ignored
 }
 function padMove(e) {
   if (!sw || e.pointerId !== sw.id) return;
@@ -474,8 +483,10 @@ function padMove(e) {
 }
 function padUp(e) {
   if (!sw || e.pointerId !== sw.id) return;
+  const cut = e.type === 'pointercancel'; // the phone took the touch away (a call, a swipe from the edge, an alert): never a shot
+  if (cut && sw.pull) { sw = null; resetSwing(); return; }
   if (sw.pull) { if (sw.armT && sw.back >= minBack()) { firePull(evTime(e)); return; } sw = null; resetSwing(); U.tip('Pull the ball down, then let go when the needle is in the green'); return; }
-  if (sw.phase === 'fwd' && (!sw.locked || sw.moved >= 6)) { fire(); return; }
+  if (!cut && sw.phase === 'fwd' && (!sw.locked || sw.moved >= 6) && meant(sw.fwd.y - sw.y)) { fire(); return; }
   if (sw.locked) { sw = null; return; } // touched without rolling forward: the backswing stays set
   if (sw.maxBack > minBack()) { lockBackswing(sw.maxBack, sw.bz); A.lockBS.ba = sw.ba; sw = null; return; }
   sw = null; resetSwing(); U.tip('Roll back to set your backswing');
