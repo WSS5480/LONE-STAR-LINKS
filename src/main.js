@@ -175,6 +175,7 @@ function placeGolfer(aim) {
   golfer.place(V3(b.x, b.y, z), aim);
 }
 function placeForTurn() {
+  lookReset();
   const s = A.s, b = ballPos(), p = s.players[s.turn];
   A.club = G.suggestClub(s); A.type = 'normal'; A.spin = 'none'; A.aim = defaultAim();
   golfer.setColor(p.color); golfer.setClub(A.club); placeGolfer(A.aim); golfer.set(0); golfer.group.visible = true;
@@ -183,6 +184,40 @@ function placeForTurn() {
 const mapBtn = document.createElement('button'); mapBtn.id = 'mapBtn'; mapBtn.className = 'panel tap'; mapBtn.innerHTML = '<span style="font-size:18px">&#9638;</span><br>MAP';
 mapBtn.style.cssText = 'position:absolute;right:10px;top:10px;width:64px;height:58px;border-radius:12px;color:#fff;font-weight:900;font-style:italic;font-size:11px;display:none;line-height:1.1;';
 mapBtn.onclick = () => { if (A.mode !== 'aim' && A.mode !== 'swing') return; SFX.click(); U.mapOverlay(A.s); }; U.hud.appendChild(mapBtn);
+/* LOOK AROUND (Dec 25 2026, Steve: "We are having to shoot blind. These situations should allow to move and see"): the camera orbits the
+   ball. On your shot: tap LOOK (or pinch) and drag; the swing, the turn buttons and the club all still work in the view you picked, tap BACK
+   for the normal one. While waiting: just drag. Pinch or mouse wheel = closer / further. The view goes back by itself when the ball is hit.
+   cam (the game's own camera) is never touched: the turn of the view is added on top in lookCam(). */
+const LK = { on: false, yaw: 0, pit: 0, zoom: 1, w: 0, pts: new Map(), pinch: 0 };
+const lookBtn = document.createElement('button'); lookBtn.id = 'lookBtn'; lookBtn.className = 'panel tap'; lookBtn.style.cssText = 'position:absolute;left:10px;top:calc(164px + env(safe-area-inset-top));width:64px;height:46px;border-radius:12px;color:#fff;font-weight:900;font-style:italic;font-size:11px;display:none;line-height:1;z-index:5;padding:0;';
+const LK_EYE = '<svg width="22" height="14" viewBox="0 0 22 14" style="display:block;margin:0 auto 2px"><path d="M1 7 Q11 -4 21 7 Q11 18 1 7z" fill="#fff"/><circle cx="11" cy="7" r="3.6" fill="#16351a"/></svg>';
+function lookLabel() { lookBtn.innerHTML = LK.on ? '<span style="display:block;font-size:16px;margin-bottom:1px">&#8634;</span>BACK' : LK_EYE + 'LOOK'; lookBtn.style.borderColor = LK.on ? '#ffcf3f' : ''; lookBtn.style.color = LK.on ? '#ffcf3f' : '#fff'; }
+const lookable = () => !!A.s && (A.mode === 'aim' || (A.mode === 'wait' && !!A.online));
+function lookOn(tip) { if (LK.on) return; LK.on = true; LK.yaw = 0; LK.pit = 0; LK.zoom = 1; LK.w = 1; lookLabel(); if (tip) U.tip('Drag to look around · pinch to zoom'); }
+function lookReset() { LK.on = false; LK.pts.clear(); LK.pinch = 0; lookLabel(); }
+lookBtn.onclick = e => { e.stopPropagation(); if (!lookable()) return; SFX.click(); if (LK.on) { lookReset(); U.tip(null); } else lookOn(true); }; U.root.appendChild(lookBtn); lookLabel();
+function lookGap() { const p = Array.from(LK.pts.values()); return p.length > 1 ? Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y) : 0; }
+function lookDown(e) { // true = this finger moves the view (not the aim)
+  if (!lookable()) return false; LK.pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); const two = LK.pts.size > 1; if (two) { lookOn(false); LK.pinch = lookGap(); } return two || LK.on || A.mode === 'wait'; }
+function lookMove(e) { const p = LK.pts.get(e.pointerId); if (!p) return; const dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY; if (!lookable()) return;
+  if (LK.pts.size > 1) { const g = lookGap(); if (LK.pinch > 10 && g > 10) LK.zoom = clamp(LK.zoom * LK.pinch / g, 0.3, 12); LK.pinch = g; return; }
+  if (!LK.on) { if (A.mode !== 'wait') return; lookOn(false); }
+  const k = 3.4 / Math.min(window.innerWidth, window.innerHeight); LK.yaw -= dx * k; LK.pit = clamp(LK.pit + dy * k * 0.7, -1.5, 1.5); }
+function lookUp(e) { LK.pts.delete(e.pointerId); LK.pinch = 0; }
+const _lp = new THREE.Vector3(), _lv = new THREE.Vector3(), _ll = new THREE.Vector3();
+function lookCam(dt) { // the view to draw: cam, turned round the ball
+  const live = LK.on && (A.mode === 'aim' || A.mode === 'swing' || A.mode === 'wait'); LK.w = live ? 1 : Math.max(0, LK.w - dt * 3.5); if (!live && LK.on && ['downswing', 'flight'].includes(A.mode)) lookReset();
+  _ll.copy(cam.look); if (!(LK.w > 0) || !A.s || !['aim', 'swing', 'wait', 'downswing', 'flight'].includes(A.mode)) { camera.position.copy(cam.pos); return _ll; }
+  const w = LK.w * LK.w * (3 - 2 * LK.w), putt = H().kind === 'putt' || A.club === 'PT'; _lp.copy(world.ball.position); _lp.y += putt ? 0 : 0.6; _lv.copy(cam.pos).sub(_lp);
+  const d0 = Math.max(0.5, _lv.length()), e0 = Math.asin(clamp(_lv.y / d0, -1, 1)), a = Math.atan2(_lv.z, _lv.x) - LK.yaw * w, el = clamp(e0 + LK.pit * w, 0.04, 1.5), d = clamp(d0 * Math.pow(LK.zoom, w), putt ? 0.7 : 2, putt ? 45 : 130);
+  LK.pit = clamp(LK.pit, 0.04 - e0, 1.5 - e0);
+  camera.position.set(_lp.x + Math.cos(a) * Math.cos(el) * d, _lp.y + Math.sin(el) * d, _lp.z + Math.sin(a) * Math.cos(el) * d);
+  if (world.hAt) { const g = world.hAt(camera.position.x, -camera.position.z) + 0.6; if (camera.position.y < g) camera.position.y = g; }
+  _lv.copy(cam.look).sub(_lp).applyAxisAngle(UP, LK.yaw * w); const pull = clamp(Math.abs(el - e0) / 0.6 + Math.max(0, d / d0 - 1) * 0.15, 0, 1); _ll.copy(_lp).addScaledVector(_lv, 1 - pull); return _ll;
+}
+// trees on the line to the ball, or just in front of it, are drawn see-through (world.js bbMat)
+function seeTrees(dt) { const u = world.bbMat && world.bbMat.uniforms; if (!u || !u.seeK) return; if (!seeTrees.ms) seeTrees.ms = 1 + (renderer.getContext().getParameter(renderer.getContext().SAMPLES) >= 4 ? 1 : 0); u.seeMS.value = seeTrees.ms - 1; const on = !!A.s && ['aim', 'swing', 'wait', 'downswing', 'flight', 'settle', 'handoff'].includes(A.mode); u.seeK.value = clamp(u.seeK.value + (on ? 1 : -1) * dt * 4, 0, 1); if (!on) return;
+  u.seeA.value.copy(camera.position); const ah = ['aim', 'swing', 'wait', 'handoff'].includes(A.mode) ? Math.min(28, G.distToPin(A.s, A.s.turn)) : 0, d = aimDir(A.aim || 0); u.seeB.value.copy(world.ball.position).addScaledVector(d, ah); }
 // ------------------------------------------------------------------ FLY-BY (round 11c): a local camera tour of the hole, any time it's your turn
 // before the backswing (and while watching online). Rises behind the ball, sweeps along the line of play to the cup, makes a slow low
 // pass round the green, then returns to exactly the view it left. Any tap skips straight back. Never below 0.8 m over the ground.
@@ -190,7 +225,7 @@ const flyBtn = document.createElement('button'); flyBtn.id = 'flyBtn'; flyBtn.cl
 flyBtn.innerHTML = '<svg width="20" height="14" viewBox="0 0 20 14" style="display:block;margin:0 auto 2px"><rect x="1" y="2" width="12" height="10" rx="2" fill="#fff"/><path d="M13 6 L19 2.5 L19 11.5 L13 8z" fill="#fff"/><circle cx="7" cy="7" r="2.6" fill="#16351a"/></svg>FLY-BY';
 flyBtn.style.cssText = 'position:absolute;left:10px;top:calc(112px + env(safe-area-inset-top));width:64px;height:46px;border-radius:12px;color:#fff;font-weight:900;font-style:italic;font-size:11px;display:none;line-height:1;z-index:5;padding:0;';
 flyBtn.onclick = e => { e.stopPropagation(); startFlyby(); }; U.root.appendChild(flyBtn);
-function flyBtnShow() { const on = !!A.s && (A.mode === 'aim' || (A.mode === 'wait' && !!A.online)); if ((flyBtn.style.display !== 'none') !== on) flyBtn.style.display = on ? 'block' : 'none'; }
+function flyBtnShow() { const on = !!A.s && (A.mode === 'aim' || (A.mode === 'wait' && !!A.online)); if ((flyBtn.style.display !== 'none') !== on) flyBtn.style.display = on ? 'block' : 'none'; if ((lookBtn.style.display !== 'none') !== on) lookBtn.style.display = on ? 'block' : 'none'; }
 function routeAhead(h, b) { // the line of play from the ball to the cup: along the route where the straight line is blocked (putting doglegs, main course)
   const pts = [V3(b.x, b.y, G.heightAt(h, b.x, b.y))], r = h.def.route; let along = 0, acc = 0, best = 1e9;
   for (let i = 0; i < r.length - 1; i++) { const dx = r[i + 1][0] - r[i][0], dy = r[i + 1][1] - r[i][1], L = Math.hypot(dx, dy), t = Math.max(0, Math.min(1, ((b.x - r[i][0]) * dx + (b.y - r[i][1]) * dy) / (L * L))), d = Math.hypot(r[i][0] + dx * t - b.x, r[i][1] + dy * t - b.y); if (d < best) { best = d; along = acc + L * t; } acc += L; }
@@ -570,7 +605,9 @@ function trackballFrame(dt) {
 pad.addEventListener('pointerdown', padDown); pad.addEventListener('pointermove', padMove); window.addEventListener('pointermove', e => { if (!sw || !pad.hasPointerCapture || !pad.hasPointerCapture(e.pointerId)) padMove(e); dragMove(e); }); window.addEventListener('pointerup', e => { padUp(e); dragUp(e); }); window.addEventListener('pointercancel', e => { padUp(e); dragUp(e); });
 pad.addEventListener('contextmenu', e => e.preventDefault());
 // aim: drag left/right anywhere on the course
-canvas.addEventListener('pointerdown', e => { SFX.unlock(); if (A.mode === 'aim') drag = { id: e.pointerId, x: e.clientX, moved: 0 }; });
+canvas.addEventListener('wheel', e => { if (!lookable()) return; e.preventDefault(); lookOn(false); LK.zoom = clamp(LK.zoom * Math.exp(e.deltaY * 0.0012), 0.3, 12); }, { passive: false });
+window.addEventListener('pointermove', lookMove); window.addEventListener('pointerup', lookUp); window.addEventListener('pointercancel', lookUp);
+canvas.addEventListener('pointerdown', e => { SFX.unlock(); if (lookDown(e)) { drag = null; return; } if (A.mode === 'aim') drag = { id: e.pointerId, x: e.clientX, moved: 0 }; });
 function dragMove(e) { if (!drag || e.pointerId !== drag.id || A.mode !== 'aim') return; const dx = e.clientX - drag.x; drag.x = e.clientX; drag.moved += Math.abs(dx); const k = A.club === 'PT' ? 0.0011 : 0.0026; A.aim += dx * k; A.aimDirty = true; if (Math.abs(dx) > 0) SFX.tick(); }
 function dragUp(e) { if (drag && e.pointerId === drag.id) { if (A.aimDirty) refreshAim(); A.aimDirty = false; drag = null; } }
 // turn buttons either side of the trackball: tap = small step, hold = keep turning (speeds up)
@@ -1004,10 +1041,10 @@ function step(dt, noRender) {
   if (A.s && H().kind === 'putt' && world.hAt && ['aim', 'swing', 'downswing', 'flight', 'settle', 'handoff'].includes(A.mode)) { // never inside or behind a bank: lift until the ball is in clear view
     const bpos = world.ball.position.clone().add(new THREE.Vector3(0, 0.03, 0)); for (let k = 0; k < 30 && terrainBlocks(cam.pos, bpos); k++) cam.pos.y += 0.2; }
   if (A.s && A.mode !== 'title' && A.mode !== 'pose') canopyClear(cam.pos); // again after the line-of-sight lifts above
-  camera.position.copy(cam.pos);
+  const lookAt = lookCam(dt);
   if ((A.mode === 'flight' || A.mode === 'replay') && !(A.res && A.res.club === 'PT')) camera.position.add(new THREE.Vector3(Math.sin(A.t * 1.3) * 0.07 + Math.sin(A.t * 3.1) * 0.025, Math.sin(A.t * 1.7 + 1) * 0.05, Math.cos(A.t * 1.1) * 0.06));
   if (A.shake > 0) { A.shake -= dt; const s = A.shake * 0.35; camera.position.add(new THREE.Vector3((Math.random() - 0.5) * s, (Math.random() - 0.5) * s, (Math.random() - 0.5) * s)); }
-  camera.lookAt(cam.look);
+  camera.lookAt(lookAt); seeTrees(dt);
   golfer.group.visible = !['flyover'].includes(A.mode);
   world.ball.visible = world.blob.visible = A.mode !== 'flyover'; // the hole intro shows the hole, not a ball left over from the last screen
   if (A.ripples) { A.ripples = A.ripples.filter(rp => { rp[2] -= wdt; if (rp[2] <= 0) { world.decal('ripple', rp[0], rp[1]); return false; } return true; }); if (!A.ripples.length) A.ripples = null; }

@@ -146,6 +146,17 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) { pass++; console.log('ok 
     await swing(p); await p.waitForTimeout(100); await p.goto('about:blank'); srv.rooms.handle = h0; ok(room().state.shotNo === n0, 'app closed: the shot had not got through');
     await go(p, SITE + '/golf/?nopractice' + Q); await p.click('[data-a=online]'); await waitText(p, '#lobby .gcard .gs', /Your turn/); await p.click('#lobby .gcard'); await settle('app closed right after the hit', p, n0);
     await until(A, async () => idle(A), 900); await until(B, async () => idle(B), 900); }
+  // ---- LOOK AROUND (Dec 25 2026): drag / pinch while waiting and on your shot; the shot itself is not touched
+  { const up = room().state.turn === 0 ? A : B, dn = up === A ? B : A, cp = p => p.evaluate(() => window.__golf.camera.position.toArray()), far = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+    const fing = (p, type, id, x, y) => p.evaluate(([t, id, x, y]) => { const el = t === 'pointerdown' ? document.elementFromPoint(x, y) : window; el.dispatchEvent(new PointerEvent(t, { pointerId: id, clientX: x, clientY: y, bubbles: true, cancelable: true, pointerType: 'touch' })); }, [type, id, x, y]);
+    const drag = async (p, x0, y0, x1, y1) => { await fing(p, 'pointerdown', 7, x0, y0); for (let i = 1; i <= 6; i++) await fing(p, 'pointermove', 7, x0 + (x1 - x0) * i / 6, y0 + (y1 - y0) * i / 6); await fing(p, 'pointerup', 7, x1, y1); await adv(p, 2); };
+    for (const [p, who2] of [[dn, 'waiting'], [up, 'your shot']]) { await adv(p, 30); const c0 = await cp(p), aim0 = await p.evaluate(() => window.__golf.A.aim), n0 = room().state.shotNo;
+      if (p === up) { await drag(p, 200, 330, 230, 330); ok(await p.evaluate(() => window.__golf.A.aim) !== aim0, 'your shot: a plain drag still aims'); await p.click('#lookBtn'); }
+      const aim1 = await p.evaluate(() => window.__golf.A.aim); await adv(p, 30); const c1 = await cp(p); await drag(p, 200, 300, 90, 360); const c2 = await cp(p); ok(far(c1, c2) > 2, who2 + ': drag moves the view'); await snap(p, p === up ? '39-look-shot' : '38-look-wait');
+      await fing(p, 'pointerdown', 11, 150, 300); await fing(p, 'pointerdown', 12, 250, 300); await fing(p, 'pointermove', 11, 180, 300); await fing(p, 'pointermove', 12, 215, 300); await fing(p, 'pointerup', 11, 180, 300); await fing(p, 'pointerup', 12, 215, 300); await adv(p, 2);
+      ok(far(await cp(p), c2) > 2, who2 + ': pinch zooms'); ok(await p.evaluate(() => window.__golf.A.aim) === aim1 && room().state.shotNo === n0, who2 + ': looking never aims or shoots');
+      ok(/BACK/.test(await text(p, '#lookBtn')), who2 + ': BACK shows'); await p.click('#lookBtn'); await adv(p, 30); ok(far(await cp(p), c1) < 0.5, who2 + ': BACK returns to the normal view'); }
+    ok(!A.errs.length && !B.errs.length, 'look around: no page errors ' + A.errs.concat(B.errs).join(' | ')); }
   // ---- GAME TYPE mid-round (Dec 25 2026): both phones in the match, two shots played
   { const T = p => p.evaluate(() => { const c = q => { const e = document.querySelector(q); if (!e) return null; const r = e.getBoundingClientRect(); return { t: e.textContent, x: r.x, y: r.y, r: r.right, b: r.bottom, vis: getComputedStyle(e).visibility }; }; return { note: c('#typeNote'), clock: c('#shotClock'), type: c('#gameTypeBtn'), games: c('#gamesBtn'), wait: c('#waitBar'), ws: (c('#waitBar .ws') || {}).t }; });
     const up = room().state.turn === 0 ? A : B, dn = up === A ? B : A, upN = up === A ? 'Steve' : 'Gabe';

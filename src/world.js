@@ -148,10 +148,10 @@ export function createWorld(renderer, T) {
       cx += w + 8; rowH = Math.max(rowH, h); });
     atlas.needsUpdate = true;
   }
-  const bbU = THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { atlas: { value: atlas }, time: { value: 0 }, wind: { value: new THREE.Vector3(1, 0, 3) }, lit: { value: new THREE.Color(1.05, 1.0, 0.94) } }]); bbU.atlas.value = atlas;
+  const bbU = THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { atlas: { value: atlas }, time: { value: 0 }, wind: { value: new THREE.Vector3(1, 0, 3) }, seeA: { value: new THREE.Vector3() }, seeB: { value: new THREE.Vector3() }, seeK: { value: 0 }, seeMS: { value: 0 }, lit: { value: new THREE.Color(1.05, 1.0, 0.94) } }]); bbU.atlas.value = atlas;
   const bbMat = new THREE.ShaderMaterial({ uniforms: bbU, fog: true, side: THREE.DoubleSide,
     vertexShader: `attribute vec3 iPos; attribute vec2 iSize; attribute vec4 iUv; attribute vec3 iTint; attribute float iPhase; attribute vec4 iTop;
-      uniform float time; uniform vec3 wind; varying vec2 vUv, vUvT; varying vec3 vTint; varying float vH, vNear, vS;
+      uniform float time, seeK; uniform vec3 wind, seeA, seeB; varying vec2 vUv, vUvT; varying vec3 vTint; varying float vH, vNear, vS, vSee;
       #include <fog_pars_vertex>
       void main(){
         vec3 camR = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]); vec3 right = normalize(vec3(camR.x, 0.0, camR.z) + vec3(1e-5, 0., 0.));
@@ -169,14 +169,18 @@ export function createWorld(renderer, T) {
         vUv = vec2(iUv.x + (position.x + 0.5) * iUv.z, iUv.y + h * iUv.w); vTint = iTint; vH = h;
         // round 12b: a tree the camera is up against (its canopy centre within about a third of its width) dissolves instead of filling the screen
         float dc = length((viewMatrix * vec4(iPos + vec3(0.0, iSize.y * 0.62, 0.0), 1.0)).xyz); vNear = smoothstep(0.3 * iSize.x, 0.52 * iSize.x, dc);
+        // Dec 25 2026 (Steve: "We are having to shoot blind"): a tree standing on the line from the camera to the ball, or right in front of the
+        // ball on the way it is aimed, goes see-through (about a fifth stays, so you still know it is there and can hit it). seeA = camera, seeB = past the ball
+        vSee = 1.0; if (seeK > 0.0) { vec2 sa = seeA.xz, sb = seeB.xz - sa; float su = clamp(dot(iPos.xz - sa, sb) / max(dot(sb, sb), 1e-3), 0.0, 1.0), sd = distance(iPos.xz, sa + sb * su), sr = abs(iSize.x) * 0.5;
+          vSee = mix(1.0, mix(0.26, 1.0, smoothstep(sr * 0.9, sr * 1.15 + 0.5, sd)), seeK); }
         vec4 mvPosition = viewMatrix * vec4(wp, 1.0); gl_Position = projectionMatrix * mvPosition;
         #include <fog_vertex>
       }`,
-    fragmentShader: `uniform sampler2D atlas; uniform vec3 lit; varying vec2 vUv, vUvT; varying vec3 vTint; varying float vH, vNear, vS;
+    fragmentShader: `uniform sampler2D atlas; uniform float seeMS; uniform vec3 lit; varying vec2 vUv, vUvT; varying vec3 vTint; varying float vH, vNear, vS, vSee;
       #include <fog_pars_fragment>
-      void main(){ if (vNear < 0.999 && vNear < fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))))) discard; vec4 t = vS > 0.001 ? mix(texture2D(atlas, vUv), texture2D(atlas, vUvT), vS) : texture2D(atlas, vUv);
+      void main(){ float nr = seeMS > 0.5 ? vNear : min(vNear, vSee); if (nr < 0.999 && nr < fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))))) discard; vec4 t = vS > 0.001 ? mix(texture2D(atlas, vUv), texture2D(atlas, vUvT), vS) : texture2D(atlas, vUv);
         // clean silhouettes: alpha sharpened to ~1 px around 0.5 so alpha-to-coverage antialiases the cut-out edge (no ragged fringe)
-        float a = clamp((t.a - 0.5) / max(fwidth(t.a), 1e-3) + 0.5, 0.0, 1.0); if (a < 0.02) discard;
+        float a = clamp((t.a - 0.5) / max(fwidth(t.a), 1e-3) + 0.5, 0.0, 1.0); if (a < 0.02) discard; if (seeMS > 0.5) a *= vSee; // 4x antialiasing: one sample in four = a smooth ghost; without it the dither above
         vec3 c = t.rgb * vTint * lit * mix(mix(0.62, 1.0, smoothstep(0.0, 0.3, vH)), 0.8, vS); c = max(mix(vec3(dot(c, vec3(0.3, 0.59, 0.11))), c, 1.25), 0.0) * 1.12; // brighter, leafier canopies
         gl_FragColor = vec4(c, a);
         #include <fog_fragment>
