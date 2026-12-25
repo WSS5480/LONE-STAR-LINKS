@@ -48,7 +48,7 @@ async function startServer(o) {
       pushSend = (sub, payload) => webpush.sendNotification(sub, JSON.stringify(payload), { TTL: 3 * 24 * 3600, urgency: 'normal' });
     } catch (e) { console.error('push off:', e.message); pushKey = null; pushSend = null; }
   } else pushSend = o.pushSend || null;
-  const rooms = createRooms(Object.assign({ Golf, Net, store, pushSend, onOver: room => board.addOnline(room) }, o.rooms || {}));
+  const rooms = createRooms(Object.assign({ Golf, Net, store, pushSend, log: env.DATABASE_URL ? t => console.log(t) : null, onOver: room => board.addOnline(room) }, o.rooms || {}));
   const siege = createRooms(Object.assign({ engine: require('./siege-engine'), Net, store, pushSend }, o.rooms || {}));
   const byPath = { '/golf/ws': rooms, '/siege/ws': siege };
   // Stampede Gold (play-money slot): own tables; admin key CASINO_KEY (My Apps holds it as APP_SECRET_CASINO)

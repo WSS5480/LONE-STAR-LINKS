@@ -249,5 +249,10 @@ const inp = (s, x) => Object.assign({ club: G.suggestClub(s), aim: G.aimAtPin(s)
     const i0 = { club: 'DR', aim: 0, power: 0.9, path: 0, seed: 'x1' }; await R.shot(a, { n: 0, input: i0 });
     ok(R.live.get(code).state.shotNo === 1 && R.live.get(code).state.turn === 1, 'shot taken, turn passes'); await R.shot(a, { n: 0, input: i0 });
     ok(R.live.get(code).state.shotNo === 1 && a.last('sync') && a.last('sync').state.shotNo === 1 && a.last('error').code === 'stale', 'the same shot again is not played twice; the phone gets the current state'); }
+  // ---- pace log (Dec 25 2026)
+  { let t = 9e6; const L = [], R = createRooms({ Golf: G, Net: N, store: memoryStore(), now: () => t, log: x => L.push(x) }); const a = conn(), b = conn(); await R.create(a, { name: 'Steve', mode: 'anytime' }); const code = a.last('joined').code; await R.join(b, { code, name: 'Rick' }); const tok = b.last('joined').token; await R.start(a, {});
+    const hit = (c, n, seed) => R.shot(c, { n, input: { club: 'DR', aim: 0, power: 0.9, path: 0, seed } }); t += 12e3; await hit(a, 0, 's1'); ok(L.some(x => /SHOT 0 Steve hole 1 stroke 1 DR up 12s open 12s drops 0/.test(x)), 'pace: time since the turn came up');
+    t += 20e3; await R.disconnect(b); t += 60e3; const b2 = conn(); await R.resume(b2, { code, token: tok }); t += 10e3; await hit(b2, 1, 's2'); ok(L.some(x => /Rick CLOSED or dropped \(his turn\)/.test(x)) && L.some(x => /SHOT 1 Rick hole 1 stroke 1 DR up 90s open 30s drops 1/.test(x)), 'pace: away time and drops: ' + L[L.length - 1]);
+    await hit(b2, 1, 's2'); ok(/same swing, resend/.test(L[L.length - 1]), 'pace: resend'); await hit(b2, 1, 's9'); ok(/DIFFERENT swing/.test(L[L.length - 1]), 'pace: a second try is seen and not counted'); }
   console.log(pass + ' passed, ' + fail + ' failed'); process.exit(fail ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });

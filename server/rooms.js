@@ -72,6 +72,14 @@ function createRooms(cfg) {
   const cleanName = (n, i) => clean(n, 14) || 'Player ' + (i + 1);
   const newToken = () => crypto.randomBytes(18).toString('base64url');
   const normCode = c => String(c || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+  // PACE LOG (Dec 25 2026, Steve: time between shots, glitch or not?): one line per shot and per connect/drop in play, to the server log (Render > Logs, search "pace").
+  // up = since the turn came to this player; open = how much of that the game was open on their phone; drops = times it closed or lost the line. Times only, nothing about the phone.
+  const pace = cfg.log || null, sec = ms => Math.max(0, Math.round(ms / 1000)) + 's';
+  const say = (room, t) => { if (pace) pace('pace ' + room.code + ' ' + t); };
+  function paceTurn(room) { room.turnAt = now(); room.pOpen = 0; room.pDrops = 0; const s = room.state && room.seats[room.state.turn]; room.pFrom = s && s.conn ? now() : null; }
+  function paceOn(room, seat) { if (room.phase !== 'play') return; say(room, room.seats[seat].name + ' OPEN' + (room.state.turn === seat ? ' (his turn)' : '')); if (room.state.turn === seat && room.pFrom == null) room.pFrom = now(); }
+  function paceOff(room, seat) { if (room.phase !== 'play') return; const mine = room.state.turn === seat; say(room, room.seats[seat].name + ' CLOSED or dropped' + (mine ? ' (his turn)' : '')); if (mine) { room.pDrops = (room.pDrops || 0) + 1; if (room.pFrom != null) { room.pOpen = (room.pOpen || 0) + now() - room.pFrom; room.pFrom = null; } } }
+  function paceShot(room, seat, n, input, auto) { const b = room.state.balls && room.state.balls[seat]; say(room, 'SHOT ' + n + ' ' + room.seats[seat].name + (room.state.h != null ? ' hole ' + (room.state.h + 1) : '') + (b ? ' stroke ' + (b.strokes + 1) : '') + ' ' + (input.club || '') + (auto ? ' AUTO' : '') + (room.turnAt ? ' up ' + sec(now() - room.turnAt) + ' open ' + sec((room.pOpen || 0) + (room.pFrom != null ? now() - room.pFrom : 0)) + ' drops ' + (room.pDrops || 0) : ' up ?')); }
   function pickColor(room, want) {
     const used = room.seats.map(s => s.color);
     if (want && G.COLORS.includes(want) && !used.includes(want)) return want;
@@ -88,7 +96,7 @@ function createRooms(cfg) {
   function broadcast(room, m) { room.seats.forEach(s => send(s.conn, m)); }
   function presence(room) { broadcast(room, { t: 'room', room: view(room) }); }
   function persistable(room) {
-    return { game: room.game, code: room.code, title: room.title, mode: room.mode, phase: room.phase, host: room.host, o: room.o, state: room.state, deadline: room.deadline, createdAt: room.createdAt, touchedAt: room.touchedAt, wagers: room.wagers || [], wid: room.wid || 0, cancelledBy: room.cancelledBy || null, modeBy: room.modeBy || null, liveAsk: room.liveAsk || null, next: room.next || null, nextTok: room.nextTok || null, nextBy: room.nextBy || null, prevOpts: room.prevOpts || null, prev: room.prev || null,
+    return { game: room.game, code: room.code, title: room.title, mode: room.mode, phase: room.phase, host: room.host, o: room.o, state: room.state, deadline: room.deadline, createdAt: room.createdAt, touchedAt: room.touchedAt, wagers: room.wagers || [], wid: room.wid || 0, cancelledBy: room.cancelledBy || null, modeBy: room.modeBy || null, liveAsk: room.liveAsk || null, turnAt: room.turnAt || null, pOpen: room.pOpen || 0, pDrops: room.pDrops || 0, next: room.next || null, nextTok: room.nextTok || null, nextBy: room.nextBy || null, prevOpts: room.prevOpts || null, prev: room.prev || null,
       seats: room.seats.map(s => ({ name: s.name, color: s.color, token: s.token, lastSeen: s.lastSeen, left: !!s.left })) };
   }
   function persist(room) { room.updatedAt = now(); room.touchedAt = now(); const data = persistable(room); return later(() => store.putRoom(GAME, room.code, data)); }
@@ -119,7 +127,7 @@ function createRooms(cfg) {
   // take a connection out of whatever room it is showing, keeping the seat (a phone can be in several games)
   function detach(conn) {
     const at = seatOf(conn); conn.code = null; conn.seat = null; if (!at) return;
-    const { room, seat } = at; room.seats[seat].conn = null; room.seats[seat].lastSeen = now();
+    const { room, seat } = at; room.seats[seat].conn = null; room.seats[seat].lastSeen = now(); paceOff(room, seat);
     if (room.phase === 'play' && room.mode === 'live' && room.state.turn === seat) room.deadline = Math.min(room.deadline || Infinity, now() + T.awayMs);
     presence(room);
   }
@@ -127,7 +135,7 @@ function createRooms(cfg) {
     if (conn.code && conn.code !== room.code) detach(conn);
     const s = room.seats[seat];
     if (s.conn && s.conn !== conn) { send(s.conn, { t: 'error', code: 'replaced', msg: 'This seat was opened on another screen.' }); s.conn.code = null; s.conn.seat = null; }
-    s.conn = conn; s.lastSeen = now(); conn.code = room.code; conn.seat = seat;
+    const was = s.conn; s.conn = conn; s.lastSeen = now(); conn.code = room.code; conn.seat = seat; if (was !== conn) paceOn(room, seat);
   }
   function setDeadline(room) {
     if (room.phase !== 'play' || room.state.turn < 0 || room.mode !== 'live') { room.deadline = null; return; }
@@ -272,7 +280,7 @@ function createRooms(cfg) {
     if (room.seats.length < 2) return err(conn, 'few', 'Need at least 2 players.');
     const opts = (m && m.opts) || {};
     room.o = { players: room.seats.map(s => ({ name: s.name, color: s.color })), seed: room.code + '-' + crypto.randomBytes(4).toString('hex'), opts: E.matchOpts(opts) };
-    room.state = E.newMatch(room.o); room.phase = 'play'; setDeadline(room);
+    room.state = E.newMatch(room.o); room.phase = 'play'; setDeadline(room); paceTurn(room);
     broadcast(room, { t: 'start', o: room.o, state: room.state, room: view(room) });
     notify(room, others(room, seat).filter(i => !(room.mode === 'live' && room.seats[i].conn)), { kind: 'start', title: room.title, body: room.seats[seat].name + ' started the game' + (room.state.turn !== seat ? ' — ' + room.seats[room.state.turn].name + ' is up' : '') });
     turnAlert(room, seat);
@@ -287,8 +295,9 @@ function createRooms(cfg) {
   const cleanInput = (st, inp) => E.cleanInput(st, inp);
   async function applyAndBroadcast(room, input, auto) {
     const n = room.state.shotNo, seat = room.state.turn;
+    paceShot(room, seat, n, input, auto);
     const r = E.applyShot(room.state, input);
-    room.state = r.state;
+    room.state = r.state; paceTurn(room);
     if (r.state.over) room.phase = 'over';
     setDeadline(room);
     broadcast(room, { t: 'shot', seat, n, input: r.state.log[n], auto: !!auto, state: room.state, room: view(room) });
@@ -308,7 +317,9 @@ function createRooms(cfg) {
     const at = seatOf(conn); if (!at) return err(conn, 'nope', 'You are not in a game.');
     const { room, seat } = at;
     if (room.phase !== 'play') return err(conn, 'phase', 'No match in play.');
-    if (m.n !== room.state.shotNo) { send(conn, { t: 'sync', o: room.o, state: room.state, room: view(room) }); return err(conn, 'stale', 'Out of step; resynced.'); } // before the turn check: a phone that is behind must always be brought up to date
+    if (m.n !== room.state.shotNo) { // the same swing sent twice is harmless; a DIFFERENT swing for a shot already played = this phone was behind and hit again (it does not count)
+      const L = room.state.log && room.state.log[m.n], i = m.input || {}; if (L) say(room, room.seats[seat].name + ' sent shot ' + m.n + ' again: ' + (L.p !== seat ? 'not his shot' : L.seed === i.seed ? 'same swing, resend' : 'DIFFERENT swing, not counted'));
+      send(conn, { t: 'sync', o: room.o, state: room.state, room: view(room) }); return err(conn, 'stale', 'Out of step; resynced.'); } // before the turn check: a phone that is behind must always be brought up to date
     if (room.state.turn !== seat) return err(conn, 'turn', 'Not your turn.');
     const input = cleanInput(room.state, m.input);
     if (!input) return err(conn, 'bad', 'Bad shot.');
