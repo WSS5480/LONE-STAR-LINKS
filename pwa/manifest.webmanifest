@@ -3,6 +3,8 @@
  "short_name": "Lone Star Links",
  "start_url": "./",
  "scope": "./",
+ "launch_handler": { "client_mode": "navigate-existing" },
+ "handle_links": "preferred",
  "display": "standalone",
  "orientation": "portrait",
  "background_color": "#0e1a10",

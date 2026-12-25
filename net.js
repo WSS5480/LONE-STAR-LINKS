@@ -78,15 +78,20 @@
     // a full sync that stands where my last shot was taken = the server doesn't have it: send it again; m.pending tells the game not to go back
     function resend(m) { var st = m.state; if (!out || !st || m.room.phase !== 'play' || out.code !== info.code || out.seed !== (st.seed || null) || st.shotNo !== out.n || st.turn !== info.seat) return; m.pending = true; out.ok = false; sendOut(); arm(); }
     function emit(k, v) { H[k].forEach(function (f) { try { f(v); } catch (e) { console.error(e); } }); }
+    // Dec 25 2026 (Rick, "glitching": the turn alert opened his game twice in a second): one line at a time. gen = closed since; a line that opens
+    // after close() is dropped (it used to come back to life and fight for the seat), two asks share one, and an old line's messages are ignored.
+    var gen = 0, opening = null;
     function open() {
-      return new Promise(function (ok, bad) {
+      if (opening) return opening; var g = gen;
+      var p = opening = new Promise(function (ok, bad) {
         var s, done = false, to = setTimeout(function () { if (done) return; done = true; try { s.close(); } catch (e) {} bad(new Error('timeout')); }, o.timeout || 8000);
         try { s = new WS(url); } catch (e) { clearTimeout(to); return bad(e); }
-        s.onopen = function () { if (done) return; done = true; clearTimeout(to); sock = s; tries = 0; lastRx = Date.now(); clearInterval(pingT); pingT = setInterval(function () { if (Date.now() - lastRx > 55000) return stale(); tx({ t: 'ping' }); }, 25000); ok(); };
+        s.onopen = function () { if (done) return; done = true; clearTimeout(to); if (g !== gen) { try { s.close(); } catch (e) {} return bad(new Error('closed')); } sock = s; tries = 0; lastRx = Date.now(); clearInterval(pingT); pingT = setInterval(function () { if (Date.now() - lastRx > 55000) return stale(); tx({ t: 'ping' }); }, 25000); ok(); };
         s.onerror = function () { if (done) return; done = true; clearTimeout(to); bad(new Error('unreachable')); };
-        s.onmessage = function (e) { if (sock === s) lastRx = Date.now(); var m; try { m = JSON.parse(e.data); } catch (x) { return; } rx(m); };
+        s.onmessage = function (e) { if (sock !== s) return; lastRx = Date.now(); var m; try { m = JSON.parse(e.data); } catch (x) { return; } rx(m); };
         s.onclose = function () { if (sock === s) { sock = null; clearInterval(pingT); if (!closed && info.token) { emit('status', 'reconnecting'); setTimeout(reconnect, Math.min(10000, 800 * Math.pow(2, tries++))); } } };
       });
+      var end = function () { if (opening === p) opening = null; }; p.then(end, end); return p;
     }
     function reconnect() { if (closed || sock) return; open().then(function () { tx({ t: 'resume', code: info.code, token: info.token }); }, function () { if (!closed) setTimeout(reconnect, Math.min(10000, 800 * Math.pow(2, tries++))); }); }
     function tx(m) { if (sock && sock.readyState === 1) { sock.send(JSON.stringify(m)); return true; } return false; }
@@ -134,8 +139,9 @@
       start: function (opts) { return tx({ t: 'start', opts: opts || {} }) ? Promise.resolve() : Promise.reject(new Error('offline')); },
       sendShot: function (input) { var inp = Object.assign({}, input), n = inp.n; delete inp.n; out = { code: info.code, seed: seed, n: n, input: inp, ok: false }; try { root.localStorage.setItem(OUT, JSON.stringify(out)); } catch (e) {} arm(); return sendOut() ? Promise.resolve() : Promise.reject(new Error('offline')); },
       // close the socket but KEEP the seat (the game stays in My Games; resume with the token later)
-      close: function () { closed = true; clearInterval(pingT); var s = sock; sock = null; info.code = null; info.seat = null; if (s) try { s.close(); } catch (e) {} },
-      leave: function () { closed = true; tx({ t: 'leave' }); info.token = null; clearInterval(pingT); var s = sock; sock = null; if (s) try { s.close(); } catch (e) {} },
+      note: function (k) { return tx({ t: 'note', k: String(k).slice(0, 200) }); }, // to the pace log: left the app, came back, froze
+      close: function () { closed = true; gen++; opening = null; clearTimeout(outT); clearInterval(pingT); var s = sock; sock = null; info.code = null; info.seat = null; if (s) try { s.close(); } catch (e) {} },
+      leave: function () { closed = true; gen++; opening = null; clearTimeout(outT); tx({ t: 'leave' }); info.token = null; clearInterval(pingT); var s = sock; sock = null; if (s) try { s.close(); } catch (e) {} },
       onShot: function (f) { H.shot.push(f); }, onPresence: function (f) { H.presence.push(f); }, onRoom: function (f) { H.room.push(f); }, onStart: function (f) { H.start.push(f); },
       onSync: function (f) { H.sync.push(f); }, onError: function (f) { H.error.push(f); }, onStatus: function (f) { H.status.push(f); },
       get online() { return !!sock; }

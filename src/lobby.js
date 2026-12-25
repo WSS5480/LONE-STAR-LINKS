@@ -223,13 +223,28 @@ export function createLobby(o) {
     if (entry(code)) return enterGame(code); // already in it on this phone
     connect(() => L.net.join(code, me).then(m => joined(m, true), e => { if (e.code === 'started') return L.net.peek(code).then(p => p.ok ? rejoinScreen(code, p) : onErr(e.message), () => onErr(e.message)); onErr(e.message); }));
   }
+  // Dec 25 2026, Steve: "I have the app downloaded and when I select a link to play it opens on the browser. Needs to only open on the app. And accept
+  // the game". iPhones send every tapped link to Safari, which is a separate copy of the game (own name, own games). iOS 26 opens a home-screen app
+  // from webapp://<address>; the app then joins by itself. Older iPhones: the code, to type in the app. Android/Chrome opens the app by itself.
+  const inApp = () => !!(navigator.standalone || (window.matchMedia && matchMedia('(display-mode: standalone)').matches));
+  const iosVer = () => { const v = /Version\/(\d+)/.exec(navigator.userAgent), c = /CriOS|FxiOS|EdgiOS/.test(navigator.userAgent); return c ? 99 : v ? +v[1] : 99; };
+  function appScreen(code) {
+    L.stage = 'app'; const url = 'webapp://' + location.host + location.pathname.replace(/[^/]*$/, '') + '?join=' + code, can = iosVer() >= 26;
+    const el = sheet(`<h2>YOU'RE INVITED</h2><div class="code">Game code <b>${esc(code)}</b></div>${can ? '<button class="btn" data-a="app">OPEN IN THE APP</button><div class="note" style="margin:8px 0 12px">Opens Lone Star Links from your Home Screen and joins the game.</div>' : ''}
+      <div class="tip1">${can ? 'If the app opens without the game' : 'Have the app on your Home Screen?'}: open it, tap <b>ONLINE</b>, <b>JOIN WITH CODE</b>, <b>${esc(code)}</b>.</div><div class="msg"></div>
+      <button class="btn alt" data-a="web" style="margin-top:14px;height:44px;font-size:14px">NO APP: PLAY HERE</button>`, () => myGames());
+    const a = el.querySelector('[data-a=app]'); if (a) a.onclick = () => { try { navigator.clipboard && navigator.clipboard.writeText(code).catch(() => {}); } catch (e) {} location.href = url; };
+    el.querySelector('[data-a=web]').onclick = () => { L.stayWeb = true; inviteScreen(code); };
+  }
   // invite link (?join=CODE): straight to "Join <game name>"
   function inviteScreen(code) {
     code = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
     if (entry(code)) return enterGame(code);
+    if (iosBrowser() && !L.stayWeb) return appScreen(code);
     connect(() => L.net.peek(code).then(p => {
       if (!p.ok) return myGames('That invite link has expired or the game has closed');
       if (p.phase !== 'lobby') return rejoinScreen(code, p);
+      if (inApp() && me.name && p.players.length < p.max) return joinCode(code, m => myGames(m)); // in the app, tapping the invite IS the yes (Dec 25 2026, Steve: "and accept the game")
       L.stage = 'invite';
       const el = sheet(`<h2>JOIN ${esc(p.title.toUpperCase())}</h2><div class="tip1">${me.name ? 'Tap JOIN to play' : 'Pick your name'}</div><div class="note" style="margin:-4px 0 8px">${esc(p.players.join(' · '))} · ${p.players.length} of ${p.max} players</div>${nameRow()}<div class="msg"></div><button class="btn" data-a="go">JOIN</button>`, () => myGames());
       const take = bindName(el);
@@ -285,8 +300,9 @@ export function createLobby(o) {
   function afterResume(m) { if (m.room && m.room.phase === 'cancelled') { const msg = cancelledMsg(m.room); forgetGame(m.room.code); if (L.net) L.net.close(); return myGames(msg); } remember(); autoPush(); if (!m.room || m.room.phase === 'lobby') { L.room = m.room; lobbyScreen(); } else busy('Opening ' + (m.room.title || 'your game') + '…'); }
   function enterGame(code) {
     const g = entry(code); if (!g) return myGames();
-    connect(() => L.net.resume(g.code, g.token).then(m => afterResume(m),
-      e => { // only a game the server says is gone comes off this phone; a slow or restarting server never loses your game
+    L.entering = { code, at: Date.now() }; let n = null; const old = () => n !== L.net; // a newer opening took over: this one's failure must not touch it (Dec 25 2026: it used to close the good game 8 s later)
+    connect(() => (n = L.net).resume(g.code, g.token).then(m => { if (!old()) afterResume(m); },
+      e => { if (old()) return; L.entering = null; // only a game the server says is gone comes off this phone; a slow or restarting server never loses your game
         if (e.code === 'gone' || e.code === 'left') { forgetGame(g.code); return myGames(e.message); }
         if (L.net) L.net.close(); myGames("Couldn't open that game just now — tap it again");
       }));
@@ -364,7 +380,7 @@ export function createLobby(o) {
   function connect(then) {
     if (!Net.serverUrl()) return offScreen('The game server address has not been set yet. Pass & Play works now.');
     busy('Connecting…');
-    ensureNet().connect().then(then, () => offScreen("Couldn't reach the game server. It may be starting up — try again in a minute.", () => connect(then)));
+    const n = ensureNet(); n.connect().then(() => { if (n === L.net) then(); }, () => { if (n === L.net) offScreen("Couldn't reach the game server. It may be starting up — try again in a minute.", () => connect(then)); });
   }
   // catch-up for anytime games: the shots played on this hole since this phone last looked (max 8), as a replay
   function catchup(m) {
@@ -429,7 +445,7 @@ export function createLobby(o) {
   }
   function status(t) { if (!t) { if (pill) pill.remove(); pill = null; return; } if (!pill) { pill = $('<div id="netPill" class="panel"></div>'); U.root.appendChild(pill); } pill.textContent = t; }
   // leave the match view but keep the seat (the game stays in My Games)
-  function exit() { if (L.net) { L.net.close(); L.net = null; } L.room = L.last = null; L.inMatch = false; hideMatchBits(); }
+  function exit() { L.entering = null; if (L.net) { L.net.close(); L.net = null; } L.room = L.last = null; L.inMatch = false; hideMatchBits(); }
   function exitToGames() { exit(); o.home(); myGames(); }
   // title-screen ONLINE button: how many games are waiting on you
   function setBadge(rows) {
@@ -465,7 +481,7 @@ export function createLobby(o) {
     return true;
   }
   // one tap from an alert straight into that game (also when the app was asleep: the service worker leaves the code in 'lsl-pending')
-  function openCode(code) { if (!code) return; code = String(code).toUpperCase(); if (L.room && L.room.code === code && L.inMatch) return; exit(); o.home(); if (entry(code)) enterGame(code); else inviteScreen(code); }
+  function openCode(code) { if (!code) return; code = String(code).toUpperCase(); if (L.room && L.room.code === code && L.inMatch) return; if (L.entering && L.entering.code === code && Date.now() - L.entering.at < 9000 && L.net) return; /* the alert and the wake-up both ask for it */ exit(); o.home(); if (entry(code)) enterGame(code); else inviteScreen(code); }
   function takePending() { if (!('caches' in window)) return Promise.resolve(null);
     return caches.open('lsl-pending').then(c => c.match('/__lsl_open').then(r => r ? r.json().then(j => c.delete('/__lsl_open').then(() => Date.now() - (j.at || 0) < 10 * 60e3 ? j.code : null)) : null)).catch(() => null); }
   function checkPending() { return takePending().then(code => { if (code) { openCode(code); return true; } return false; }); }

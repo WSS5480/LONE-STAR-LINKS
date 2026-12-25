@@ -1002,7 +1002,7 @@ function onlineStart(m, net, resync, cu) {
 function onlineTurn() {
   const O = A.online; if (takeSync() && A.s.over) return final();
   const s = A.s;
-  if (s.turn === O.seat) { lobby.wait(null); aimStart(); pumpNet(); return; }
+  if (s.turn === O.seat) { lobby.wait(null); aimStart(); pumpNet(); if (A.mode === 'aim') tell('ready to hit' + (HL.said ? '' : ' [1225h ' + (navigator.standalone ? 'app' : 'browser') + ']')); HL.said = 1; return; }
   A.mode = 'wait'; U.hud.classList.add('hide'); U.tip(null); U.show(null); placeForTurn(); watchCam(); camera.position.copy(cam.pos); camera.lookAt(cam.look); { const b = ballPos(); world.setBall(b.x, b.y, b.z, camera); } lobby.wait(s.turn);
   pumpNet();
 }
@@ -1090,13 +1090,31 @@ function quality(raw) { // judged on real elapsed time, never in frame-stepped c
   if (avg > 22 && q.cool <= 0) { q.bad++; if (q.bad >= (A.q ? 2 : 1)) { q.bad = 0; q.cool = 2500; stepDown(); } } else if (avg <= 22) q.bad = 0;
 }
 function stepDown() { A.q++; DPR = A.q === 1 ? Math.min(DPR, 1.5) : A.q === 2 ? Math.min(DPR, 1.25) : 1; renderer.setPixelRatio(DPR); resize(); world.setQuality(A.q); console.log('quality step', A.q, 'dpr', DPR); }
+// THE GAME LOOKS AFTER ITSELF (Dec 25 2026, Rick: "glitching"; his game went quiet ~30 s after a shot three times). Before, one error in a frame stopped
+// the picture for good. Now: the loop always goes on; an online game that keeps failing, sticks on a shot for 45 s or loses the graphics reopens
+// itself on the same game (net.js holds the last shot); the phone stays awake while you play; and it all goes to the server's pace log.
+const HL = { err: 0, stuck: 0, md: '', touch: Date.now(), wl: null };
+function tell(k) { try { if (A.online && A.online.net.note) A.online.net.note(k); } catch (e) {} }
+function reopen(why) { tell('REOPENING: ' + why); const r = lobby.room; if (!A.online || !r || r.phase !== 'play') return; let at = 0; try { at = +sessionStorage.getItem('lsl-reopen') || 0; sessionStorage.setItem('lsl-reopen', String(Date.now())); } catch (e) { return; }
+  if (Date.now() - at < 60e3) return; const q = new URLSearchParams(location.search); q.set('game', r.code); setTimeout(() => location.replace(location.pathname + '?' + q), 300); }
+canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); tell('graphics lost'); if (!document.hidden) reopen('graphics lost'); else HL.gl = true; });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { tell('left the app, ' + A.mode); return; } HL.touch = Date.now(); HL.stuck = 0; tell('back in the app, ' + A.mode); if (HL.gl) { HL.gl = false; reopen('graphics lost while away'); } });
+window.addEventListener('pointerdown', () => { HL.touch = Date.now(); awake(); }, true);
+function awake() { // keep the screen on in an online game, until 4 minutes without a touch
+  const want = !!A.online && !!A.s && !A.s.over && !document.hidden && Date.now() - HL.touch < 240e3; if (!('wakeLock' in navigator)) return;
+  if (want && !HL.wl) { HL.wl = 'asking'; navigator.wakeLock.request('screen').then(w => { HL.wl = w; w.addEventListener('release', () => { if (HL.wl === w) HL.wl = null; }); }, () => { HL.wl = null; }); }
+  else if (!want && HL.wl && HL.wl.release) { const w = HL.wl; HL.wl = null; w.release().catch(() => {}); } }
+setInterval(() => { awake(); if (A.manual || document.hidden || !A.online) { HL.stuck = 0; return; } if (!['downswing', 'flight', 'settle', 'drop', 'handoff'].includes(A.mode) || A.mode + A.s.shotNo !== HL.md) { HL.md = A.mode + (A.s ? A.s.shotNo : ''); HL.stuck = 0; return; }
+  if ((HL.stuck += 5) >= 45) { HL.stuck = 0; reopen('stuck on ' + A.mode); } }, 5000);
+function frameFailed(e) { HL.err++; if (HL.err === 1 && (HL.rep = (HL.rep || 0) + 1) <= 8) { tell('ERROR in ' + A.mode + ': ' + String(e && (e.stack || e.message) || e).replace(/https?:\S+\//g, '').slice(0, 150)); console.error(e); } if (HL.err === 90) reopen('errors in ' + A.mode); }
+window.addEventListener('error', e => { if (e.message && !HL.seen) { HL.seen = true; tell('ERROR ' + e.message + ' ' + String(e.filename || '').split('/').pop() + ':' + e.lineno); } });
 function loop() {
   if (A.manual) return;
+  requestAnimationFrame(loop);
   const n = performance.now(), raw = n - lastT; lastT = n; const dt = Math.min(raw / 1000, 0.05);
   if (['aim', 'flight', 'settle', 'swing', 'flyover', 'title', 'downswing'].includes(A.mode)) quality(raw);
-  step(dt);
+  try { step(dt); HL.err = 0; } catch (e) { frameFailed(e); }
   if (QS.has('fps')) { fpsAcc.n++; fpsAcc.t += raw; if (fpsAcc.t > 500) { fpsAcc.v = Math.round(fpsAcc.n * 1000 / fpsAcc.t); fpsAcc.n = 0; fpsAcc.t = 0; U.fps(fpsAcc.v + ' fps · q' + A.q + ' · dpr ' + DPR); } }
-  requestAnimationFrame(loop);
 }
 if (QS.has('q')) { const q = +QS.get('q'); for (let i = 0; i < q; i++) stepDown(); }
 world.load().then(() => { title(); lobby.boot(); document.getElementById('boot').classList.add('off'); requestAnimationFrame(loop); });

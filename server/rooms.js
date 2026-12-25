@@ -79,6 +79,7 @@ function createRooms(cfg) {
   function paceTurn(room) { room.turnAt = now(); room.pOpen = 0; room.pDrops = 0; const s = room.state && room.seats[room.state.turn]; room.pFrom = s && s.conn ? now() : null; }
   function paceOn(room, seat) { if (room.phase !== 'play') return; say(room, room.seats[seat].name + ' OPEN' + (room.state.turn === seat ? ' (his turn)' : '')); if (room.state.turn === seat && room.pFrom == null) room.pFrom = now(); }
   function paceOff(room, seat) { if (room.phase !== 'play') return; const mine = room.state.turn === seat; say(room, room.seats[seat].name + ' CLOSED or dropped' + (mine ? ' (his turn)' : '')); if (mine) { room.pDrops = (room.pDrops || 0) + 1; if (room.pFrom != null) { room.pOpen = (room.pOpen || 0) + now() - room.pFrom; room.pFrom = null; } } }
+  function note(conn, m) { const at = seatOf(conn); if (!at || !pace || (conn.notes = (conn.notes || 0) + 1) > 300) return; say(at.room, at.room.seats[at.seat].name + ' ~ ' + clean(m.k, 200) + (at.room.phase === 'play' && at.room.state.turn === at.seat ? ' (his turn)' : '')); } // from his phone: left the app, came back, ready to hit, froze
   function paceShot(room, seat, n, input, auto) { const b = room.state.balls && room.state.balls[seat]; say(room, 'SHOT ' + n + ' ' + room.seats[seat].name + (room.state.h != null ? ' hole ' + (room.state.h + 1) : '') + (b ? ' stroke ' + (b.strokes + 1) : '') + ' ' + (input.club || '') + (auto ? ' AUTO' : '') + (room.turnAt ? ' up ' + sec(now() - room.turnAt) + ' open ' + sec((room.pOpen || 0) + (room.pFrom != null ? now() - room.pFrom : 0)) + ' drops ' + (room.pDrops || 0) : ' up ?')); }
   function pickColor(room, want) {
     const used = room.seats.map(s => s.color);
@@ -410,6 +411,7 @@ function createRooms(cfg) {
         case 'peek': return await peek(conn, m);
         case 'push': return await pushSub(conn, m);
         case 'unpush': return await unpush(conn, m);
+        case 'note': return note(conn, m);
         case 'ping': return send(conn, { t: 'pong' });
         default: return err(conn, 'bad', 'Unknown message.');
       }
