@@ -115,6 +115,7 @@
       join: function (code, me) { closed = false; if (!code) return api.create(me); return ask({ t: 'join', code: String(code).toUpperCase(), name: me && me.name, color: me && me.color }); },
       resume: function (code, token) { closed = false; info.code = code; info.token = token; return ask({ t: 'resume', code: code, token: token }); },
       wager: function (w) { return tx(Object.assign({ t: 'wager' }, w)) ? Promise.resolve() : Promise.reject(new Error('offline')); },
+      mode: function (m) { return tx({ t: 'mode', mode: m }) ? Promise.resolve() : Promise.reject(new Error('offline')); },
       cancel: function () { return tx({ t: 'cancel' }) ? Promise.resolve() : Promise.reject(new Error('offline')); },
       onCancelled: function (f) { H.cancelled.push(f); },
       rematch: function () { closed = false; return ask({ t: 'rematch' }); }, onRematch: function (f) { H.rematch.push(f); },

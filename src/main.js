@@ -60,7 +60,7 @@ window.__A = A;
 const U = createUI({
   go: (k, cfg) => go(k, cfg), skipFlyover: () => { if (A.mode === 'flyover') endFlyover(); }, nextHole: () => nextHole(), resume: () => resume(), isOnline: () => !!A.online,
   histDelete: id => { try { localStorage.setItem(HIST, JSON.stringify(histLoad().filter(x => x.id !== id))); } catch (e) {} try { window.dispatchEvent(new CustomEvent('lsl-histdel', { detail: id })); } catch (e) {} },
-  gameLog: () => gameLog(), wagers: () => (A.online && lobby.room ? lobby.room.wagers || [] : null), openWagers: back => lobby.wagers(back), canCancel: () => !!(A.online && lobby.isHost()), cancelGame: () => lobby.cancel(),
+  gameLog: () => gameLog(), wagers: () => (A.online && lobby.room ? lobby.room.wagers || [] : null), openWagers: back => lobby.wagers(back), gameType: back => lobby.type(back), gameTypeName: () => lobby.room && lobby.room.mode === 'live' ? 'LIVE' : 'ANYTIME', canCancel: () => !!(A.online && lobby.isHost()), cancelGame: () => lobby.cancel(),
   tbs: () => TBS, cycleTbs: () => cycleTBS(), ctl: () => CTL, cycleCtl: () => cycleCtl(),
   board: k => BOARD.get(k), records: () => BOARD.records(), postMine: (name, done) => BOARD.postMine(name, done), myName: () => BOARD.myName()
 });
@@ -905,7 +905,7 @@ window.addEventListener('pointermove', e => { if (drag && A.practice) A.pAimed +
 
 // ------------------------------------------------------------------ online (lobby.js + Net.ws). The server runs golf.js and is the authority:
 // every shot comes back with the server's state, which replaces ours after the animation (snap to its resting spots).
-const lobby = createLobby({ U, G, Net: window.Net, state: () => A.s, home: () => { A.online = null; title(); }, go: (k) => go(k), start: (m, net, resync, cu) => onlineStart(m, net, resync, cu) });
+const lobby = createLobby({ U, G, Net: window.Net, state: () => A.s, mode: () => A.mode, home: () => { A.online = null; title(); }, go: (k) => go(k), start: (m, net, resync, cu) => onlineStart(m, net, resync, cu) });
 // cu (anytime games): {start, msgs} = the state before the shots this phone hasn't seen, and those shots to replay first
 // every shot so far, replayed from the match options + the shared shot list (identical on every phone): hole, player, club, what happened
 function gameLog() {

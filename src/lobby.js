@@ -42,7 +42,10 @@ const css = `
 #waitBar .wt .dot { margin-right:6px; } #waitBar .wt { display:block; font-size:18px; font-style:italic; font-weight:900; }
 #waitBar .ws { display:block; font-size:12px; color:#b9c9b0; font-weight:700; }
 #gamesBtn { top:auto; bottom:calc(24px + env(safe-area-inset-bottom)); z-index:7; }
-#ui:has(.screen.dim) #waitBar, #ui:has(.screen.dim) #gamesBtn, body:has(#ui .screen.dim) #flyBtn { visibility:hidden; } /* a menu sheet (scorecard, game log, wagers) is up: the in-match strips stay out of its way */
+#gameTypeBtn { left:auto; right:12px; top:auto; bottom:calc(24px + env(safe-area-inset-bottom)); z-index:7; }
+#typeNote { position:absolute; left:50%; transform:translateX(-50%); top:calc(234px + env(safe-area-inset-top)); width:max-content; max-width:min(330px,84vw); padding:10px 16px; text-align:center; font-size:15px; font-weight:900; color:#ffcf3f; z-index:30; pointer-events:none; box-sizing:border-box; }
+#shotClock { position:absolute; left:10px; top:calc(166px + env(safe-area-inset-top)); padding:5px 12px; font-size:14px; font-weight:900; z-index:7; pointer-events:none; white-space:nowrap; } #shotClock.low { color:#ffb199; }
+#ui:has(.screen.dim) #waitBar, #ui:has(.screen.dim) #gamesBtn, #ui:has(.screen.dim) #gameTypeBtn, #ui:has(.screen.dim) #shotClock, body:has(#ui .screen.dim) #flyBtn { visibility:hidden; } /* a menu sheet (scorecard, game log, wagers) is up: the in-match strips stay out of its way */
 #netPill { position:absolute; right:12px; top:calc(84px + env(safe-area-inset-top)); padding:6px 10px; font-size:12px; font-weight:900; z-index:7; color:#ffcf3f; }
 `;
 
@@ -142,8 +145,9 @@ export function createLobby(o) {
     if (g.phase === 'cancelled') return 'Cancelled — tap to clear';
     if (g.phase === 'lobby') return g.players.length >= 2 && g.you === g.host ? 'Ready — tap to START' : 'Waiting for players';
     if (g.phase === 'over') { const w = g.players[g.winner]; return 'Finished' + (w ? ' · ' + w.name + ' won' : ''); }
-    if (g.turn === g.you) return 'Your turn · hole ' + g.hole;
-    const p = g.players[g.turn]; return 'Waiting for ' + (p ? p.name : '…');
+    const how = g.liveAsk ? ' · ' + g.liveAsk + ' wants to play live' : g.mode === 'live' ? ' · live' : '';
+    if (g.turn === g.you) return 'Your turn · hole ' + g.hole + how;
+    const p = g.players[g.turn]; return 'Waiting for ' + (p ? p.name : '…') + how;
   }
   const rank = g => !g.ok ? 5 : g.phase === 'play' && g.turn === g.you ? 0 : g.phase === 'lobby' ? 1 : g.phase === 'play' ? 2 : 3;
   function myGames(msg) {
@@ -247,6 +251,27 @@ export function createLobby(o) {
     el.querySelectorAll('[data-x]').forEach(b => { b.onclick = () => { L.net.wager({ op: 'remove', id: +b.dataset.x }).catch(() => {}); }; });
     const ab = el.querySelector('[data-a=add]'); if (ab) ab.onclick = () => { const amt = parseFloat(el.querySelector('.wa').value); if (!(amt > 0)) { el.querySelector('.msg').textContent = 'Type an amount'; return; } L.net.wager({ op: 'add', type: el.querySelector('.wt').value, amt }).then(() => { el.querySelector('.msg').textContent = 'Added'; }, () => { el.querySelector('.msg').textContent = 'Offline — try again'; }); };
   }
+  // GAME TYPE (Dec 25 2026): switch between take-turns-anytime and live, in the lobby or mid-round. Any player. The server holds a switch
+  // to live until everyone has the game open, so nobody away gets their shots auto-played.
+  const TYPE = { anytime: 'TAKE TURNS ANYTIME', live: 'PLAY LIVE' };
+  function modeScreen(back) { if (note) { note.remove(); note = null; }
+    const r = L.room; if (!r) return back(); if (!L.inMatch) L.stage = 'mode'; L.modeBack = back; const live = r.mode === 'live', away = r.players.filter(p => !p.left && !p.online);
+    const names = away.map(p => esc(p.name)).join(' and '), play = r.phase === 'play';
+    const el = sheet(`<h2>GAME TYPE</h2><div class="tip1">Now: ${live ? 'playing live' : 'taking turns anytime'}</div>
+      <div class="modes"><button class="mode ${live ? '' : 'on'}" data-m="anytime">${TYPE.anytime}<small>No clock. Play your shot whenever you open the game.</small></button><button class="mode ${live ? 'on' : ''}" data-m="live">${TYPE.live}<small>Everyone on at the same time. 90 seconds a shot.</small></button></div>
+      <div class="note">${r.liveAsk && play ? `<b style="color:var(--gold)">${esc(r.liveAsk)} asked to play live.</b> It goes live as soon as ${names || 'everyone'} open${away.length === 1 ? 's' : ''} the game.` : !live && play && away.length ? names + (away.length === 1 ? " isn't" : " aren't") + ' in the game right now. Pick PLAY LIVE and they get an alert (if theirs are on); it goes live when everyone is in.' : 'Scores and wagers carry on. Any player can switch it.'}</div><div class="msg"></div>
+      ${r.liveAsk && play ? '<button class="btn alt sm" data-a="unask">NEVER MIND — KEEP TAKING TURNS</button>' : ''}`, () => { L.modeEl = null; back(); }); L.modeEl = el;
+    const pick = m => L.net.mode(m).catch(() => { el.querySelector('.msg').textContent = 'Offline — try again'; });
+    el.querySelectorAll('.mode').forEach(b => { b.onclick = () => { if (b.dataset.m !== r.mode) pick(b.dataset.m); else { L.modeEl = null; back(); } }; });
+    const u = el.querySelector('[data-a=unask]'); if (u) u.onclick = () => pick('anytime');
+  }
+  // everyone sees the switch: a short notice at the top, whatever they're looking at
+  let note = null, noteT = null;
+  function notice(t) { if (note) note.remove(); clearTimeout(noteT); note = $(`<div id="typeNote" class="panel">${esc(t)}</div>`); U.root.appendChild(note); noteT = setTimeout(() => { if (note) note.remove(); note = null; }, 4500); }
+  function roomNews(was, r) { if (!was || was.code !== r.code || (r.phase !== 'play' && r.phase !== 'lobby')) return;
+    if (was.mode !== r.mode) { notice((r.modeBy ? r.modeBy + ': ' : '') + (r.mode === 'live' ? 'the game is LIVE now — 90 seconds a shot' : 'take turns anytime now — no clock')); if (L.modeEl && L.modeEl.isConnected) { L.modeEl = null; L.modeBack(); return; } }
+    else if (r.liveAsk && !was.liveAsk && !(L.modeEl && L.modeEl.isConnected)) notice(r.liveAsk + ' wants to play live — waiting for everyone');
+    if (L.modeEl && L.modeEl.isConnected) modeScreen(L.modeBack); }
   function cancelledMsg(r) { return (r.cancelledBy || 'The host') + ' cancelled ' + (r.title || 'the game'); }
   // a started game this phone has no seat token for (the invite was opened in another app / browser, or storage was cleared):
   // pick who you are from the players who aren't in the game right now and take that seat back
@@ -274,12 +299,14 @@ export function createLobby(o) {
       <button class="btn alt" data-a="share" style="height:44px;font-size:15px">SEND INVITE</button><div class="share"></div>
       <div class="tip1" style="margin-top:8px">${esc(instr)}</div><div class="plist"></div>
       ${amHost ? `<button class="btn" data-a="start" ${n < 2 ? 'disabled style="opacity:0.45"' : ''}>START</button>` : ''}
+      <button class="btn alt sm" data-a="type">GAME TYPE · ${r.mode === 'live' ? 'LIVE' : 'ANYTIME'}</button>
       <button class="btn alt sm" data-a="wagers">WAGERS${(r.wagers || []).length ? ' · ' + r.wagers.length : ''}</button>
       ${amHost ? '<button class="btn alt sm" data-a="cancel">CANCEL GAME</button>' : '<button class="btn alt sm" data-a="quit">LEAVE GAME</button>'}`, () => myGames());
     const P = el.querySelector('.plist');
     r.players.forEach(p => P.appendChild($(`<div class="pcard"><span class="dot" style="background:${p.color};width:18px;height:18px"></span><div class="nm"><b>${esc(p.name)}${p.seat === r.host ? '<span class="tag">HOST</span>' : ''}</b><span>${p.seat === seat ? 'You' : 'Joined'}${p.online && p.seat !== seat ? ' · here now' : ''}</span></div></div>`)));
     el.querySelector('[data-a=share]').onclick = () => share(r, el.querySelector('.share'));
     const qb = el.querySelector('[data-a=quit]'); if (qb) qb.onclick = () => { const code = r.code, t = r.title; L.net.leaveGame().then(() => { forgetGame(code); L.room = null; myGames('You left ' + (t || 'the game')); }); };
+    el.querySelector('[data-a=type]').onclick = () => modeScreen(() => lobbyScreen());
     el.querySelector('[data-a=wagers]').onclick = () => wagerScreen(() => lobbyScreen());
     const cb = el.querySelector('[data-a=cancel]'); if (cb) cb.onclick = () => { if (!cb.dataset.sure) { cb.dataset.sure = 1; cb.textContent = 'TAP AGAIN TO CANCEL FOR EVERYONE'; return; } L.net.cancel().catch(() => {}); };
     const sb = el.querySelector('[data-a=start]'); if (sb) sb.onclick = () => { if (n >= 2) { sb.disabled = true; let course = 'resaca'; try { course = JSON.parse(localStorage.getItem('lsl-courses') || '{}')[L.room.code] || 'resaca'; } catch (e2) {} L.net.start({ skins: true, ctp: true, course }).catch(() => {}); } };
@@ -350,7 +377,7 @@ export function createLobby(o) {
     } catch (e) { return null; }
   }
   function bind(net) {
-    net.onRoom(r => { if (!r || r.code !== net.info.code) return; L.room = r; if (r.title) upsert(r.code, null, { title: r.title }); if (L.stage === 'lobby' && r.phase === 'lobby') lobbyScreen(); if (L.wagerEl && L.wagerEl.isConnected && L.wagerBack) wagerScreen(L.wagerBack); if (L.inMatch) banner(); });
+    net.onRoom(r => { if (!r || r.code !== net.info.code) return; const was = L.last; L.room = L.last = r; r.rx = Date.now(); if (!L.inMatch || r.phase === 'play') roomNews(was, r); if (r.title) upsert(r.code, null, { title: r.title }); if (L.stage === 'lobby' && r.phase === 'lobby') lobbyScreen(); if (L.wagerEl && L.wagerEl.isConnected && L.wagerBack) wagerScreen(L.wagerBack); if (L.inMatch) banner(); clock(); });
     net.onStart(m => { remember(); setSeen(m.room.code, 0); L.room = m.room; L.inMatch = true; L.stage = 'match'; o.start(m, net, false, null); });
     net.onSync(m => { remember(); if (m.room.phase === 'lobby') return; const was = L.inMatch, cu = was ? null : catchup(m); setSeen(m.room.code, m.state.shotNo); L.room = m.room; L.inMatch = true; L.stage = 'match'; o.start(m, net, was, cu); });
     net.onError(e => { if (e.code === 'replaced' && L.inMatch) { L.inMatch = false; status('This game was opened on another screen'); } });
@@ -373,24 +400,36 @@ export function createLobby(o) {
     el.querySelector('[data-a=no]').onclick = () => { el.remove(); L.stage = L.inMatch ? 'match' : L.stage; };
     el.querySelector('[data-a=go]').onclick = () => { L.inMatch = false; hideMatchBits(); o.home && o.home(); ensureNet().resume(m.code, m.token).then(r => joined(r, false), e => myGames(e.message)); }; }
   // ---------------------------------------------------------------- in-match bits
-  let bar = null, pill = null, barT = null, gbtn = null;
-  function hideMatchBits() { L.waitSeat = null; banner(); status(null); }
+  let bar = null, pill = null, barT = null, gbtn = null, tbtn = null;
+  function hideMatchBits() { L.waitSeat = null; banner(); clock(); status(null); if (note) note.remove(); note = null; L.modeEl = null; }
+  // live: your own shot clock, shown for the last 45 seconds (before, only the players waiting saw it)
+  let ck = null, ckT = null;
+  function clock() {
+    const r = L.room, on = L.inMatch && r && r.mode === 'live' && r.phase === 'play' && r.turn && r.turn.seat === mySeat() && r.turn.left != null;
+    if (!on) { if (ck) ck.remove(); ck = null; clearInterval(ckT); ckT = null; return; }
+    const until = (r.rx || Date.now()) + r.turn.left, sub = () => { const left = Math.max(0, Math.ceil((until - Date.now()) / 1000)), st = o.mode && o.mode();
+      if (left > 45 || !(st === 'aim' || st === 'swing' || st === 'flyover')) { if (ck) ck.remove(); ck = null; return; }
+      if (!ck) { ck = $('<div id="shotClock" class="panel"></div>'); U.root.appendChild(ck); } ck.textContent = 'Your shot · ' + left + 's'; ck.classList.toggle('low', left <= 15); };
+    clearInterval(ckT); sub(); ckT = setInterval(sub, 500);
+  }
   function banner() {
     const seat = L.waitSeat, r = L.room;
-    if (seat == null || !L.inMatch || !r || !r.players[seat]) { if (bar) bar.remove(); bar = null; if (gbtn) gbtn.remove(); gbtn = null; clearInterval(barT); barT = null; return; }
+    if (seat == null || !L.inMatch || !r || !r.players[seat]) { if (bar) bar.remove(); bar = null; if (gbtn) gbtn.remove(); gbtn = null; if (tbtn) tbtn.remove(); tbtn = null; clearInterval(barT); barT = null; return; }
     const p = r.players[seat];
     if (!bar) { bar = $('<div id="waitBar" class="panel"><span class="wn"></span><b class="wt"></b><span class="ws"></span></div>'); U.root.appendChild(bar); }
     if (!gbtn) { gbtn = $('<button id="gamesBtn" class="back">&#8592; My Games</button>'); gbtn.onclick = () => exitToGames(); U.root.appendChild(gbtn); }
+    if (!tbtn) { tbtn = $('<button id="gameTypeBtn" class="back"></button>'); tbtn.onclick = () => modeScreen(() => U.show(null)); U.root.appendChild(tbtn); }
+    tbtn.textContent = r.mode === 'live' ? 'Type: Live' : 'Type: Anytime';
     bar.querySelector('.wn').textContent = r.title || '';
     bar.querySelector('.wt').innerHTML = `<span class="dot" style="background:${p.color}"></span>Waiting for ${esc(p.name)}`;
-    const until = r.turn && r.turn.seat === seat && r.turn.left != null ? Date.now() + r.turn.left : null;
+    const until = r.turn && r.turn.seat === seat && r.turn.left != null ? (r.rx || Date.now()) + r.turn.left : null;
     const sub = () => { const left = until ? Math.max(0, Math.ceil((until - Date.now()) / 1000)) : null;
-      bar.querySelector('.ws').textContent = r.mode !== 'live' ? (p.name + ' gets a turn alert · come back anytime') : !p.online ? (p.name + ' dropped' + (left != null ? ' — auto-plays in ' + left + 's' : '')) : (left != null && left <= 30 ? 'Auto-plays in ' + left + 's' : 'Watch their shot'); };
+      bar.querySelector('.ws').textContent = r.mode !== 'live' ? (r.liveAsk ? r.liveAsk + ' wants to play live · waiting for everyone' : p.name + ' gets a turn alert · come back anytime') : !p.online ? (p.name + ' dropped' + (left != null ? ' — auto-plays in ' + left + 's' : '')) : (left != null && left <= 30 ? 'Auto-plays in ' + left + 's' : 'Watch their shot'); };
     sub(); clearInterval(barT); barT = setInterval(() => { if (bar) sub(); }, 1000);
   }
   function status(t) { if (!t) { if (pill) pill.remove(); pill = null; return; } if (!pill) { pill = $('<div id="netPill" class="panel"></div>'); U.root.appendChild(pill); } pill.textContent = t; }
   // leave the match view but keep the seat (the game stays in My Games)
-  function exit() { if (L.net) { L.net.close(); L.net = null; } L.room = null; L.inMatch = false; hideMatchBits(); }
+  function exit() { if (L.net) { L.net.close(); L.net = null; } L.room = L.last = null; L.inMatch = false; hideMatchBits(); }
   function exitToGames() { exit(); o.home(); myGames(); }
   // title-screen ONLINE button: how many games are waiting on you
   function setBadge(rows) {
@@ -434,7 +473,7 @@ export function createLobby(o) {
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkPending(); });
   return {
     open() { return myGames(); }, rematch() { return rematch(); }, set course(c) { L.lastCourse = c; },
-    isHost: () => !!(L.room && L.net && L.net.info.seat === L.room.host), wagers: back => wagerScreen(back), cancel: () => L.net && L.net.cancel().catch(() => {}),
+    isHost: () => !!(L.room && L.net && L.net.info.seat === L.room.host), wagers: back => wagerScreen(back), type: back => modeScreen(back), cancel: () => L.net && L.net.cancel().catch(() => {}),
     exit, boot, badge,
     wait(seat) { L.waitSeat = seat; banner(); },
     get seat() { return mySeat(); }, get room() { return L.room; }, get net() { return L.net; }

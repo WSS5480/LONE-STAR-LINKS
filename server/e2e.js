@@ -125,6 +125,30 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) { pass++; console.log('ok 
   ok(JSON.stringify(sa) === JSON.stringify(svs), 'phones match the server (authoritative resting spots)');
   const key = await (await fetch('http://127.0.0.1:' + srv.port + '/push/key')).json(); ok(key.key === vk.publicKey, 'GET /push/key returns the VAPID public key');
   ok(!A.errs.length && !B.errs.length, 'no page errors' + (A.errs.concat(B.errs).length ? ': ' + A.errs.concat(B.errs).join(' | ') : ''));
+  // ---- GAME TYPE mid-round (Dec 25 2026): both phones in the match, two shots played
+  { const T = p => p.evaluate(() => { const c = q => { const e = document.querySelector(q); if (!e) return null; const r = e.getBoundingClientRect(); return { t: e.textContent, x: r.x, y: r.y, r: r.right, b: r.bottom, vis: getComputedStyle(e).visibility }; }; return { note: c('#typeNote'), clock: c('#shotClock'), type: c('#gameTypeBtn'), games: c('#gamesBtn'), wait: c('#waitBar'), ws: (c('#waitBar .ws') || {}).t }; });
+    const up = room().state.turn === 0 ? A : B, dn = up === A ? B : A, upN = up === A ? 'Steve' : 'Gabe';
+    let t = await T(dn); ok(t.type && /Anytime/.test(t.type.t) && t.type.x > t.games.r, 'waiting player has a game-type button beside My Games'); await snap(dn, '30-type-btn');
+    await dn.click('#gameTypeBtn'); ok(await waitText(dn, '#lobby h2', /GAME TYPE/), 'opens GAME TYPE'); await snap(dn, '31-type-screen');
+    const before = JSON.stringify(room().state); await dn.click('#lobby [data-m=live]');
+    for (let k = 0; k < 60 && room().mode !== 'live'; k++) await A.waitForTimeout(50);
+    ok(room().mode === 'live' && JSON.stringify(room().state) === before, 'mid-round switch to live; scores and turn unchanged');
+    ok(await waitText(up, '#typeNote', /LIVE now/) , 'the other player is told'); ok(await mode(up) === 'aim', 'and stays on his shot'); await snap(up, '32-live-notice');
+    ok(!(await dn.evaluate(() => !!document.querySelector('#lobby'))) && (t = await T(dn)) && /Live/.test(t.type.t), 'the one who switched is back watching');
+    room().deadline = Date.now() + 30e3; srv.rooms.view && room().seats.forEach(x => x.conn && x.conn.send({ t: 'room', room: srv.rooms.view(room()) })); await up.waitForTimeout(900);
+    t = await T(up); ok(t.clock && /Your shot · \d+s/.test(t.clock.t), 'live: your own shot clock shows'); await up.waitForTimeout(4500); await snap(up, '33-shot-clock');
+    // back again from the scorecard, by the player on his shot
+    await up.click('#scoreBtn').catch(() => up.evaluate(() => window.__golf.U ? window.__golf.U.card(window.__golf.s(), {}) : null)); await snap(up, '34-scorecard');
+    await up.getByText(/GAME TYPE: LIVE/).click(); await up.click('#lobby [data-m=anytime]'); for (let k = 0; k < 60 && room().mode !== 'anytime'; k++) await A.waitForTimeout(50);
+    ok(room().mode === 'anytime' && room().deadline == null, 'and back to anytime from the scorecard; no clock'); ok(await waitText(dn, '#typeNote', /no clock/), 'the other player is told again'); await up.waitForTimeout(700); t = await T(up); ok(!t.clock, 'shot clock gone');
+    await up.click('.screen > .back').catch(() => {}); await up.waitForTimeout(200); ok(await mode(up) === 'aim', upN + ' is back on his shot'); await snap(up, '35-back-on-shot');
+    // one phone away: ask, then it flips when he opens the game
+    await dn.click('#gamesBtn'); for (let k = 0; k < 60 && room().seats.every(x => x.conn); k++) await A.waitForTimeout(50);
+    await up.evaluate(() => 0); await up.click('#scoreBtn').catch(() => 0); await up.getByText(/GAME TYPE: ANYTIME/).click(); await up.click('#lobby [data-m=live]'); ok(await waitText(up, '#lobby', /asked to play live/), 'someone away: it waits for him'); ok(room().mode === 'anytime', 'not live yet'); await snap(up, '36-waiting-for-him');
+    await dn.click('#lobby .back'); await dn.click('[data-a=online]'); ok(await waitText(dn, '#lobby .gcard .gs', /wants to play live/), 'his My Games card says so'); await snap(dn, '37-mygames-ask');
+    await dn.click('#lobby .gcard'); for (let k = 0; k < 100 && room().mode !== 'live'; k++) await A.waitForTimeout(50); ok(room().mode === 'live', 'he opens it: live for both'); ok(await until(dn, async () => (await mode(dn)) === 'wait', 400), 'and he is watching');
+    await dn.click('#gameTypeBtn'); await dn.click('#lobby [data-m=anytime]'); for (let k = 0; k < 60 && room().mode !== 'anytime'; k++) await A.waitForTimeout(50); await up.waitForTimeout(300); await up.click('.screen > .back', { timeout: 2000 }).catch(() => {}); await up.click('.screen > .back', { timeout: 1000 }).catch(() => {});
+    ok(!A.errs.length && !B.errs.length, 'game type: no page errors ' + A.errs.concat(B.errs).join(' | ')); }
   // ---- Gabe on a phone with no saved seat (the invite opened in another app / browser): the invite link offers REJOIN, he picks his name
   await B.close(); for (let i = 0; i < 40 && room().seats[1].conn; i++) await A.waitForTimeout(50);
   const C = await phone(360, 640, SITE + '/golf/?join=' + code + '&nopractice' + Q, fresh);

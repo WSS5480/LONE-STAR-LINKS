@@ -173,6 +173,28 @@ const inp = (s, x) => Object.assign({ club: G.suggestClub(s), aim: G.aimAtPin(s)
     await R.flush(); ok(R.live.get(code).phase === 'over' && sent.some(x => x.kind === 'over'), 'finish sends game-over pushes');
     const fin = conn(); await R.status(fin, { games: [{ code, token: tokB }] }); ok(fin.last('status').games[0].phase === 'over' && fin.last('status').games[0].winner != null, 'status shows Finished + winner');
   }
+  // ---- GAME TYPE mid-game (Dec 25 2026): anytime <-> live, any player
+  { const { R, sent, adv, store } = mk(); const a = conn(), b = conn(), c = conn(); await R.create(a, { name: 'A' }); const code = a.last('joined').code; await R.join(b, { code, name: 'B' }); await R.join(c, { code, name: 'C' });
+    const sub = k => ({ endpoint: 'https://p.example/' + k, keys: { p256dh: 'x', auth: 'y' } }); 
+    await R.handle(b, { t: 'push', sub: sub('b') }); await R.handle(a, { t: 'push', sub: sub('a') });
+    await R.handle(b, { t: 'mode', mode: 'live' }); ok(a.last('room').room.mode === 'live' && a.last('room').room.modeBy === 'B', 'lobby: a guest switches it to live');
+    await R.handle(b, { t: 'mode', mode: 'anytime' }); await R.start(a, {}); const room = R.live.get(code); await R.shot(a, { n: 0, input: inp(room.state) });
+    ok(room.state.shotNo === 1 && room.state.turn === 1 && room.deadline == null, 'round under way, no clock'); await R.wager(a, { op: 'add', type: 'match', amt: 5 });
+    const before = JSON.stringify(room.state);
+    await R.handle(c, { t: 'mode', mode: 'live' }); ok(room.mode === 'live' && room.deadline != null && a.last('room').room.mode === 'live' && a.last('room').room.turn.left === R.T.turnMs, 'everyone in: goes live at once with a full 90 s for whoever is up');
+    ok(JSON.stringify(room.state) === before && room.wagers.length === 1, 'scores, turn and wagers carry on');
+    adv(R.T.turnMs - 1000); await R.tick(); ok(room.state.shotNo === 1, 'not early'); adv(2000); await R.tick(); ok(room.state.shotNo === 2 && room.state.turn === 2, 'live clock runs after the switch');
+    await R.handle(a, { t: 'mode', mode: 'anytime' }); ok(room.mode === 'anytime' && room.deadline == null, 'back to anytime: clock gone'); adv(3 * 3600e3); await R.tick(); ok(room.state.shotNo === 2, 'nobody is auto-played after going back');
+    // away players: no switch until they come in
+    R.disconnect(b); await R.flush(); sent.length = 0; await R.handle(a, { t: 'mode', mode: 'live' }); await R.flush();
+    ok(room.mode === 'anytime' && a.last('room').room.liveAsk === 'A' && sent.length === 1 && /A wants to play live/.test(sent[0].payload ? sent[0].payload.body : JSON.stringify(sent[0])), 'someone away: stays anytime, they get the alert');
+    await R.handle(a, { t: 'mode', mode: 'live' }); await R.flush(); ok(sent.length === 1, 'asking again does not alert twice');
+    const st = conn(); await R.status(st, { id: 1, games: [{ code, token: room.seats[1].token }] }); ok(st.last('status').games[0].liveAsk === 'A' && st.last('status').games[0].mode === 'anytime', 'My Games shows who asked');
+    await R.handle(c, { t: 'mode', mode: 'anytime' }); ok(a.last('room').room.liveAsk === null, 'the ask can be taken back'); await R.resume(b, { code, token: room.seats[1].token }); ok(room.mode === 'anytime', 'then coming in does not switch it');
+    R.disconnect(b); await R.handle(a, { t: 'mode', mode: 'live' }); await R.resume(b, { code, token: room.seats[1].token }); ok(room.mode === 'live' && b.last('sync').room.mode === 'live' && a.last('room').room.mode === 'live' && room.deadline != null, 'the last one comes in: live for everyone');
+    await R.handle(a, { t: 'mode', mode: 'anytime' }); R.disconnect(b); await R.handle(a, { t: 'mode', mode: 'live' }); adv(3601e3); await R.resume(b, { code, token: room.seats[1].token }); ok(room.mode === 'anytime', 'an ask older than an hour lapses');
+    R.disconnect(c); sent.length = 0; await R.handle(a, { t: 'mode', mode: 'live' }); R.live.delete(code); await R.flush(); await R.resume(a, { code, token: room.seats[0].token }); ok(R.live.get(code).liveAsk && R.live.get(code).liveAsk.by === 'A', 'the ask survives a server restart');
+    await R.handle(a, { t: 'mode', mode: 'blitz' }); ok(a.last('error').code === 'bad', 'unknown type refused'); await R.cancel(a); await R.handle(a, { t: 'mode', mode: 'live' }); ok(a.last('error').code === 'over' || a.last('error').code === 'nope', 'not after the game is over'); }
   // ---- live mode: turn alert only when you're not connected
   { const { R, sent } = mk(); const a = conn(), b = conn(); await R.create(a, { name: 'A', mode: 'live' }); const code = a.last('joined').code; await R.join(b, { code, name: 'B' });
     await R.handle(b, { t: 'push', sub: sub('b') }); await R.start(a, {}); sent.length = 0;

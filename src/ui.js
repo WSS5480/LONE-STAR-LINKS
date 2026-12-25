@@ -207,6 +207,7 @@ export function createUI(app) {
     const extra = $('<div style="display:flex;gap:8px;margin-bottom:8px"></div>'), xb = (t, f) => { const b = $(`<button class="btn alt" style="height:42px;font-size:13px;flex:1">${t}</button>`); b.onclick = f; extra.appendChild(b); return b; };
     if (app.gameLog && !s.opts.practice) xb('GAME LOG', () => U.gameLog(s, () => U.card(s, opt)));
     if (app.isOnline && app.isOnline() && app.openWagers) xb('WAGERS', () => app.openWagers(() => U.card(s, opt)));
+    if (app.isOnline && app.isOnline() && app.gameType && !opt.final) { const gt = $(`<button class="btn alt" style="height:42px;font-size:13px;width:100%;margin-bottom:8px">GAME TYPE: ${app.gameTypeName()} · TAP TO CHANGE</button>`); gt.onclick = () => app.gameType(() => U.card(s, opt)); B.appendChild(gt); } // Dec 25 2026: anytime <-> live, mid-round
     if (app.canCancel && app.canCancel() && !opt.final) { const cb = xb('CANCEL GAME', () => { if (!cb.dataset.sure) { cb.dataset.sure = 1; cb.textContent = 'TAP AGAIN — ENDS IT FOR ALL'; return; } app.cancelGame(); }); }
     if (extra.children.length) B.appendChild(extra);
     if (app.ctl && !opt.final) { // Dec 15 2026: pick the swing controls, kept on this phone
