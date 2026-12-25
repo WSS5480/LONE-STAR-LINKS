@@ -220,7 +220,7 @@ export function createUI(app) {
     if (opt.final) { const a = $('<button class="btn">PLAY AGAIN</button>'); a.onclick = () => app.go('again'); const b = $('<button class="btn alt">TITLE</button>'); b.onclick = () => app.go('title'); B.appendChild(a); B.appendChild(b); }
     else if (opt.hole != null) { const a = $('<button class="btn next">NEXT HOLE &#9654;</button>'); a.onclick = () => { U.show(null); app.nextHole(); }; B.appendChild(a); }
     else {
-      const a = $('<button class="btn alt">BACK TO THE SHOT</button>'); a.onclick = () => { U.show(null); app.resume(); }; B.appendChild(a);
+      const a = $('<button class="btn alt">' + (app.waiting && app.waiting() ? 'BACK' : 'BACK TO THE SHOT') + '</button>'); a.onclick = () => { U.show(null); app.resume(); }; B.appendChild(a);
       // exit the game in progress: online keeps your seat (the game stays in My Games); solo / pass & play asks first
       const online = app.isOnline && app.isOnline();
       const q = $(`<button class="btn alt" style="height:44px;font-size:14px;margin-top:10px;opacity:0.9">${online ? '&#8592; MY GAMES' : 'EXIT GAME'}</button>`);

@@ -58,7 +58,7 @@ if (window.ART && window.ART.golfer && window.ART.golfer.src) { const gi = new I
 const A = { mode: 'boot', s: null, cfg: null, t: 0, manual: false, gameMs: 0, freeze: 0, shake: 0, slow: 1, evc: {}, lastP: -1, seedN: 0, q: 0 };
 window.__A = A;
 const U = createUI({
-  go: (k, cfg) => go(k, cfg), skipFlyover: () => { if (A.mode === 'flyover') endFlyover(); }, nextHole: () => nextHole(), resume: () => resume(), isOnline: () => !!A.online,
+  go: (k, cfg) => go(k, cfg), skipFlyover: () => { if (A.mode === 'flyover') endFlyover(); }, nextHole: () => nextHole(), resume: () => resume(), isOnline: () => !!A.online, waiting: () => A.mode === 'wait',
   histDelete: id => { try { localStorage.setItem(HIST, JSON.stringify(histLoad().filter(x => x.id !== id))); } catch (e) {} try { window.dispatchEvent(new CustomEvent('lsl-histdel', { detail: id })); } catch (e) {} },
   gameLog: () => gameLog(), wagers: () => (A.online && lobby.room ? lobby.room.wagers || [] : null), openWagers: back => lobby.wagers(back), gameType: back => lobby.type(back), gameTypeName: () => lobby.room && lobby.room.mode === 'live' ? 'LIVE' : 'ANYTIME', canCancel: () => !!(A.online && lobby.isHost()), cancelGame: () => lobby.cancel(),
   tbs: () => TBS, cycleTbs: () => cycleTBS(), ctl: () => CTL, cycleCtl: () => cycleCtl(),
@@ -267,7 +267,22 @@ function aimStart() {
   if (!putt && !first && !A.practice) U.shotInfo(`<b>${G.lieName(G.holeOf(A.s), A.s.balls[A.s.turn].lie) || ''}</b> · ◀ ▶ to turn`);
   SFX.wind(G.windFor(A.s, A.s.shotNo).mph);
 }
-function resume() { U.hud.classList.remove('hide'); A.mode = 'aim'; }
+/* SCORES (Dec 25 2026, Steve, playing Rick: "I don't see our score"): everyone's score is always on screen in a game with 2 or more players, on
+   your shot, while waiting and while a shot plays. Big = to par over the finished holes, small = strokes on this hole. More than two players:
+   you and the best of the others, then how many more. Tap = the full scorecard (also while waiting). */
+const scoreEl = document.createElement('button'); scoreEl.id = 'liveScore'; scoreEl.className = 'panel tap'; scoreEl.style.cssText = 'position:absolute;left:50%;transform:translateX(-50%);height:50px;max-width:min(300px,calc(100vw - 172px));padding:4px 10px;border-radius:12px;color:#fff;display:none;z-index:5;gap:12px;align-items:center;justify-content:center;font-weight:800;line-height:1.15;box-sizing:border-box;'; U.root.appendChild(scoreEl);
+scoreEl.onclick = e => { e.stopPropagation(); if (A.mode === 'aim') return U.el.scoreBtn.onclick(); if (A.mode === 'wait' && A.online) { SFX.click(); U.card(A.s); } };
+let _scS = null, _scM = '';
+function scoreShow() {
+  const s = A.s, on = !!s && !A.practice && s.players.length > 1 && !s.over && ['aim', 'swing', 'downswing', 'flight', 'settle', 'drop', 'wait'].includes(A.mode), m = on ? (A.mode === 'wait' ? 'up' : 'on') + (A.online ? A.online.seat : 'p') : '';
+  if (m !== _scM) { scoreEl.style.display = on ? 'flex' : 'none'; if (on) scoreEl.style.bottom = 'calc(' + (A.mode === 'wait' ? 76 : 24) + 'px + env(safe-area-inset-bottom))'; }
+  if (!on || (s === _scS && m === _scM)) { _scM = m; return; } _scS = s; _scM = m;
+  const st = G.standings(s), me = A.online ? A.online.seat : s.turn, two = s.players.length === 2 ? [0, 1] : [me, (st.find(x => x.p !== me) || st[0]).p], esc = t => String(t).replace(/[<>&"]/g, ''), tp = v => v === 0 ? 'E' : v > 0 ? '+' + v : '−' + -v;
+  scoreEl.innerHTML = two.map(p => { const t = st.find(x => x.p === p), b = s.balls[p], n = b ? b.strokes : 0;
+    return `<span data-p="${p}" style="min-width:0;flex:0 1 auto;text-align:center"><span style="display:flex;align-items:center;gap:5px;font-size:14px;justify-content:center"><i style="flex:none;width:9px;height:9px;border-radius:50%;background:${s.players[p].color}"></i><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(s.players[p].name)}</span><b style="color:#ffcf3f;font-size:18px;flex:none">${tp(t.toPar)}</b></span><small style="display:block;font-size:10px;color:#cfe3c7;font-weight:700;white-space:nowrap">${b && b.done ? 'in with ' + n : n + ' this hole'}</small></span>`; }).join('') + (s.players.length > 2 ? `<small style="flex:none;font-size:11px;color:#cfe3c7">+${s.players.length - 2}</small>` : '');
+}
+function resume() { if (A.online && A.mode === 'wait') return; // the card was opened while waiting: just close it
+  U.hud.classList.remove('hide'); A.mode = 'aim'; }
 // prediction: aim marker + arc for the current club at full power (or the putt line)
 function refreshAim(force) {
   const s = A.s, b = ballPos(), putt = A.club === 'PT';
@@ -1054,7 +1069,7 @@ function step(dt, noRender) {
   if (A.mode === 'flight' || A.mode === 'settle' || A.mode === 'replay') world.updTrail(camera, A.mode === 'settle' ? Math.max(0, 1 - A.settleT) : 1); else world.updTrail(camera, 0);
   if (['aim', 'swing', 'handoff', 'title', 'downswing'].includes(A.mode) && A.s) { const b = ballPos(A.mode === 'title' ? 0 : null); world.setBall(b.x, b.y, b.z, camera); }
   { const onTop = !!A.s && H().kind !== 'putt' && ['aim', 'swing', 'downswing', 'handoff', 'wait'].includes(A.mode); world.ball.material.depthTest = !onTop; world.ball.renderOrder = onTop ? 3 : 0; } // round 12b: at address the ball is drawn over the soled club (from behind, a club head covers a 3 px ball); in play it hides normally
-  golferFade(dt); flagFade(dt); flyBtnShow();
+  golferFade(dt); flagFade(dt); flyBtnShow(); scoreShow();
   if (A.checkOn) { ballCheck(); canopyCheck(); }
   if (!noRender) renderFrame();
 }
