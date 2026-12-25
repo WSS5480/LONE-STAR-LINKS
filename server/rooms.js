@@ -308,8 +308,8 @@ function createRooms(cfg) {
     const at = seatOf(conn); if (!at) return err(conn, 'nope', 'You are not in a game.');
     const { room, seat } = at;
     if (room.phase !== 'play') return err(conn, 'phase', 'No match in play.');
+    if (m.n !== room.state.shotNo) { send(conn, { t: 'sync', o: room.o, state: room.state, room: view(room) }); return err(conn, 'stale', 'Out of step; resynced.'); } // before the turn check: a phone that is behind must always be brought up to date
     if (room.state.turn !== seat) return err(conn, 'turn', 'Not your turn.');
-    if (m.n !== room.state.shotNo) { send(conn, { t: 'sync', o: room.o, state: room.state, room: view(room) }); return err(conn, 'stale', 'Out of step; resynced.'); }
     const input = cleanInput(room.state, m.input);
     if (!input) return err(conn, 'bad', 'Bad shot.');
     room.seats[seat].lastSeen = now();

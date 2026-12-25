@@ -69,6 +69,14 @@
     function check(ms) { if (!sock || probe) return; var at = Date.now(); tx({ t: 'ping' }); probe = setTimeout(function () { probe = null; if (lastRx < at) stale(); }, ms || 4000); }
     if (root && root.document && root.document.addEventListener) root.document.addEventListener('visibilitychange', function () { if (!root.document.hidden) check(4000); });
     if (root && root.addEventListener) root.addEventListener('online', function () { check(3000); });
+    // MY LAST SHOT (Dec 25 2026, Steve: "having to shot same shots after Rick goes"): kept until the next one, on the phone too, so it can go
+    // again if it never reached the server (dead signal, app closed, server restart). The server takes shot n once, so a repeat is harmless.
+    var OUT = 'lsl-out-' + (o.game || 'golf'), out = null, outT = null, seed = null;
+    try { out = JSON.parse(root.localStorage.getItem(OUT) || 'null'); } catch (e) {}
+    function sendOut() { return tx({ t: 'shot', n: out.n, input: out.input }); }
+    function arm() { clearTimeout(outT); outT = setTimeout(function () { if (!out || out.ok || closed || out.code !== info.code) return; if (sock) { sendOut(); check(4000); } arm(); }, 5000); if (outT && outT.unref) outT.unref(); }
+    // a full sync that stands where my last shot was taken = the server doesn't have it: send it again; m.pending tells the game not to go back
+    function resend(m) { var st = m.state; if (!out || !st || m.room.phase !== 'play' || out.code !== info.code || out.seed !== (st.seed || null) || st.shotNo !== out.n || st.turn !== info.seat) return; m.pending = true; out.ok = false; sendOut(); arm(); }
     function emit(k, v) { H[k].forEach(function (f) { try { f(v); } catch (e) { console.error(e); } }); }
     function open() {
       return new Promise(function (ok, bad) {
@@ -84,12 +92,15 @@
     function tx(m) { if (sock && sock.readyState === 1) { sock.send(JSON.stringify(m)); return true; } return false; }
     function rx(m) {
       if (m.room) { info.room = m.room; }
+      if (m.state) seed = m.state.seed || null;
+      if (m.t === 'shot' && out && out.code === info.code && m.n >= out.n) { out.ok = true; clearTimeout(outT); }
+      if (m.t === 'error' && m.code === 'bad' && out && !out.ok) { out = null; clearTimeout(outT); }
       if (m.t === 'joined') { info.code = m.code; info.seat = m.seat; info.token = m.token; emit('status', 'online'); if (wait) { var w = wait; wait = null; w.ok(m); } emit('room', m.room); emit('presence', m.room.players); return; }
       if (m.t === 'error') { if (wait && m.code !== 'stale') { var w2 = wait; wait = null; w2.bad(Object.assign(new Error(m.msg), { code: m.code })); } if (m.code === 'gone' || m.code === 'replaced') info.token = null; emit('error', m); return; }
       if (m.t === 'room') { if (m.you != null) info.seat = m.you; emit('room', m.room); emit('presence', m.room.players); return; }
       if (m.t === 'start') { emit('start', m); emit('room', m.room); return; }
       if (m.t === 'shot') { emit('shot', { from: m.seat, input: m.input, n: m.n, state: m.state, auto: m.auto, room: m.room }); emit('room', m.room); return; }
-      if (m.t === 'sync') { emit('sync', m); emit('room', m.room); return; }
+      if (m.t === 'sync') { resend(m); emit('sync', m); emit('room', m.room); return; }
       if (m.t === 'cancelled') { emit('room', m.room); emit('cancelled', m); return; }
       if ((m.t === 'status' || m.t === 'peek') && calls[m.id]) { var c = calls[m.id]; delete calls[m.id]; c(m); return; }
       if (m.t === 'rematch' || m.t === 'rematchInfo') { emit('rematch', m); return; } // PLAY AGAIN (Dec 19 2026): a new game with the same players is waiting / this lobby is a rematch
@@ -121,7 +132,7 @@
       rematch: function () { closed = false; return ask({ t: 'rematch' }); }, onRematch: function (f) { H.rematch.push(f); },
       reclaim: function (code, seat) { closed = false; return ask({ t: 'reclaim', code: String(code).toUpperCase(), seat: seat }); },
       start: function (opts) { return tx({ t: 'start', opts: opts || {} }) ? Promise.resolve() : Promise.reject(new Error('offline')); },
-      sendShot: function (input) { var inp = Object.assign({}, input), n = inp.n; delete inp.n; return tx({ t: 'shot', n: n, input: inp }) ? Promise.resolve() : Promise.reject(new Error('offline')); },
+      sendShot: function (input) { var inp = Object.assign({}, input), n = inp.n; delete inp.n; out = { code: info.code, seed: seed, n: n, input: inp, ok: false }; try { root.localStorage.setItem(OUT, JSON.stringify(out)); } catch (e) {} arm(); return sendOut() ? Promise.resolve() : Promise.reject(new Error('offline')); },
       // close the socket but KEEP the seat (the game stays in My Games; resume with the token later)
       close: function () { closed = true; clearInterval(pingT); var s = sock; sock = null; info.code = null; info.seat = null; if (s) try { s.close(); } catch (e) {} },
       leave: function () { closed = true; tx({ t: 'leave' }); info.token = null; clearInterval(pingT); var s = sock; sock = null; if (s) try { s.close(); } catch (e) {} },

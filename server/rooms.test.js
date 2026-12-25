@@ -244,5 +244,10 @@ const inp = (s, x) => Object.assign({ club: G.suggestClub(s), aim: G.aimAtPin(s)
     const tok = cs[2].last('joined').token, sc = conn(); await R.status(sc, { id: 1, games: [{ code, token: tok }] }); ok(sc.last('status').games[0].phase === 'cancelled', 'My Games shows the game as cancelled');
     await R.shot(cs[1], { n: 0, input: {} }); ok(cs[1].last('error'), 'no shots in a cancelled game');
     await R.wager(cs[1], { op: 'add', type: 'match', amt: 5 }); ok(cs[1].last('error').code === 'over', 'no wagers in a cancelled game'); }
+  // ---- a phone that is behind (or repeats a shot) is brought up to date, never told only "not your turn" (Dec 25 2026)
+  { const { R } = mk(); const a = conn(), b = conn(); await R.create(a, { name: 'Steve' }); const code = a.last('joined').code; await R.join(b, { code, name: 'Rick' }); await R.start(a, {});
+    const i0 = { club: 'DR', aim: 0, power: 0.9, path: 0, seed: 'x1' }; await R.shot(a, { n: 0, input: i0 });
+    ok(R.live.get(code).state.shotNo === 1 && R.live.get(code).state.turn === 1, 'shot taken, turn passes'); await R.shot(a, { n: 0, input: i0 });
+    ok(R.live.get(code).state.shotNo === 1 && a.last('sync') && a.last('sync').state.shotNo === 1 && a.last('error').code === 'stale', 'the same shot again is not played twice; the phone gets the current state'); }
   console.log(pass + ' passed, ' + fail + ' failed'); process.exit(fail ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });

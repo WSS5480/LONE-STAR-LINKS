@@ -798,7 +798,7 @@ function settle() {
 function afterShot() {
   const r = A.res; U.announce(null); U.replayBtn(null);
   if (A.practice) { practiceNext(); return; }
-  A.s = A.nextS; if (A.online && A.online.sync) { A.s = A.online.sync; A.online.sync = null; }
+  A.s = A.nextS; takeSync();
   if (r.holeDone) { A.mode = 'holecard'; U.hud.classList.add('hide'); if (A.s.over) return final(); U.card(A.s, { hole: A.s.h - 1 }); return; }
   if (r.penalty && r.drop) { // show the ball dropped, then carry on
     const b = r.drop; A.mode = 'drop'; A.dropT = 0; const z = G.heightAt(H(), b.x, b.y); world.setBall(b.x, b.y, z, camera); U.announce('DROP', r.out === 'water' ? 'Lies ' + (A.s.balls[r.player].strokes) + ' — taking relief by the water' : 'Stroke and distance', 0);
@@ -917,11 +917,18 @@ function gameLog() {
     out.push({ h, p: x.player, club, what, sub: x.sim && x.sim.carry && !putt ? 'Carry ' + YDS(x.sim.carry) + ' yds' + (x.tapIn ? ' · tap-in' : '') : x.tapIn ? 'Tap-in' : '' }); s = r.state; }
   return out;
 }
+// a sync that came in mid-swing or mid-flight: take it only if it is not older than where this phone already is (Dec 25 2026: an older one
+// used to undo the shot just played, and it had to be hit again)
+function takeSync() { const O = A.online, s = O && O.sync; if (!s) return false; O.sync = null; if (A.s && s.seed === A.s.seed && s.shotNo < A.s.shotNo) return false; A.s = s; return true; }
 function onlineStart(m, net, resync, cu) {
   if (!A.online || A.online.net !== net) { A.online = { net, q: [], sync: null }; if (!net._golf) { net._golf = true; net.onShot(x => netShot(x)); } }
   A.online.seat = net.info.seat; A.practice = false; A.solo = false; A.lastP = -1;
   A.cfg = { players: m.state.players, opts: m.state.opts }; if (m.o) A.matchO = m.o; // the game log replays the shared shot list from these options
   const idle = ['wait', 'aim', 'title', 'boot'].includes(A.mode) || !A.s;
+  if (resync && A.s && A.s.seed === m.state.seed) {
+    if (m.pending && (A.s.shotNo > m.state.shotNo || (!idle && A.nextS && A.nextS.seed === m.state.seed && A.nextS.shotNo > m.state.shotNo))) { A.online.sync = null; return; } // my shot is on its way again (net.js): stay where we are
+    if (idle && A.s.shotNo === m.state.shotNo && A.s.turn === m.state.turn && A.s.h === m.state.h && (A.mode === 'aim' || A.mode === 'wait')) { A.s = m.state; return; } // nothing new: don't reset the aim
+  }
   if (resync && !idle) { A.online.sync = m.state; return; } // mid-animation: take it at the end of this shot
   const newHole = !A.s || A.s.seed !== m.state.seed || A.s.h !== m.state.h || !resync;
   A.s = cu ? cu.start : m.state; A.online.q = cu ? cu.msgs.slice() : [];
@@ -930,7 +937,7 @@ function onlineStart(m, net, resync, cu) {
   if (newHole && !begun && !cu) { loadHole(); flyover(); } else if (newHole) { loadHole(); U.show(null); beginTurn(); } else beginTurn();
 }
 function onlineTurn() {
-  const O = A.online; if (O.sync) { A.s = O.sync; O.sync = null; if (A.s.over) return final(); }
+  const O = A.online; if (takeSync() && A.s.over) return final();
   const s = A.s;
   if (s.turn === O.seat) { lobby.wait(null); aimStart(); pumpNet(); return; }
   A.mode = 'wait'; U.hud.classList.add('hide'); U.tip(null); U.show(null); placeForTurn(); watchCam(); camera.position.copy(cam.pos); camera.lookAt(cam.look); { const b = ballPos(); world.setBall(b.x, b.y, b.z, camera); } lobby.wait(s.turn);
@@ -939,6 +946,7 @@ function onlineTurn() {
 function netShot(m) {
   const O = A.online; if (!O) return;
   if (m.from === O.seat && !m.auto) { // echo of my own shot: the server's state is the truth
+    if ((A.mode === 'wait' || A.mode === 'aim') && A.s.seed === m.state.seed && A.s.shotNo === m.n) { O.q.push(m); return pumpNet(); } // a shot this phone hasn't shown (the app was closed right after it)
     if (A.nextS && A.nextS.shotNo === m.state.shotNo && A.s.shotNo === m.n) A.nextS = m.state;
     else if (A.s.shotNo === m.state.shotNo) A.s = m.state;
     return;

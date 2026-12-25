@@ -85,11 +85,12 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) { pass++; console.log('ok 
   ok(/Waiting for Steve/.test((await cards(B))[0].s), 'My Games (Gabe): "Waiting for Steve"');
 
   // a swing through the real pad handlers: thumb down, pull back, flick up (retried if the pad wants a second step)
-  async function swing(p) {
+  async function swing(p, mid) {
     const r = await p.evaluate(() => window.__golf.rect('#pad')), R = r.w / 2, x0 = r.x, y0 = r.y - R * 0.45, TBS = await p.evaluate(() => window.__golf.tbs ? window.__golf.tbs() : 1), back = 0.85 * R * 0.95 / TBS;
     for (let k = 0; k < 3 && !['downswing', 'flight'].includes(await mode(p)); k++) {
       await p.evaluate(([x, y]) => window.__golf.down(x, y), [x0, y0]); await adv(p, 1);
       for (let i = 1; i <= 8; i++) { await p.evaluate(([x, y]) => window.__golf.move(x, y), [x0, y0 + back * i / 8]); await adv(p, 1); }
+      if (mid) { await mid(); mid = null; }
       await adv(p, 2); let py = y0 + back;
       for (let i = 0; i < 12; i++) { py -= i === 0 ? 12 : 40 / TBS; await p.evaluate(([x, y]) => window.__golf.move(x, y), [x0, py]); const m = await mode(p); if (m !== 'swing' && m !== 'aim') break; await adv(p, 1); }
       await p.evaluate(([x, y]) => window.__golf.up(x, y), [x0, py]); await adv(p, 2);
@@ -125,6 +126,26 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) { pass++; console.log('ok 
   ok(JSON.stringify(sa) === JSON.stringify(svs), 'phones match the server (authoritative resting spots)');
   const key = await (await fetch('http://127.0.0.1:' + srv.port + '/push/key')).json(); ok(key.key === vk.publicKey, 'GET /push/key returns the VAPID public key');
   ok(!A.errs.length && !B.errs.length, 'no page errors' + (A.errs.concat(B.errs).length ? ': ' + A.errs.concat(B.errs).join(' | ') : ''));
+  // ---- SHOTS THAT CAME BACK (Dec 25 2026, Steve: "having to shot same shots after Rick goes"): one swing = one stroke, whatever the signal does
+  { const who = () => room().state.turn === 0 ? A : B, seatOfP = p => p === A ? 0 : 1, cut = p => { const c = room().seats[seatOfP(p)].conn; if (c) c.ws.terminate(); };
+    const back = async p => { for (let k = 0; k < 120 && !room().seats[seatOfP(p)].conn; k++) await A.waitForTimeout(50); await A.waitForTimeout(150); };
+    const settle = async (label, p, n0) => {
+      const got = await until(p, async () => room().state.shotNo === n0 + 1, 1500); ok(got, label + ': the server got the shot');
+      ok(await until(p, async () => (await p.evaluate(() => window.__golf.s().shotNo)) >= n0 + 1 && ['aim', 'wait'].includes(await mode(p)), 900), label + ': his phone moved on, no second swing');
+      await until(p, async () => false, 60); const q = p === A ? B : A; await until(q, async () => (await q.evaluate(() => window.__golf.s().shotNo)) === n0 + 1 && ['aim', 'wait'].includes(await mode(q)), 900);
+      const sv = JSON.stringify(room().state.balls), a = await p.evaluate(() => JSON.stringify(window.__golf.s().balls)), b2 = await q.evaluate(() => JSON.stringify(window.__golf.s().balls));
+      ok(a === sv && b2 === sv && room().state.shotNo === n0 + 1, label + ': both phones and the server agree'); };
+    let p = who(), n0 = room().state.shotNo; await until(p, async () => (await mode(p)) === 'aim', 900);
+    await swing(p, async () => { cut(p); await p.waitForTimeout(300); await back(p); }); await settle('reconnect mid-swing', p, n0);
+    p = who(); n0 = room().state.shotNo; await until(p, async () => (await mode(p)) === 'aim', 900);
+    await swing(p, async () => { cut(p); await p.waitForTimeout(60); }); await settle('no signal at the hit', p, n0);
+    p = who(); n0 = room().state.shotNo; await until(p, async () => (await mode(p)) === 'aim', 900);
+    const h0 = srv.rooms.handle; let drop = 1; srv.rooms.handle = (c, m) => { if (m && m.t === 'shot' && drop-- > 0) return; return h0(c, m); };
+    await swing(p); await settle('shot lost on the way', p, n0);
+    p = who(); n0 = room().state.shotNo; await until(p, async () => (await mode(p)) === 'aim', 900); drop = 99;
+    await swing(p); await p.waitForTimeout(100); await p.goto('about:blank'); srv.rooms.handle = h0; ok(room().state.shotNo === n0, 'app closed: the shot had not got through');
+    await go(p, SITE + '/golf/?nopractice' + Q); await p.click('[data-a=online]'); await waitText(p, '#lobby .gcard .gs', /Your turn/); await p.click('#lobby .gcard'); await settle('app closed right after the hit', p, n0);
+    await until(A, async () => idle(A), 900); await until(B, async () => idle(B), 900); }
   // ---- GAME TYPE mid-round (Dec 25 2026): both phones in the match, two shots played
   { const T = p => p.evaluate(() => { const c = q => { const e = document.querySelector(q); if (!e) return null; const r = e.getBoundingClientRect(); return { t: e.textContent, x: r.x, y: r.y, r: r.right, b: r.bottom, vis: getComputedStyle(e).visibility }; }; return { note: c('#typeNote'), clock: c('#shotClock'), type: c('#gameTypeBtn'), games: c('#gamesBtn'), wait: c('#waitBar'), ws: (c('#waitBar .ws') || {}).t }; });
     const up = room().state.turn === 0 ? A : B, dn = up === A ? B : A, upN = up === A ? 'Steve' : 'Gabe';
