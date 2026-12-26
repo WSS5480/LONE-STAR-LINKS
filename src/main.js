@@ -95,7 +95,7 @@ function go(k, cfg) {
   if (k === 'puttSetup') { A.mode = 'setup'; A.cfg = { players: [{ name: 'Player 1', color: G.COLORS[0] }, { name: 'Player 2', color: G.COLORS[1] }], opts: { skins: true, ctp: false }, course: A.pk || 'famous' }; U.setup(A.cfg); return; }
   if (k === 'puttOnline') { window.LSL_COURSE = A.pk || 'famous'; return lobby.open(); }
 }
-function title() {
+function title() { skipHint(false); A.skipShot = false;
   A.mode = 'title'; U.hud.classList.add('hide'); U.announce(null); U.tip(null);
   A.s = G.newMatch({ seed: 'title' }); loadHole(); golfer.group.visible = true;
   const b = ballPos(0); golfer.place(V3(b.x, b.y, b.z), G.hole(0).teeHead); golfer.setClub('DR'); golfer.set(0); world.setBall(b.x, b.y, b.z, camera);
@@ -728,7 +728,7 @@ function shoot(inp, back) {
   let r;
   if (A.practice) { const h = H(), b = s.balls[0], w = G.windFor(s, 0); const sim = G.simulate(h, { x: b.x, y: b.y, lie: b.lie }, inp, [w.x, w.y], G.rng(inp.seed)); r = { state: s, result: { sim, player: 0, out: sim.out, club: inp.club, shape: inp.club === 'PT' ? 'Putt' : G.pathShape(inp.path), startD: G.distToPin(s, 0), endD: 0, lie: sim.rest.lie, startLie: b.lie, announce: '', holed: sim.out === 'cup', why: [] } }; r.result.announce = sim.out === 'water' ? 'In the drink!' : sim.rest.lie === 'fairway' ? 'Down the middle!' : ''; }
   else r = G.applyShot(s, inp);
-  A.inp = inp; A.res = r.result; A.nextS = r.state; A.back = back;
+  A.inp = inp; A.res = r.result; A.nextS = r.state; A.back = back; A.watch = false; A.skipShot = false; HL.w0 = 0;
   A.mode = 'downswing'; A.dsT = 0; A.dsFrom = golfer.u; golfer.startDown(); SFX.whoosh(inp.power);
   ev('shots');
 }
@@ -761,9 +761,18 @@ function flagPullTime(sim, h) {
   return null;
 }
 function flagTick(pb) { if (pb.pullT != null && !pb.pulled && pb.t >= pb.pullT) { pb.pulled = true; world.pullFlag(); SFX.flagPull(); } }
+// Dec 26 2026 (Steve: "Lagging between players"): ~20 s passed between a drive and the next man's turn, nearly all of it watching the ball. Someone
+// else's shot now plays faster (the roll most of all), the pause after it is shorter, and a tap skips to where it stopped. My own roll-out: a bit faster.
+function playRate(pb) { const putt = A.inp.club === 'PT', down = !putt && pb.landT != null && pb.t > pb.landT + 0.4; if (A.skipShot) return 14; return A.watch ? (putt ? 1.5 : down ? 2.6 : 1.5) : down ? 1.5 : 1; }
+function restTime() { return A.skipShot ? 0.45 : A.watch ? (A.great ? 2 : A.res.holed ? 1.7 : 1.1) : A.great ? 3.4 : A.res.holed ? 2.4 : 1.6; }
+function skipHint(on) { let e = document.getElementById('skipHint'); if (!on) { if (e) e.remove(); return; } if (e) return; e = document.createElement('div'); e.id = 'skipHint'; e.textContent = 'Tap to skip'; e.style.cssText = 'position:absolute;left:50%;transform:translateX(-50%);bottom:calc(22px + env(safe-area-inset-bottom));z-index:9;background:rgba(10,30,18,.72);color:#fff;font:700 14px/1 system-ui,sans-serif;padding:9px 16px;border-radius:99px;pointer-events:none'; U.root.appendChild(e); }
+window.addEventListener('pointerdown', e => { // watching his shot: any time; my own: once it has landed
+  if (!A.online || A.practice || !['flight', 'settle'].includes(A.mode) || (e.target.closest && e.target.closest('button,.panel,.screen,a'))) return;
+  if (A.watch || A.mode === 'settle' || (A.pb && A.pb.landT != null && A.pb.t > A.pb.landT)) { A.skipShot = true; skipHint(false); }
+}, true);
 function playback(dt) {
   const pb = A.pb, res = A.res, sim = res.sim, S = sim.samples;
-  pb.t += dt * A.slow;
+  pb.t += dt * (A.skipShot ? 1 : A.slow) * playRate(pb);
   const f = Math.min(pb.t * 60, pb.n - 1), i = Math.floor(f), k = f - i, j = Math.min(i + 1, pb.n - 1);
   const x = lerp(S[i * 3], S[j * 3], k), y = lerp(S[i * 3 + 1], S[j * 3 + 1], k), z = lerp(S[i * 3 + 2], S[j * 3 + 2], k);
   world.setBall(x, y, z, camera, A.s.players[res.player].color === '#ffffff' ? '#ffffff' : A.s.players[res.player].color);
@@ -878,6 +887,7 @@ function settle() {
   if (r.holed && r.toPar <= -1) { const h = H(); world.emit('confetti', h.pin.x, h.pin.y, G.heightAt(h, h.pin.x, h.pin.y) + 1, { n: 120, sp: 4, up: 7 }); }
 }
 function afterShot() {
+  A.skipShot = false; skipHint(false);
   const r = A.res; U.announce(null); U.replayBtn(null);
   if (A.practice) { practiceNext(); return; }
   const h0 = A.s.h; A.s = A.nextS;
@@ -1023,7 +1033,7 @@ function onlineStart(m, net, resync, cu) {
 function onlineTurn() {
   const O = A.online; if (takeSync() && A.s.over) return final(); drawnHole();
   const s = A.s;
-  if (s.turn === O.seat) { lobby.wait(null); aimStart(); pumpNet(); if (A.mode === 'aim') tell('ready to hit' + (HL.said ? '' : ' [1225h ' + (navigator.standalone ? 'app' : 'browser') + ']')); HL.said = 1; return; }
+  if (s.turn === O.seat) { lobby.wait(null); aimStart(); pumpNet(); if (A.mode === 'aim') { const ms = HL.w0 ? performance.now() - HL.w0 : 0; HL.w0 = 0; tell('ready to hit' + (HL.said ? '' : ' [' + String(window.LSL_BUILD || '').replace(/^\D*?build\s*/i, '').slice(0, 24) + ' ' + (navigator.standalone ? 'app' : 'browser') + ']') + (ms > 500 && ms < 120e3 ? ' after ' + (ms / 1000).toFixed(1) + 's, ' + Math.round(HL.wf * 1000 / ms) + ' fps q' + (A.q || 0) : '')); } HL.said = 1; return; }
   A.mode = 'wait'; U.hud.classList.add('hide'); U.tip(null); U.show(null); placeForTurn(); watchCam(); camera.position.copy(cam.pos); camera.lookAt(cam.look); { const b = ballPos(); world.setBall(b.x, b.y, b.z, camera); } lobby.wait(s.turn);
   pumpNet();
 }
@@ -1047,7 +1057,7 @@ function pumpNet() {
   lobby.wait(null); U.show(null); U.tip(null); U.shotInfo(null);
   placeForTurn(); A.club = m.input.club; A.aim = m.input.aim; golfer.setClub(A.club); const b = ballPos(); golfer.place(V3(b.x, b.y, b.z), A.aim); setAimCam(true);
   let r; try { r = G.applyShot(A.s, m.input); } catch (e) { A.s = m.state; return beginTurn(); } // engine mismatch: just take the server's state
-  A.inp = m.input; A.res = r.result; A.nextS = m.state; A.back = 1;
+  A.inp = m.input; A.res = r.result; A.nextS = m.state; A.back = 1; A.watch = m.from !== O.seat; A.skipShot = false; skipHint(A.watch); HL.w0 = performance.now(); HL.wf = 0;
   U.hud.classList.add('hide'); golfer.set(0.5); A.mode = 'downswing'; A.dsT = 0; A.dsFrom = 0.5; SFX.whoosh(m.input.power); ev('shots'); ev('netShots');
 }
 // ------------------------------------------------------------------ frame
@@ -1071,7 +1081,7 @@ function step(dt, noRender) {
         cam.tLook.lerp(A.settleT > 0.35 ? bp.clone().lerp(cp, A.panW) : bp, 1 - Math.exp(-dt * 2.2)); cam.kl = 2.6; } // putts: a small pan toward the cup, ball kept in frame // putts: a small pan to the cup
       else cam.tLook.lerp(bp, 0.05);
       if (A.res.out === 'cup') { const h = H(), g = G.heightAt(h, h.pin.x, h.pin.y), u = Math.min(1, A.settleT / 0.32); world.setBall(h.pin.x, h.pin.y, g - 0.075 * (1 - Math.pow(1 - u, 3)) + (u < 1 ? 0.008 * Math.sin(A.settleT * 46) * (1 - u) : 0), camera); } // drops with a little settle
-    } if (A.settleT > (A.great ? 3.4 : A.res.holed ? 2.6 : 2.0)) afterShot(); break;
+    } if (A.settleT > restTime()) afterShot(); break;
     case 'flyby': flybyTick(dt); break;
     case 'replay': replayTick(dt); break;
     case 'drop': A.dropT += dt; if (A.dropT > 1.6) { U.announce(null); beginTurn(); } break;
@@ -1134,9 +1144,10 @@ window.addEventListener('error', e => { if (e.message && !HL.seen) { HL.seen = t
 function loop() {
   if (A.manual) return;
   requestAnimationFrame(loop);
-  const n = performance.now(), raw = n - lastT; lastT = n; const dt = Math.min(raw / 1000, 0.05);
+  const n = performance.now(), raw = n - lastT; lastT = n; let dt = Math.min(raw / 1000, 0.25); if (HL.w0) HL.wf++;
   if (['aim', 'flight', 'settle', 'swing', 'flyover', 'title', 'downswing'].includes(A.mode)) quality(raw);
-  try { step(dt); HL.err = 0; } catch (e) { frameFailed(e); }
+  try { for (; dt > 0.05; dt -= 0.05) step(0.05, true); step(dt); HL.err = 0; } // a slow phone drops frames; it used to play in slow motion
+  catch (e) { frameFailed(e); }
   if (QS.has('fps')) { fpsAcc.n++; fpsAcc.t += raw; if (fpsAcc.t > 500) { fpsAcc.v = Math.round(fpsAcc.n * 1000 / fpsAcc.t); fpsAcc.n = 0; fpsAcc.t = 0; U.fps(fpsAcc.v + ' fps · q' + A.q + ' · dpr ' + DPR); } }
 }
 if (QS.has('q')) { const q = +QS.get('q'); for (let i = 0; i < q; i++) stepDown(); }
