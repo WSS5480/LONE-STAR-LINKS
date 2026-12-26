@@ -219,13 +219,27 @@ export function createLobby(o) {
   }
   function joinScreen(msg) {
     L.stage = 'join';
-    const el = sheet(`<h2>JOIN A GAME</h2><div class="tip1">Type the 4-letter game code</div><input class="codein" maxlength="4" autocapitalize="characters" autocomplete="off" spellcheck="false" aria-label="Game code">${me.name ? '' : '<div class="lbl">YOUR NAME</div>' + nameRow()}<div class="msg">${esc(msg || '')}</div><button class="btn" data-a="go">JOIN</button>`, () => myGames());
+    const el = sheet(`<h2>JOIN A GAME</h2><div class="tip1">Type the 4-letter game code</div><div class="note">Already joined in the browser? Use the same code here and your spot moves into the app.</div><input class="codein" maxlength="4" autocapitalize="characters" autocomplete="off" spellcheck="false" aria-label="Game code">${me.name ? '' : '<div class="lbl">YOUR NAME</div>' + nameRow()}<div class="msg">${esc(msg || '')}</div><button class="btn" data-a="go">JOIN</button>`, () => myGames());
     const take = bindName(el), inp = el.querySelector('.codein'); inp.oninput = () => { inp.value = inp.value.toUpperCase().replace(/[^A-Z0-9]/g, ''); };
     el.querySelector('[data-a=go]').onclick = () => { const c = inp.value; if (c.length !== 4) { el.querySelector('.msg').textContent = 'Game codes have 4 letters'; return; } if (!take()) return; joinCode(c, m => joinScreen(m)); };
     setTimeout(() => inp.focus(), 50);
   }
   function joinCode(code, onErr) {
     if (entry(code)) return enterGame(code); // already in it on this phone
+    // Dec 25 2026 (Alec joined in the browser, then the app asked for a code again): a player by your name is already in there -> is that you?
+    connect(() => L.net.peek(code).then(p => { const m = p.ok && sameName(p); if (m) return meScreen(code, p, m, onErr); joinNew(code, onErr); }, () => joinNew(code, onErr)));
+  }
+  const sameName = p => { const k = String(me.name || '').trim().toLowerCase(); return k ? (p.seats || []).find(s => !s.left && String(s.name).trim().toLowerCase() === k) : null; };
+  function meScreen(code, p, m, onErr) {
+    L.stage = 'me'; const lobby = p.phase === 'lobby';
+    const el = sheet(`<h2>${esc(p.title.toUpperCase())}</h2><div class="tip1"><b>${esc(m.name)}</b> is already in this game. Is that you?</div><div class="note">You may have joined in the browser. This moves your spot into the app.</div><div class="msg"></div>
+      <button class="btn" data-a="me">YES, THAT'S ME</button>${lobby ? '<button class="btn alt" data-a="new" style="height:44px;font-size:14px">NO, ADD ME AS A NEW PLAYER</button>' : '<button class="btn alt" data-a="other" style="height:44px;font-size:14px">NO, SHOW THE PLAYERS</button>'}`, () => myGames());
+    const say = t => { el.querySelector('.msg').textContent = t; }, b = el.querySelector('[data-a=me]');
+    b.onclick = () => { b.disabled = true; say('Moving your spot here…'); L.net.reclaim(code, m.seat).then(r => afterResume(r), e => { b.disabled = false; say(e.code === 'taken' ? 'Your game is still open in the browser or on another phone. Close that page, then tap again.' : e.message); }); };
+    const n = el.querySelector('[data-a=new]'); if (n) n.onclick = () => joinNew(code, onErr);
+    const x = el.querySelector('[data-a=other]'); if (x) x.onclick = () => rejoinScreen(code, p);
+  }
+  function joinNew(code, onErr) {
     connect(() => L.net.join(code, me).then(m => joined(m, true), e => { if (e.code === 'started') return L.net.peek(code).then(p => p.ok ? rejoinScreen(code, p) : onErr(e.message), () => onErr(e.message)); onErr(e.message); }));
   }
   // Dec 25 2026, Steve: "I have the app downloaded and when I select a link to play it opens on the browser. Needs to only open on the app. And accept
@@ -234,7 +248,7 @@ export function createLobby(o) {
   const inApp = () => !!(navigator.standalone || (window.matchMedia && matchMedia('(display-mode: standalone)').matches));
   function appScreen(code) {
     L.stage = 'app';
-    const el = sheet(`<h2>YOU'RE INVITED</h2><div class="tip1">Have the app? Play there, not here.</div>
+    const el = sheet(`<h2>YOU'RE INVITED</h2><div class="tip1">Have the app? Play there, not here.</div>${entry(code) ? '<div class="note"><b>You joined on this page.</b> To move to the app: follow these steps, type your name the same way, and close this page.</div>' : ''}
       <div class="note" style="font-size:15px;line-height:1.6;text-align:left;margin:6px 0 10px">1. Open <b>Lone Star Links</b> from your Home Screen<br>2. Tap <b>ONLINE</b>, then <b>JOIN WITH CODE</b><br>3. Type the code</div>
       <div class="code" style="font-size:20px">Code <b style="font-size:34px">${esc(code)}</b></div><div class="note">Next time your friend can tap INVITE by your name: the alert opens the app and puts you in the game.</div>
       <button class="btn alt" data-a="web" style="margin-top:14px;height:44px;font-size:14px">NO APP: PLAY HERE</button>`, () => myGames());
@@ -271,10 +285,11 @@ export function createLobby(o) {
   function pullInv() { if (!ptok() || !Net.serverUrl()) return Promise.resolve(); return post('/golf/invites', { t: ptok() }).then(j => { L.acctInv = (j && j.inv) || []; }, () => {}); }
   function inviteScreen(code, yes) {
     code = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
-    if (entry(code)) return enterGame(code);
+    if (entry(code) && !(iosBrowser() && !L.stayWeb)) return enterGame(code);
     if (iosBrowser() && !L.stayWeb) return appScreen(code);
     connect(() => L.net.peek(code).then(p => {
       if (!p.ok) return myGames('That invite link has expired or the game has closed');
+      { const m = sameName(p); if (m) return meScreen(code, p, m, t => myGames(t)); }
       if (p.phase !== 'lobby') return rejoinScreen(code, p);
       if ((yes || inApp()) && me.name && p.players.length < p.max) return joinCode(code, m => myGames(m)); // in the app, tapping the invite IS the yes (Dec 25 2026, Steve: "and accept the game")
       L.stage = 'invite';
@@ -325,7 +340,7 @@ export function createLobby(o) {
   function rejoinScreen(code, p, msg) {
     L.stage = 'rejoin'; const seats = (p.seats || []).filter(s => !s.left);
     const rows = seats.map(s => `<button class="btn ${s.online ? 'alt' : ''}" data-seat="${s.seat}">${esc(s.name)}${s.online ? ' · open on a phone' : ''}</button>`).join('');
-    const el = sheet(`<h2>REJOIN ${esc(p.title.toUpperCase())}</h2><div class="tip1">This game has started. Which player are you?</div><div class="rj">${rows || '<div class="note">No seats to take back</div>'}</div><div class="msg">${esc(msg || '')}</div>`, () => myGames());
+    const el = sheet(`<h2>REJOIN ${esc(p.title.toUpperCase())}</h2><div class="tip1">This game has started. Which player are you?</div><div class="note">Not on the list? Nobody new can join after START. Ask for a new game.</div><div class="rj">${rows || '<div class="note">No seats to take back</div>'}</div><div class="msg">${esc(msg || '')}</div>`, () => myGames());
     el.querySelectorAll('[data-seat]').forEach(b => { b.onclick = () => { if (b.disabled) return; el.querySelectorAll('[data-seat]').forEach(x => { x.disabled = true; }); el.querySelector('.msg').textContent = 'Rejoining…';
       connect(() => L.net.reclaim(code, +b.dataset.seat).then(m => afterResume(m), e => rejoinScreen(code, p, e.message))); }; });
   }
@@ -358,7 +373,7 @@ export function createLobby(o) {
     el.querySelector('[data-a=type]').onclick = () => modeScreen(() => lobbyScreen());
     el.querySelector('[data-a=wagers]').onclick = () => wagerScreen(() => lobbyScreen());
     const cb = el.querySelector('[data-a=cancel]'); if (cb) cb.onclick = () => { if (!cb.dataset.sure) { cb.dataset.sure = 1; cb.textContent = 'TAP AGAIN TO CANCEL FOR EVERYONE'; return; } L.net.cancel().catch(() => {}); };
-    const sb = el.querySelector('[data-a=start]'); if (sb) sb.onclick = () => { if (n >= 2) { sb.disabled = true; let course = 'resaca'; try { course = JSON.parse(localStorage.getItem('lsl-courses') || '{}')[L.room.code] || 'resaca'; } catch (e2) {} L.net.start({ skins: true, ctp: true, course }).catch(() => {}); } };
+    const sb = el.querySelector('[data-a=start]'); if (sb) sb.onclick = () => { if (n >= 2) { const gone = r.players.filter(p => !p.online && p.seat !== seat).map(p => p.name); if (r.mode === 'live' && gone.length && !sb.dataset.sure) { sb.dataset.sure = 1; sb.innerHTML = 'START ANYWAY<small>' + esc(gone.join(', ')) + (gone.length > 1 ? " aren't" : " isn't") + ' here: live mode plays their shots</small>'; return; } sb.disabled = true; let course = 'resaca'; try { course = JSON.parse(localStorage.getItem('lsl-courses') || '{}')[L.room.code] || 'resaca'; } catch (e2) {} L.net.start({ skins: true, ctp: true, course }).catch(() => {}); } };
   }
   function inviteUrl(code) { return location.origin + location.pathname.replace(/[^/]*$/, '') + '?join=' + code; } // ".../golf/?join=CODE" (trailing slash kept)
   function share(r, out) {

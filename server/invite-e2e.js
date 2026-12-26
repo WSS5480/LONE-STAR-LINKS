@@ -40,6 +40,15 @@ const LOG = []; let pass = 0, fail = 0; const T0 = Date.now(), ok = (c, m) => { 
   ok(room().seats.length === 2 && room().seats[1].name === 'Rick', 'in the app: the invite is accepted with no tap'); console.log((await txt(s2)).slice(0, 160)); ok(!s2.errs.length, 'no page errors ' + s2.errs.join('|')); await s2.context().close();
   const s3 = await phone(390, 844, url, ios('26.7') + "Object.defineProperty(navigator,'standalone',{get:()=>true});"); ok(await see(s3, /JOIN NIGHT GAME/) && room().seats.length === 2, 'in the app with no name yet: asks for the name first');
 
+  // JOINED IN THE BROWSER, THEN OPENED THE APP (Dec 25 2026, Alec): the app takes the same spot, in the lobby and after START
+  { const h = Net.ws('http://127.0.0.1:' + srv.port, { WebSocket: WSn }), k = await h.create({ name: 'Steve' }, { mode: 'live', title: 'Alec game' }), R = () => srv.rooms.live.get(k.code), web = () => Net.ws('http://127.0.0.1:' + srv.port, { WebSocket: WSn });
+    const b1 = web(); await b1.join(k.code, { name: 'Alec' });
+    const app = n => ios('26.7') + `Object.defineProperty(navigator,'standalone',{get:()=>true});localStorage.setItem('lsl-name','${n}');localStorage.setItem('lsl-push-asked','1');`;
+    const type = async p => { await p.click('[data-a=online]'); await p.click('[data-a=join]'); await p.fill('.codein', k.code); await p.click('#lobby [data-a=go]'); };
+    const p1 = await phone(390, 844, SITE + '/golf/?nopractice' + Q, app('alec ')); await type(p1); ok(await see(p1, /Alec is already in this game. Is that you/), 'app: Alec is already in, is that you?'); await p1.screenshot({ path: path.join(OUT, 'join-me.png') });
+    await p1.click('[data-a=me]'); ok(await see(p1, /still open in the browser/), 'browser still open: says to close it'); b1.close(); await w(200); await p1.click('[data-a=me]'); ok(await see(p1, /ALEC GAME/) && R().seats.length === 2 && !!R().seats[1].conn, 'lobby: same spot, not a second Alec'); await p1.context().close(); await w(300);
+    await h.start({ course: 'ranch18' }); await w(200); const p2 = await phone(390, 844, SITE + '/golf/?nopractice' + Q, app('Alec')); await type(p2); await see(p2, /Is that you/); await p2.click('[data-a=me]'); for (let i = 0; i < 50 && !R().seats[1].conn; i++) await w(200); ok(!!R().seats[1].conn && R().seats.length === 2, 'after START: he takes his spot in the app'); ok(!p2.errs.length, 'no page errors ' + p2.errs.join('|')); await p2.context().close();
+    const p3 = await phone(390, 844, SITE + '/golf/?nopractice' + Q, app('Zed')); await type(p3); ok(await see(p3, /Nobody new can join after START/), 'a stranger after START is told why'); await p3.context().close(); h.close(); }
   // INVITE by name: two who have played before; an alert, the waiting invite, one tap and in
   const rk = Net.ws('http://127.0.0.1:' + srv.port, { WebSocket: WSn }), old = await a.create({ name: 'Steve' }, { mode: 'anytime', title: 'Old game' }), atok = a.info.token, rj = await rk.join(old.code, { name: 'Rick' }), rtok = rk.info.token;
   rk.pushSub({ endpoint: 'https://push.example/rick', keys: { p256dh: 'x', auth: 'y' } }); await w(200); rk.close(); a.close();
