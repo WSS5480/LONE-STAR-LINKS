@@ -36,6 +36,7 @@ function pgStore(url) {
   const { Pool } = require('pg');
   const local = /localhost|127\.0\.0\.1/.test(url);
   const pool = new Pool({ connectionString: url, max: 5, ssl: local || /sslmode=disable/.test(url) ? false : { rejectUnauthorized: false } });
+  pool.on('error', e => console.error('db connection dropped:', e && e.message)); // an idle connection cut by the database must not stop the server
   return {
     kind: 'postgres',
     async init() {
@@ -63,7 +64,8 @@ function pgStore(url) {
     async getRoom(game, code) { const r = await pool.query('SELECT state FROM games_rooms WHERE game = $1 AND code = $2', [game, code]); return r.rows[0] ? r.rows[0].state : null; },
     async putRoom(game, code, data) {
       await pool.query(`INSERT INTO games_rooms (game, code, state, updated_at) VALUES ($1, $2, $3, now())
-        ON CONFLICT (game, code) DO UPDATE SET state = EXCLUDED.state, updated_at = now()`, [game, code, JSON.stringify(data)]);
+        ON CONFLICT (game, code) DO UPDATE SET state = EXCLUDED.state, updated_at = now()
+        WHERE COALESCE((games_rooms.state->'state'->>'shotNo')::int, -1) <= COALESCE((EXCLUDED.state->'state'->>'shotNo')::int, -1)`, [game, code, JSON.stringify(data)]); // never save an older game over a newer one (two servers overlap during a deploy)
     },
     async deleteRoom(game, code) { await pool.query('DELETE FROM games_rooms WHERE game = $1 AND code = $2', [game, code]); },
     async roomExists(game, code) { const r = await pool.query('SELECT 1 FROM games_rooms WHERE game = $1 AND code = $2', [game, code]); return r.rowCount > 0; },

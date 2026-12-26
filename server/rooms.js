@@ -64,6 +64,7 @@ function createRooms(cfg) {
   const loading = new Map();
   let chain = Promise.resolve();
   const later = (fn) => { chain = chain.then(fn).catch(e => console.error('store', e && e.message)); return chain; };
+  let pushes = Promise.resolve(); const laterPush = (fn) => { pushes = pushes.then(fn).catch(e => console.error('push', e && e.message)); return pushes; }; // alerts have their own line: a slow one must never hold up saving
 
   // ------------------------------------------------------------ helpers
   const err = (conn, code, msg) => { try { conn.send({ t: 'error', code, msg }); } catch (e) {} };
@@ -117,7 +118,7 @@ function createRooms(cfg) {
     const p = store.getRoom(GAME, code).then(d => {
       loading.delete(code); if (!d || expired(d)) return null; if (live.has(code)) return live.get(code);
       const room = Object.assign({ mode: 'live', title: 'Game ' + code }, d, { seats: d.seats.map(s => Object.assign({}, s, { conn: null })), updatedAt: now() });
-      if (room.phase === 'play') { if (room.mode === 'live') room.deadline = Math.min(room.deadline || Infinity, now() + T.awayMs); else room.deadline = null; }
+      if (room.phase === 'play') { room.deadline = null; } // the clock starts when somebody comes in (wake)
       live.set(code, room); return room;
     }, e => { loading.delete(code); throw e; });
     loading.set(code, p); return p;
@@ -130,23 +131,26 @@ function createRooms(cfg) {
     const at = seatOf(conn); conn.code = null; conn.seat = null; if (!at) return;
     const { room, seat } = at; room.seats[seat].conn = null; room.seats[seat].lastSeen = now(); paceOff(room, seat);
     if (room.phase === 'play' && room.mode === 'live' && room.state.turn === seat) room.deadline = Math.min(room.deadline || Infinity, now() + T.awayMs);
+    if (empty(room)) room.deadline = null; // nobody is in: a live game waits, it never plays itself (Dec 25 2026: a rematch played on with all three gone)
     presence(room);
   }
+  const empty = room => !room.seats.some(s => s.conn);
+  function wake(room) { if (room.phase === 'play' && room.mode === 'live' && room.deadline == null && room.state.turn >= 0) { const s = room.seats[room.state.turn], n = room.state.shotNo; if (s && s.conn) room.seenTurn = n; room.ext = 0; room.deadline = room.turnEnd = now() + (s && s.conn ? T.turnMs : Math.max(T.awayMs, Math.min(T.turnMs, 60e3))); if (s && !s.conn && now() - (s.lastSeen || 0) > 60e3) turnAlert(room, null); } } // first one back in: a minute for whoever is up to come back too
   function attach(room, seat, conn) {
     if (conn.code && conn.code !== room.code) detach(conn);
     const s = room.seats[seat];
     if (s.conn && s.conn !== conn) { send(s.conn, { t: 'error', code: 'replaced', msg: 'This seat was opened on another screen.' }); s.conn.code = null; s.conn.seat = null; }
-    const was = s.conn; s.conn = conn; s.lastSeen = now(); conn.code = room.code; conn.seat = seat; if (was !== conn) paceOn(room, seat);
+    const was = s.conn; s.conn = conn; s.lastSeen = now(); conn.code = room.code; conn.seat = seat; if (was !== conn) paceOn(room, seat); wake(room);
   }
   function setDeadline(room) {
-    if (room.phase !== 'play' || room.state.turn < 0 || room.mode !== 'live') { room.deadline = null; return; }
-    const s = room.seats[room.state.turn]; if (s && s.conn) room.seenTurn = room.state.shotNo; room.deadline = now() + (s && s.conn ? T.turnMs : T.awayMs);
+    if (room.phase !== 'play' || room.state.turn < 0 || room.mode !== 'live' || empty(room)) { room.deadline = null; return; }
+    const s = room.seats[room.state.turn]; if (s && s.conn) room.seenTurn = room.state.shotNo; room.ext = 0; room.deadline = room.turnEnd = now() + (s && s.conn ? T.turnMs : T.awayMs);
   }
   // ------------------------------------------------------------ push (turn alerts)
   function notify(room, seats, payload) {
     if (!pushSend) return;
     const data = Object.assign({ code: room.code, url: './?game=' + room.code, tag: (GAME === 'golf' ? 'lsl-' : GAME + '-') + room.code }, payload);
-    seats.forEach(seat => later(async () => {
+    seats.forEach(seat => laterPush(async () => {
       const subs = await store.listPush(GAME, room.code, seat);
       for (const sub of subs) {
         try { await pushSend(sub, data); }
@@ -159,7 +163,7 @@ function createRooms(cfg) {
   // ------------------------------------------------------------ actions
   async function create(conn, m) {
     detach(conn);
-    const code = await newCode();
+    const code = await newCode(); if (conn.dead) return;
     const name = cleanName(m.name, 0);
     const room = { game: GAME, code, title: clean(m.title, 24) || (name + "'s game").slice(0, 24), mode: m.mode === 'live' ? 'live' : 'anytime',
       phase: 'lobby', host: 0, seats: [], o: null, state: null, deadline: null, createdAt: now(), updatedAt: now(), touchedAt: now() };
@@ -169,8 +173,9 @@ function createRooms(cfg) {
     await persist(room); return room;
   }
   async function join(conn, m) {
-    const room = await getRoom(m.code);
+    const room = await getRoom(m.code); if (conn.dead) return;
     if (!room) return err(conn, 'nope', 'No game with that code.');
+    { const at = seatOf(conn); if (at && at.room === room && room.phase === 'lobby') { send(conn, { t: 'joined', code: room.code, seat: at.seat, token: room.seats[at.seat].token, room: view(room) }); return room; } } // a double tap: same seat, not a second player
     if (room.phase !== 'lobby') return err(conn, 'started', 'That game has already started.');
     if (room.seats.length >= MAX_PLAYERS) return err(conn, 'full', 'That game is full (' + MAX_PLAYERS + ' players).');
     detach(conn);
@@ -187,9 +192,10 @@ function createRooms(cfg) {
     if (!room) return err(conn, 'gone', 'That game has closed.');
     const seat = room.seats.findIndex(s => s.token && s.token === m.token);
     if (seat < 0) return err(conn, 'gone', 'Your seat in that game is gone.');
-    attach(room, seat, conn);
+    if (conn.dead) return; // hung up while the game was loading
+    attach(room, seat, conn); await autoLeft(room);
     if (room.phase === 'play' && asking(room) && !missing(room).length) { setMode(room, 'live', room.liveAsk.by); await persist(room); } // the last one asked for just came in
-    if (room.phase === 'play' && room.mode === 'live' && room.state.turn === seat) { const n = room.state.shotNo, first = room.seenTurn !== n; room.seenTurn = n; room.deadline = Math.max(room.deadline || 0, now() + (first ? T.turnMs : Math.min(T.turnMs, 30e3))); } // away when the turn came (playing another game): the full clock once, then 30 s for each return
+    if (room.phase === 'play' && room.mode === 'live' && room.state.turn === seat) { const n = room.state.shotNo, first = room.seenTurn !== n; room.seenTurn = n; if (first) room.turnEnd = now() + T.turnMs; room.ext = (room.ext || 0) + 1; room.deadline = Math.max(room.deadline || 0, room.turnEnd || 0, room.ext <= 4 ? now() + Math.min(T.turnMs, 30e3) : 0); } // away when the turn came (playing another game): the full clock once; a drop never takes away what was left of it, and at least 30 s (four times)
     send(conn, { t: 'joined', code: room.code, seat, token: room.seats[seat].token, room: view(room), resumed: true });
     if (room.phase !== 'lobby') send(conn, { t: 'sync', o: room.o, state: room.state, room: view(room) });
     if (room.phase === 'lobby' && room.prevOpts) send(conn, { t: 'rematchInfo', opts: room.prevOpts, prev: room.prev });
@@ -203,8 +209,15 @@ function createRooms(cfg) {
   async function rematch(conn) {
     const at = seatOf(conn); if (!at) return err(conn, 'nope', 'You are not in a game.');
     const { room, seat } = at; if (room.phase !== 'over') return err(conn, 'nope', 'That game is not finished yet.');
+    if (room.making) await room.making.catch(() => {}); // two taps at the same moment: one new game
     if (room.next && room.nextTok && room.nextTok[seat]) { const nr = await getRoom(room.next);
-      if (nr && nr.phase !== 'cancelled') return resume(conn, { code: nr.code, token: room.nextTok[seat] }); }
+      if (nr && nr.phase !== 'cancelled') return nr.phase === 'lobby' && !nr.seats.some(s => s.token === room.nextTok[seat]) ? rejoin(conn, room, seat, nr) : resume(conn, { code: nr.code, token: room.nextTok[seat] }); }
+    let made; room.making = new Promise(r => { made = r; });
+    try { return await makeRematch(conn, room, seat); } finally { room.making = null; made(); }
+  }
+  // tapped PLAY AGAIN, left that lobby, tapped again: a fresh seat
+  async function rejoin(conn, room, seat, nr) { const r = await join(conn, { code: nr.code, name: room.seats[seat].name, color: room.seats[seat].color }), at = seatOf(conn); if (at && at.room === nr) { room.nextTok[seat] = nr.seats[at.seat].token; persist(room); } return r; }
+  async function makeRematch(conn, room, seat) {
     const code = await newCode(), keep = room.seats.map((s0, i) => i).filter(i => !room.seats[i].left), tok = {};
     const nr = { game: GAME, code, title: room.title, mode: room.mode, phase: 'lobby', host: 0, seats: [], o: null, state: null, deadline: null, createdAt: now(), updatedAt: now(), touchedAt: now(),
       prev: room.code, prevOpts: room.o && room.o.opts ? room.o.opts : null };
@@ -360,7 +373,7 @@ function createRooms(cfg) {
     const at = seatOf(conn); if (!at) { send(conn, { t: 'left' }); return; }
     const { room, seat } = at; conn.code = null; conn.seat = null;
     if (room.phase === 'lobby') { removeSeat(room, seat); send(conn, { t: 'left' }); return; }
-    room.seats[seat].conn = null;
+    room.seats[seat].conn = null; if (empty(room)) room.deadline = null;
     if (room.phase === 'play') { room.seats[seat].left = true; if (asking(room) && !missing(room).length && room.seats.filter(x => !x.left).length > 1) setMode(room, 'live', room.liveAsk.by); presence(room); await persist(room); await autoLeft(room); }
     else { presence(room); persist(room); }
     send(conn, { t: 'left' });
@@ -374,10 +387,11 @@ function createRooms(cfg) {
     if (!room.seats.length) { live.delete(room.code); later(() => store.deleteRoom(GAME, room.code)); return; }
     room.seats.forEach((s, i) => { if (s.conn) s.conn.seat = i; });
     if (room.host === seat) room.host = 0; else if (room.host > seat) room.host--;
+    (room.wagers || []).forEach(w => { if (w.by === seat) w.by = room.host; else if (w.by > seat) w.by--; }); // wagers follow the seat numbers; the leaver's go to the host
     room.seats.forEach(s => send(s.conn, { t: 'room', room: view(room), you: s.conn ? s.conn.seat : null }));
     persist(room);
   }
-  function disconnect(conn) { const at = seatOf(conn); detach(conn); if (at) persist(at.room); }
+  function disconnect(conn) { if (conn.busy) conn.dead = true; /* hung up while a message of theirs is still being worked on */ const at = seatOf(conn); detach(conn); if (at) persist(at.room); }
   // My Games: verify each stored {code, token} by id; returns what a card needs
   async function status(conn, m) {
     const list = Array.isArray(m.games) ? m.games.slice(0, 30) : [];
@@ -422,6 +436,7 @@ function createRooms(cfg) {
   }
   async function handle(conn, m) {
     if (!m || typeof m !== 'object') return;
+    conn.busy = (conn.busy || 0) + 1;
     try {
       switch (m.t) {
         case 'create': return await create(conn, m);
@@ -445,7 +460,8 @@ function createRooms(cfg) {
         default: return err(conn, 'bad', 'Unknown message.');
       }
     } catch (e) { console.error('room error', e); err(conn, 'server', 'Server error.'); }
+    finally { conn.busy--; }
   }
-  return { game: GAME, setPeople: p => { people = p; }, peekRoom, handle, create, join, resume, reclaim, wager, mode, cancel, start, shot, leave, disconnect, status, peek, tick, flush: () => chain, live, T, view, getRoom, stats: () => ({ rooms: live.size, players: Array.from(live.values()).reduce((a, r) => a + r.seats.filter(s => s.conn).length, 0) }) };
+  return { game: GAME, setPeople: p => { people = p; }, peekRoom, handle, create, join, resume, reclaim, wager, mode, cancel, start, shot, leave, disconnect, status, peek, tick, flush: () => Promise.all([chain, pushes]), live, T, view, getRoom, stats: () => ({ rooms: live.size, players: Array.from(live.values()).reduce((a, r) => a + r.seats.filter(s => s.conn).length, 0) }) };
 }
 module.exports = { createRooms, GAME, MAX_PLAYERS, cleanGolf, autoGolf };

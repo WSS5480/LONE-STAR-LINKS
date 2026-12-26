@@ -88,6 +88,7 @@ function memoryDb() { const P = new Map(), L = [], cfg = {}, GS = new Map(), C =
 const cnum = r => r && Object.assign(r, { id: +r.id, player_id: +r.player_id, amount: +r.amount });
 function pgDb(url) { const { Pool } = require('pg'); const local = /localhost|127\.0\.0\.1/.test(url);
   const pool = new Pool({ connectionString: url, max: 3, ssl: local || /sslmode=disable/.test(url) ? false : { rejectUnauthorized: false } });
+  pool.on('error', e => console.error('db connection dropped:', e && e.message)); // an idle connection cut by the database must not stop the server
   const COLS = 'id, name, mode, phone, cashtag, ref_code, referred_by, balance, bought, cashed, credited, bet, won, skill_won, spins, created_at, last_at', num = r => r && Object.assign(r, { balance: +r.balance, bought: +r.bought, cashed: +r.cashed, credited: +r.credited || 0, bet: +r.bet, won: +r.won, skill_won: +r.skill_won });
   return { kind: 'postgres',
     async init() {

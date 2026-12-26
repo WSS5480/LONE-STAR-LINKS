@@ -35,7 +35,7 @@ async function startServer(o) {
   if (env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY && env.VAPID_SUBJECT) {
     pushKey = env.VAPID_PUBLIC_KEY;
     if (!pushSend) { const webpush = require('web-push'); webpush.setVapidDetails(env.VAPID_SUBJECT, env.VAPID_PUBLIC_KEY, env.VAPID_PRIVATE_KEY);
-      pushSend = (sub, payload) => webpush.sendNotification(sub, JSON.stringify(payload), { TTL: 3 * 24 * 3600, urgency: 'normal' }); }
+      pushSend = (sub, payload) => webpush.sendNotification(sub, JSON.stringify(payload), { TTL: 3 * 24 * 3600, urgency: 'normal', timeout: 8000 }); }
   } else if (!pushSend && store.kind === 'postgres') {
     // No VAPID settings: the server makes its own key pair once and keeps it in the database (games_config 'vapid'),
     // so no secret has to be typed into Render and the keys never change between deploys.
@@ -45,7 +45,7 @@ async function startServer(o) {
       if (!k || !k.publicKey || !k.privateKey) k = await store.setConfigOnce('vapid', webpush.generateVAPIDKeys());
       webpush.setVapidDetails(env.VAPID_SUBJECT || (allowed[0] || 'https://rio-showdown.onrender.com'), k.publicKey, k.privateKey);
       pushKey = k.publicKey;
-      pushSend = (sub, payload) => webpush.sendNotification(sub, JSON.stringify(payload), { TTL: 3 * 24 * 3600, urgency: 'normal' });
+      pushSend = (sub, payload) => webpush.sendNotification(sub, JSON.stringify(payload), { TTL: 3 * 24 * 3600, urgency: 'normal', timeout: 8000 });
     } catch (e) { console.error('push off:', e.message); pushKey = null; pushSend = null; }
   } else pushSend = o.pushSend || null;
   const rooms = createRooms(Object.assign({ Golf, Net, store, pushSend, log: env.DATABASE_URL ? t => console.log(t) : null, onOver: room => board.addOnline(room) }, o.rooms || {}));
@@ -86,6 +86,7 @@ async function startServer(o) {
       let m; try { m = JSON.parse(data); } catch (e) { return; }
       ws.rooms.handle(conn, m);
     });
+    ws.on('error', () => {}); // a bad or oversized frame closes that one phone; without a listener it took the whole server down
     ws.on('close', () => ws.rooms.disconnect(conn));
   });
   const beat = setInterval(() => wss.clients.forEach(ws => { if (!ws.isAlive) return ws.terminate(); ws.isAlive = false; try { ws.ping(); } catch (e) {} }), 30e3);
@@ -101,6 +102,6 @@ async function startServer(o) {
 }
 
 if (require.main === module) {
-  startServer().then(s => console.log('games server on :' + s.port + ' store=' + s.store.kind + ' origins=' + (process.env.ALLOWED_ORIGINS || '(any)')), e => { console.error(e); process.exit(1); });
+  startServer().then(s => { process.once('SIGTERM', () => { console.log('stopping: saving games'); Promise.race([s.close().catch(e => console.error('close', e.message)), new Promise(r => setTimeout(r, 8000))]).then(() => process.exit(0)); }); /* a deploy: drop the phones (they reconnect to the new server) and finish every save */ console.log('games server on :' + s.port + ' store=' + s.store.kind + ' origins=' + (process.env.ALLOWED_ORIGINS || '(any)')); }, e => { console.error(e); process.exit(1); });
 }
 module.exports = { startServer };

@@ -16,13 +16,25 @@ const inp = (s, x) => Object.assign({ club: G.suggestClub(s), aim: G.aimAtPin(s)
   // live: away (another game) when the turn comes: the full clock on the first return, 30 s after that (Dec 25 2026)
   { const { R, adv } = mk(); const a = conn(), b = conn(); await R.create(a, { name: 'A', mode: 'live' }); const code = a.last('joined').code; await R.join(b, { code, name: 'B' }); await R.handle(a, { t: 'mode', mode: 'live' }); await R.start(a, {});
     const room = R.live.get(code), t = room.state.turn, me = [a, b][t], tok = me.last('joined').token, left = () => me2.last('joined').room.turn.left; R.disconnect(me); adv(3e3);
-    let me2 = conn(); await R.resume(me2, { code, token: tok }); ok(left() <= 30e3, 'here when the turn came: a reopen gives at most what was left or 30 s (' + left() + ')');
+    let me2 = conn(); await R.resume(me2, { code, token: tok }); ok(left() === 57e3, 'here when the turn came: a reopen gives what was left (' + left() + ')');
     await R.shot(me2, { n: 0, input: inp(room.state) }); const t2 = room.state.turn; if (t2 !== t) { const o = [a, b][t2]; ok(room.deadline != null, 'clock running'); }
     // the other player walks away BEFORE a turn of theirs comes
     const { R: Q, adv: ad } = mk(); const c = conn(), d = conn(); await Q.create(c, { name: 'C' }); const k = c.last('joined').code; await Q.join(d, { code: k, name: 'D' }); await Q.handle(c, { t: 'mode', mode: 'live' }); const rm = Q.live.get(k), tk = [c.last('joined').token, d.last('joined').token];
     await Q.start(c, {}); const f = rm.state.turn, w = [c, d][1 - f]; Q.disconnect(w); await Q.shot([c, d][f], { n: 0, input: inp(rm.state) });
     if (rm.state.turn === 1 - f) { ad(5e3); const r1 = conn(); await Q.resume(r1, { code: k, token: tk[1 - f] }); ok(r1.last('joined').room.turn.left === 60e3, 'away when the turn came: the full clock on the first return (' + r1.last('joined').room.turn.left + ')');
       ad(50e3); Q.disconnect(r1); const r2 = conn(); await Q.resume(r2, { code: k, token: tk[1 - f] }); ok(r2.last('joined').room.turn.left === 30e3, 'the second return gives 30 s'); } else ok(false, 'turn did not pass'); }
+  // ---- Dec 25 2026 audit: clock after a drop, alerts vs saving, ghost seats, double taps, PLAY AGAIN, wagers, leavers
+  { const { R, adv, now } = mk(); const a = conn(), b = conn(); await R.create(a, { name: 'A', mode: 'live' }); const code = a.last('joined').code; await R.join(b, { code, name: 'B' }); await R.join(b, { code, name: 'B' }); const room = R.live.get(code);
+    ok(room.seats.length === 2, 'joining twice on one phone is one seat'); await R.start(a, {}); const t = room.state.turn, tok = room.seats[t].token; adv(5e3); let me = [a, b][t]; R.disconnect(me); adv(1e3); me = conn(); await R.resume(me, { code, token: tok });
+    ok(room.deadline - now() === 54e3, 'a one-second drop keeps the rest of the clock (' + (room.deadline - now()) + ')');
+    for (let i = 0; i < 12 && room.state.shotNo === 0; i++) { adv(15e3); await R.tick(); if (room.state.shotNo) break; R.disconnect(me); me = conn(); await R.resume(me, { code, token: tok }); } ok(room.state.shotNo === 1, 'reopening over and over cannot hold a turn forever');
+    const g = conn(), n0 = room.seats[t].conn; g.dead = true; await R.resume(g, { code, token: tok }); ok(room.seats[t].conn === n0, 'a phone that hung up while loading is not seated'); }
+  { const store = memoryStore(); const R = createRooms({ Golf: G, Net: N, store, pushSend: () => new Promise(() => {}) }); const a = conn(), b = conn(); await R.create(a, { name: 'A' }); const code = a.last('joined').code; await R.join(b, { code, name: 'B' }); await store.putPush('golf', code, 1, sub('slow')); await R.start(a, {}); await R.shot(a, { n: 0, input: inp(R.live.get(code).state) });
+    ok((await Promise.race([store.getRoom('golf', code).then(d => d.state.shotNo), new Promise(r => setTimeout(r, 500))])) === 1, 'an alert that never answers does not stop the game being saved'); }
+  { const { R } = mk(); const a = conn(), b = conn(), c = conn(); await R.create(a, { name: 'A' }); const code = a.last('joined').code; await R.join(b, { code, name: 'B' }); await R.join(c, { code, name: 'C' }); await R.handle(c, { t: 'wager', type: 'match', amt: 5 }); const room = R.live.get(code);
+    if ((room.wagers || []).length) { await R.leave(b); ok(room.wagers[0].by === 1 && room.seats[1].name === 'C', 'a wager stays with its player when someone leaves the lobby'); await R.join(b, { code, name: 'B' }); } else ok(false, 'wager not added');
+    await R.start(a, {}); room.state.over = true; room.phase = 'over'; await Promise.all([R.handle(a, { t: 'rematch' }), R.handle(b, { t: 'rematch' })]); ok(a.last('joined').code === b.last('joined').code && a.last('joined').code !== code, 'two PLAY AGAIN taps at once make one game');
+    const nc = a.last('joined').code, tokB = room.seats.find(s => s.name === 'B').token; await R.leave(b); await R.resume(b, { code, token: tokB }); await R.handle(b, { t: 'rematch' }); ok(b.last('joined').code === nc && R.live.get(nc).seats.filter(s => s.name === 'B').length === 1, 'left the new lobby, tapped PLAY AGAIN again: back in'); }
   // ---- create / join / full / colours / names
   { const { R, store } = mk(); const a = conn(), b = conn(), c = conn(), d = conn(), e = conn();
     await R.create(a, { name: 'Steve', color: '#ffd23f' }); const j = a.last('joined');
@@ -98,8 +110,11 @@ const inp = (s, x) => Object.assign({ club: G.suggestClub(s), aim: G.aimAtPin(s)
     if (idleSeat === 0) { adv(59e3); await R.tick(); ok(R.live.get(code).state.shotNo === before, 'online player gets the full turn time'); adv(2e3); await R.tick(); ok(R.live.get(code).state.shotNo === before + 1, 'idle online player auto-plays after turnMs'); }
     else { adv(11e3); await R.tick(); ok(R.live.get(code).state.shotNo === before + 1, 'away player auto-plays again'); }
     // a whole match finishes with nobody touching it (timeouts never freeze it)
-    R.disconnect(a); for (let i = 0; i < 400 && R.live.get(code) && R.live.get(code).phase === 'play'; i++) { adv(11e3); await R.tick(); }
-    const room = R.live.get(code); ok(room && room.phase === 'over' && room.state.over, 'all-away match still runs to the end');
+    // everybody gone: the game waits (it used to play itself); one player back in starts the clock again and the match can finish
+    R.disconnect(a); { const n0 = R.live.get(code).state.shotNo; for (let i = 0; i < 6; i++) { adv(11e3); await R.tick(); } ok(R.live.get(code).state.shotNo === n0 && R.live.get(code).deadline == null, 'nobody in: a live game waits');
+      const a9 = conn(); await R.resume(a9, { code, token: a.last('joined').token }); ok(a9.last('joined').room.turn.left >= 30e3, 'first one back: time for the others to come back too'); }
+    for (let i = 0; i < 400 && R.live.get(code) && R.live.get(code).phase === 'play'; i++) { adv(61e3); await R.tick(); }
+    const room = R.live.get(code); ok(room && room.phase === 'over' && room.state.over, 'with one player in, the match still runs to the end');
     await R.flush();
     ok(overs.length === 1 && overs[0] === code, 'a finished game is handed to the course board once (Dec 20 2026)');
   }
@@ -127,7 +142,7 @@ const inp = (s, x) => Object.assign({ club: G.suggestClub(s), aim: G.aimAtPin(s)
     if (ask === 'padre') { await R.shot(a, { n: 0, input: { p: 0, club: 'DR', aim: 0.02, power: 0.9, path: 0, type: 'normal', seed: 'pd1' } }); ok(b.last('shot') && b.last('shot').state.balls[0].strokes === 1 && b.last('shot').state.holes[0] === 9, 'Padre Dunes room plays its first tee shot'); } }
   // ---- results table + cleanup
   { const { R, store, adv } = mk(); const a = conn(), b = conn(); await R.create(a, { name: 'A', mode: 'live' }); const code = a.last('joined').code; await R.join(b, { code, name: 'B' }); await R.start(a, {});
-    R.disconnect(a); R.disconnect(b); for (let i = 0; i < 400 && R.live.get(code).phase === 'play'; i++) { adv(11e3); await R.tick(); }
+    R.disconnect(b); for (let i = 0; i < 400 && R.live.get(code).phase === 'play'; i++) { adv(61e3); await R.tick(); } R.disconnect(a);
     await R.flush(); ok(store._results.length === 1 && store._results[0].match.log.length > 0, 'finished match saved to games_results');
     adv(6 * 60e3); await R.tick(); await R.flush(); ok(!R.live.get(code) && (await store.roomExists('golf', code)), 'finished room leaves memory but stays stored (My Games shows Finished)');
     await store.putRoom('golf', 'OLDX', { x: 1 }); store._rooms.get('golf:OLDX').at -= 15 * 24 * 3600e3;
