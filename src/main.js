@@ -1006,6 +1006,7 @@ function onlineTurn() {
   A.mode = 'wait'; U.hud.classList.add('hide'); U.tip(null); U.show(null); placeForTurn(); watchCam(); camera.position.copy(cam.pos); camera.lookAt(cam.look); { const b = ballPos(); world.setBall(b.x, b.y, b.z, camera); } lobby.wait(s.turn);
   pumpNet();
 }
+function lateNote() { let e = document.getElementById('lateNote'); if (!e) { e = document.createElement('div'); e.id = 'lateNote'; e.setAttribute('role', 'status'); e.style.cssText = 'position:absolute;left:50%;transform:translateX(-50%);top:24%;z-index:30;background:#10261acc;color:#ffd23f;font:700 17px/1.3 system-ui,sans-serif;padding:10px 16px;border-radius:12px;text-align:center;width:max-content;max-width:80%;pointer-events:none'; U.root.appendChild(e); } e.textContent = 'TIME RAN OUT: the clock hit this one for you'; e.hidden = false; clearTimeout(lateNote.t); lateNote.t = setTimeout(() => { e.hidden = true; }, 4500); }
 function netShot(m) {
   const O = A.online; if (!O) return;
   if (m.from === O.seat && !m.auto) { // echo of my own shot: the server's state is the truth
@@ -1014,7 +1015,8 @@ function netShot(m) {
     else if (A.s.shotNo === m.state.shotNo) A.s = m.state;
     return;
   }
-  O.q.push(m); pumpNet();
+  const late = m.auto && m.from === O.seat; if (late && A.mode === 'swing') resetSwing(); // the clock played my shot while my thumb was rolling: show that shot, don't let me hit one that can't count (Dec 25 2026)
+  O.q.push(m); pumpNet(); if (late) lateNote();
 }
 function pumpNet() {
   const O = A.online; if (!O || !O.q.length || !(A.mode === 'wait' || A.mode === 'aim')) return;
@@ -1202,6 +1204,7 @@ window.__golf = {
   q: () => A.q, fps: () => fpsAcc.v, start: cfg => startMatch(cfg), // captures: start a match directly (cfg.holes = a subset)
   q: () => A.q, fps: () => fpsAcc.v,
   final: () => final(), // tests: show the final card for the current (finished) round
+  onlineStart: (m, net) => onlineStart(m, net), // tests: a match with a stand-in connection
   shoot: inp => shoot(Object.assign({}, inp)), // captures: fire a planned shot straight into the real impact/playback path
   check(on) { A.checkOn = on; A.checkLog = A.checkLog || []; }, checkLog: () => ({ n: A.checkN || 0, max: A.checkMax || 0, fails: A.checkLog || [], addrN: A.addrN || 0, addrMin: A.addrMin == null ? null : A.addrMin, canN: A.canN || 0 })
 };

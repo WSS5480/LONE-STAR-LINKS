@@ -140,7 +140,7 @@ function createRooms(cfg) {
   }
   function setDeadline(room) {
     if (room.phase !== 'play' || room.state.turn < 0 || room.mode !== 'live') { room.deadline = null; return; }
-    const s = room.seats[room.state.turn]; room.deadline = now() + (s && s.conn ? T.turnMs : T.awayMs);
+    const s = room.seats[room.state.turn]; if (s && s.conn) room.seenTurn = room.state.shotNo; room.deadline = now() + (s && s.conn ? T.turnMs : T.awayMs);
   }
   // ------------------------------------------------------------ push (turn alerts)
   function notify(room, seats, payload) {
@@ -189,7 +189,7 @@ function createRooms(cfg) {
     if (seat < 0) return err(conn, 'gone', 'Your seat in that game is gone.');
     attach(room, seat, conn);
     if (room.phase === 'play' && asking(room) && !missing(room).length) { setMode(room, 'live', room.liveAsk.by); await persist(room); } // the last one asked for just came in
-    if (room.phase === 'play' && room.mode === 'live' && room.state.turn === seat) room.deadline = Math.max(room.deadline || 0, now() + Math.min(T.turnMs, 30e3));
+    if (room.phase === 'play' && room.mode === 'live' && room.state.turn === seat) { const n = room.state.shotNo, first = room.seenTurn !== n; room.seenTurn = n; room.deadline = Math.max(room.deadline || 0, now() + (first ? T.turnMs : Math.min(T.turnMs, 30e3))); } // away when the turn came (playing another game): the full clock once, then 30 s for each return
     send(conn, { t: 'joined', code: room.code, seat, token: room.seats[seat].token, room: view(room), resumed: true });
     if (room.phase !== 'lobby') send(conn, { t: 'sync', o: room.o, state: room.state, room: view(room) });
     if (room.phase === 'lobby' && room.prevOpts) send(conn, { t: 'rematchInfo', opts: room.prevOpts, prev: room.prev });

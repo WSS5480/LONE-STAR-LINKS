@@ -1843,8 +1843,9 @@
     return angleOf(10 * (0.7 * ax / al + 0.3 * bx / bl), 10 * (0.7 * ay / al + 0.3 * by / bl)); // unit vector x10: angleOf ignores moves under 5 px
   }
   function fwdAngle(dx, dy, vx, vy) { var l = Math.hypot(dx, dy); if (l < 5) return 0; var ux = dx / l, uy = dy / l, vl = Math.hypot(vx || 0, vy || 0); if (vl > 1e-6) { ux = 0.5 * ux + 0.5 * vx / vl; uy = 0.5 * uy + 0.5 * vy / vl; } return angleOf(ux * 10, uy * 10); }
+  // Dec 25 2026 (Steve: "It went left, and I didn't think I hit it left"): the first 8 degrees of tilt are straight (was 4) and the curve starts gently; full hook / slice at 28 (was 26)
   function angleShot(ba, fa) {
-    var k = function (a) { var m = Math.abs(a || 0); return m <= 4 ? 0 : Math.sign(a) * Math.min(1, (m - 4) / 22); }, B = k(ba), F = k(fa), curve = (F + B) * 0.75, start = (F - B) * 0.035;
+    var k = function (a) { var m = Math.abs(a || 0); var t = Math.min(1, Math.max(0, (m - 8) / 20)); return t && Math.sign(a) * t * (0.6 + 0.4 * t); }, B = k(ba), F = k(fa), curve = (F + B) * 0.75, start = (F - B) * 0.035;
     var nm = Math.abs(curve) < 0.08 ? (Math.abs(start) < 0.012 ? 'Straight' : start > 0 ? 'Push' : 'Pull') : (Math.abs(start) >= 0.02 ? (start > 0 ? 'Push ' : 'Pull ') : '') + (curve > 0 ? (curve > 0.6 ? 'slice' : 'fade') : (curve < -0.6 ? 'hook' : 'draw'));
     nm = nm.charAt(0).toUpperCase() + nm.slice(1);
     return { path: curve, aimOff: start, name: nm, B: B, F: F };

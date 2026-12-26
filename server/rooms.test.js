@@ -13,6 +13,16 @@ const sub = (ep) => ({ endpoint: 'https://push.example/' + ep, keys: { p256dh: '
 const inp = (s, x) => Object.assign({ club: G.suggestClub(s), aim: G.aimAtPin(s), power: 0.85, path: 0, type: 'normal', seed: 'k' + s.shotNo }, x || {});
 
 (async () => {
+  // live: away (another game) when the turn comes: the full clock on the first return, 30 s after that (Dec 25 2026)
+  { const { R, adv } = mk(); const a = conn(), b = conn(); await R.create(a, { name: 'A', mode: 'live' }); const code = a.last('joined').code; await R.join(b, { code, name: 'B' }); await R.handle(a, { t: 'mode', mode: 'live' }); await R.start(a, {});
+    const room = R.live.get(code), t = room.state.turn, me = [a, b][t], tok = me.last('joined').token, left = () => me2.last('joined').room.turn.left; R.disconnect(me); adv(3e3);
+    let me2 = conn(); await R.resume(me2, { code, token: tok }); ok(left() <= 30e3, 'here when the turn came: a reopen gives at most what was left or 30 s (' + left() + ')');
+    await R.shot(me2, { n: 0, input: inp(room.state) }); const t2 = room.state.turn; if (t2 !== t) { const o = [a, b][t2]; ok(room.deadline != null, 'clock running'); }
+    // the other player walks away BEFORE a turn of theirs comes
+    const { R: Q, adv: ad } = mk(); const c = conn(), d = conn(); await Q.create(c, { name: 'C' }); const k = c.last('joined').code; await Q.join(d, { code: k, name: 'D' }); await Q.handle(c, { t: 'mode', mode: 'live' }); const rm = Q.live.get(k), tk = [c.last('joined').token, d.last('joined').token];
+    await Q.start(c, {}); const f = rm.state.turn, w = [c, d][1 - f]; Q.disconnect(w); await Q.shot([c, d][f], { n: 0, input: inp(rm.state) });
+    if (rm.state.turn === 1 - f) { ad(5e3); const r1 = conn(); await Q.resume(r1, { code: k, token: tk[1 - f] }); ok(r1.last('joined').room.turn.left === 60e3, 'away when the turn came: the full clock on the first return (' + r1.last('joined').room.turn.left + ')');
+      ad(50e3); Q.disconnect(r1); const r2 = conn(); await Q.resume(r2, { code: k, token: tk[1 - f] }); ok(r2.last('joined').room.turn.left === 30e3, 'the second return gives 30 s'); } else ok(false, 'turn did not pass'); }
   // ---- create / join / full / colours / names
   { const { R, store } = mk(); const a = conn(), b = conn(), c = conn(), d = conn(), e = conn();
     await R.create(a, { name: 'Steve', color: '#ffd23f' }); const j = a.last('joined');
