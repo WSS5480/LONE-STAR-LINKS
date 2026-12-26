@@ -125,6 +125,7 @@
       call: function (m) { return (sock ? Promise.resolve() : open()).then(function () { return new Promise(function (ok, bad) { var id = ++callN; m.id = id; calls[id] = ok; tx(m); setTimeout(function () { if (calls[id]) { delete calls[id]; bad(new Error('timeout')); } }, o.timeout || 8000); }); }); },
       status: function (games) { return api.call({ t: 'status', games: games }).then(function (m) { return m.games; }); },
       invite: function (refs) { return api.call({ t: 'invite', refs: refs }); }, // refs: [{code, token, seat}] of games we shared -> {ok, n: phones alerted}
+      inviteTo: function (id, pt) { return api.call({ t: 'invite', to: id, pt: pt }); }, // a signed-up player, by account
       peek: function (code) { return api.call({ t: 'peek', code: code }); },
       pushSub: function (sub) { return tx({ t: 'push', sub: sub }); },
       // LEAVE GAME (gives up the seat) but keeps the socket for the other games

@@ -74,7 +74,7 @@ function pgStore(url) {
     async cleanup(maxAgeMs) {
       const age = maxAgeMs || ROOM_TTL_H * 3600e3;
       const r = await pool.query("DELETE FROM games_rooms WHERE updated_at < now() - ($1::double precision * interval '1 millisecond')", [age]);
-      await pool.query("DELETE FROM games_push WHERE updated_at < now() - ($1::double precision * interval '1 millisecond')", [age]);
+      await pool.query("DELETE FROM games_push WHERE updated_at < now() - ($1::double precision * interval '1 millisecond') AND (game <> 'golf-acct' OR updated_at < now() - interval '180 days')", [age]);
       return r.rowCount;
     },
     async putPush(game, code, seat, sub) {

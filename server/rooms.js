@@ -218,18 +218,27 @@ function createRooms(cfg) {
   // INVITE someone you've played with (Dec 25 2026, Steve: a link opens the browser, "needs to only open on the app. And accept the game"): an alert is
   // the one thing that opens a home-screen app on an iPhone. refs = games you both sit in (your token proves it). The invite also waits in
   // that player's My Games (from.inv), so it is there with alerts off too.
+  let people = null; // people.js: signed-in golf profiles
   async function invite(conn, m) {
     const no = msg => send(conn, { t: 'invited', id: m.id, ok: false, msg }), at = seatOf(conn); if (!at) return no('Open the game first.');
     const { room, seat } = at; if (room.phase !== 'lobby') return no('That game has already started.');
     room.invN = (room.invN || 0) + 1; if (room.invN > 24) return no('That is a lot of invites — send the link instead.');
     const by = room.seats[seat].name, seen = new Set(); let n = 0, found = 0;
+    const alert = async (list, drop) => { for (const sub of list) { if (seen.has(sub.endpoint) || !pushSend) continue; seen.add(sub.endpoint);
+      try { await pushSend(sub, { code: room.code, url: './?join=' + room.code + '&yes=1', tag: (GAME === 'golf' ? 'lsl-' : GAME + '-') + room.code, kind: 'invite', title: room.title, body: by + ' wants to play — tap to join' }); n++; }
+      catch (e) { const sc = e && e.statusCode; if (sc === 404 || sc === 410) await drop(sub.endpoint); else console.error('push', sc || (e && e.message)); } } };
+    if (m.to != null) { // a signed-up player by account: every phone of theirs that has alerts on, for the account or for any of their games
+      if (!people) return no('Not here.'); const k = 'x' + m.to; room.invTo = room.invTo || {}; if ((room.invTo[k] = (room.invTo[k] || 0) + 1) > 3) return no('Already asked 3 times');
+      const T = await people.target(m.pt, m.to); if (!T.ok) return no(T.msg); await people.leave(T.id, { code: room.code, title: room.title, by });
+      await alert(await people.subs(T.id), ep => people.dropSub(T.id, ep));
+      for (const g of T.games) { const d = await peekRoom(g.code).catch(() => null), t = d ? d.seats.findIndex(s => s.token && s.token === g.token) : -1; if (t >= 0) await alert(await store.listPush(GAME, d.code, t), ep => store.deletePush(GAME, d.code, t, ep)); }
+      return send(conn, { t: 'invited', id: m.id, ok: true, n });
+    }
     for (const r of (Array.isArray(m.refs) ? m.refs : []).slice(0, 6)) {
       const from = await getRoom(r && r.code), t = Number(r && r.seat); if (!from || from.code === room.code || !from.seats.some(s => s.token && s.token === r.token)) continue;
       const who = from.seats[t]; if (!Number.isInteger(t) || !who || who.token === r.token) continue; found++;
       from.inv = (from.inv || []).filter(x => !(x.seat === t && x.code === room.code)).slice(-11); from.inv.push({ seat: t, code: room.code, title: room.title, by, at: now() }); await persist(from);
-      for (const sub of await store.listPush(GAME, from.code, t)) { if (seen.has(sub.endpoint) || !pushSend) continue; seen.add(sub.endpoint);
-        try { await pushSend(sub, { code: room.code, url: './?join=' + room.code + '&yes=1', tag: (GAME === 'golf' ? 'lsl-' : GAME + '-') + room.code, kind: 'invite', title: room.title, body: by + ' wants to play — tap to join' }); n++; }
-        catch (e) { const sc = e && e.statusCode; if (sc === 404 || sc === 410) await store.deletePush(GAME, from.code, t, sub.endpoint); } }
+      await alert(await store.listPush(GAME, from.code, t), ep => store.deletePush(GAME, from.code, t, ep));
     }
     send(conn, { t: 'invited', id: m.id, ok: !!found, n, msg: found ? '' : 'That game is gone — send the link instead.' });
   }
@@ -437,6 +446,6 @@ function createRooms(cfg) {
       }
     } catch (e) { console.error('room error', e); err(conn, 'server', 'Server error.'); }
   }
-  return { game: GAME, handle, create, join, resume, reclaim, wager, mode, cancel, start, shot, leave, disconnect, status, peek, tick, flush: () => chain, live, T, view, getRoom, stats: () => ({ rooms: live.size, players: Array.from(live.values()).reduce((a, r) => a + r.seats.filter(s => s.conn).length, 0) }) };
+  return { game: GAME, setPeople: p => { people = p; }, peekRoom, handle, create, join, resume, reclaim, wager, mode, cancel, start, shot, leave, disconnect, status, peek, tick, flush: () => chain, live, T, view, getRoom, stats: () => ({ rooms: live.size, players: Array.from(live.values()).reduce((a, r) => a + r.seats.filter(s => s.conn).length, 0) }) };
 }
 module.exports = { createRooms, GAME, MAX_PLAYERS, cleanGolf, autoGolf };

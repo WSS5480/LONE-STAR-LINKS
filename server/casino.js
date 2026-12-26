@@ -68,6 +68,7 @@ function memoryDb() { const P = new Map(), L = [], cfg = {}, GS = new Map(), C =
     async refStats(id) { let n = 0; for (const p of P.values()) if (p.referred_by === id) n++; const e = L.filter(x => x.player_id === id && x.kind === 'referral-bonus').reduce((a, x) => a + x.amount, 0); return { joined: n, earned: e }; },
     async getFire(id) { return FS.get(id) || null; }, async setFire(id, st) { FS.set(id, st); },
     async getGst(id, g) { return FS.get(g + ':' + id) || null; }, async setGst(id, g, st) { FS.set(g + ':' + id, st); },
+    async golfPeople(n) { return [...P.values()].map(p => ({ p, s: FS.get('app:golf:' + p.id) })).filter(x => x.s).map(x => ({ id: x.p.id, name: x.s.name || x.p.name, color: x.s.color, at: x.s.at, noInv: !!x.s.noInv })).sort((a, b) => (b.at || 0) - (a.at || 0)).slice(0, n); },
     async spinAdd(x) { const r = Object.assign({ id: SP.length + 1, skill_paid: 0, at: new Date() }, x); SP.push(r); return r.id; },
     async spinSkill(id, gain) { const r = SP.find(y => y.id === id); if (r) { r.skill_paid += gain; r.balance_after += gain; } },
     async playerSpins(pid, n) { return SP.filter(x => x.player_id === pid).slice(-n).reverse().map(x => ({ ...x })); },
@@ -130,6 +131,7 @@ function pgDb(url) { const { Pool } = require('pg'); const local = /localhost|12
     async getFire(id) { const r = await pool.query('SELECT st FROM casino_fire WHERE player_id = $1', [id]); return r.rows[0] ? r.rows[0].st : null; },
     async getGst(id, g) { const r = await pool.query('SELECT st FROM casino_gstate WHERE player_id = $1 AND game = $2', [id, g]); return r.rows[0] ? r.rows[0].st : null; },
     async setGst(id, g, st) { await pool.query('INSERT INTO casino_gstate (player_id, game, st) VALUES ($1,$2,$3) ON CONFLICT (player_id, game) DO UPDATE SET st = EXCLUDED.st', [id, g, JSON.stringify(st)]); },
+    async golfPeople(n) { const r = await pool.query(`SELECT p.id, COALESCE(NULLIF(g.st->>'name', ''), p.name) AS name, g.st->>'color' AS color, CASE WHEN g.st->>'at' ~ '^[0-9]{1,15}$' THEN (g.st->>'at')::bigint ELSE 0 END AS at, COALESCE(g.st->>'noInv', '') = 'true' AS noinv FROM casino_gstate g JOIN casino_players p ON p.id = g.player_id WHERE g.game = 'app:golf' ORDER BY 4 DESC LIMIT $1`, [n]); return r.rows.map(x => ({ id: Number(x.id), name: x.name, color: x.color, at: Number(x.at), noInv: x.noinv })); }, // golf invites (people.js): names only
     async pendGet(t) { const r = await pool.query('SELECT q FROM casino_pending WHERE t = $1', [t]); return r.rows[0] ? r.rows[0].q : null; },
     async pendSet(t, q) { await pool.query('INSERT INTO casino_pending (t, q) VALUES ($1, $2) ON CONFLICT (t) DO UPDATE SET q = EXCLUDED.q, at = now()', [t, JSON.stringify(q)]); },
     async pendDel(t) { await pool.query('DELETE FROM casino_pending WHERE t = $1', [t]); },
@@ -241,7 +243,7 @@ function createCasino(o) {
   const bad = (res, code, msg) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify({ error: msg })); };
   const body = req => new Promise(r => { let s = ''; req.on('data', d => { s += d; if (s.length > 4096) req.destroy(); }); req.on('end', () => { try { r(JSON.parse(s || '{}')); } catch (e) { r({}); } }); });
   const admin = req => key && crypto.timingSafeEqual(Buffer.from(String(req.headers['x-casino-key'] || '').padEnd(64).slice(0, 64)), Buffer.from(key.padEnd(64).slice(0, 64)));
-  return {
+  return { people: { get: t => db.get(t), getGst: (id, g) => db.getGst(id, g), setGst: (id, g, st) => db.setGst(id, g, st), golfPeople: n => db.golfPeople(n) },
     async init() { await db.init(); const c = await db.cfg(); if (c && c.rtp) settings = c; jp = seedPools(c && c.jp); jpc = seedPools(c && c.jpc); },
     // returns true when it handled the request
     async handle(req, res, u) {

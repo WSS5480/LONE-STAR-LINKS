@@ -64,12 +64,14 @@ export function createLobby(o) {
   const tombs = () => { try { const t = JSON.parse(localStorage.getItem('lsl-del') || '{}'); return { g: t.g || [], h: t.h || [] }; } catch (e) { return { g: [], h: [] }; } };
   function tomb(k, id) { const t = tombs(); if (!t[k].includes(id)) t[k].unshift(id); t[k] = t[k].slice(0, 300); try { localStorage.setItem('lsl-del', JSON.stringify(t)); } catch (e) {} profSoon(); }
   window.addEventListener('lsl-histdel', e => tomb('h', e.detail));
-  const profNow = () => { let list = []; try { list = JSON.parse(localStorage.getItem(GAMES) || '[]'); } catch (e) {} return { v: 1, name: me.name, color: me.color, games: list, history: histGet().slice(0, 150), del: tombs(), at: Date.now() }; };
+  const profNow = () => { let list = []; try { list = JSON.parse(localStorage.getItem(GAMES) || '[]'); } catch (e) {} return { v: 1, name: me.name, color: me.color, games: list, history: histGet().slice(0, 150), del: tombs(), noInv: noInv(), at: Date.now() }; };
+  const noInv = () => { try { return localStorage.getItem('lsl-noinv') === '1'; } catch (e) { return false; } };
+  const post = (u, b) => fetch(httpBase() + u, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) }).then(r => r.json());
   function profSoon() { if (!ptok() || profBusy) return; clearTimeout(profTimer); profTimer = setTimeout(profUp, 1500); }
   function profUp() { const t = ptok(); if (!t || !Net.serverUrl()) return Promise.resolve();
     return fetch(httpBase() + '/casino/profile', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ t, app: 'golf', profile: profNow() }) }).catch(() => {}); }
   function profMerge(pr) { if (!pr) return; profBusy = true;
-    try { if (pr.name) { me.name = pr.name; localStorage.setItem(NAME, me.name); } if (pr.color) { me.color = pr.color; localStorage.setItem(COLOR, me.color); }
+    try { if (pr.name) { me.name = pr.name; localStorage.setItem(NAME, me.name); } if (pr.color) { me.color = pr.color; localStorage.setItem(COLOR, me.color); } localStorage.setItem('lsl-noinv', pr.noInv ? '1' : '0');
       const T = tombs(); if (pr.del) { (pr.del.g || []).forEach(x => { if (!T.g.includes(x)) T.g.push(x); }); (pr.del.h || []).forEach(x => { if (!T.h.includes(x)) T.h.push(x); }); localStorage.setItem('lsl-del', JSON.stringify(T)); }
       let mine = []; try { mine = JSON.parse(localStorage.getItem(GAMES) || '[]'); } catch (e) {} const byG = new Map(); (pr.games || []).concat(mine).forEach(g => { if (g && g.code && !T.g.includes(g.code)) { const x = byG.get(g.code); if (!x || (g.at || 0) > (x.at || 0)) byG.set(g.code, g); } });
       localStorage.setItem(GAMES, JSON.stringify([...byG.values()].sort((a, b) => (b.at || 0) - (a.at || 0)).slice(0, 30)));
@@ -81,9 +83,11 @@ export function createLobby(o) {
   window.addEventListener('lsl-profile', profSoon);
   function profScreen(msg) { const t = ptok(), back = () => o.home();
     if (t) { let nm = ''; try { nm = localStorage.getItem('lsl-pname') || me.name; } catch (e) {}
-      const el = sheet(`<h2>YOUR PROFILE</h2><div class="tip1">Signed in as <b>${esc(nm)}</b></div><div class="note">Your name, ball colour, online games and games played are saved to your account. Sign in on any phone with the same phone number and PIN you use in Frontier Casino.</div><div class="msg">${esc(msg || '')}</div><button class="btn" data-a="sync">SAVE NOW</button><button class="btn alt" data-a="out">SIGN OUT ON THIS PHONE</button>`, back);
+      const el = sheet(`<h2>YOUR PROFILE</h2><div class="tip1">Signed in as <b>${esc(nm)}</b></div><div class="note">Your name, ball colour, online games and games played are saved to your account. Sign in on any phone with the same phone number and PIN you use in Frontier Casino.</div><div class="msg">${esc(msg || '')}</div><div class="msg2"></div><button class="btn alt" data-a="inv" style="height:44px;font-size:14px"></button>${pushable() && !iosBrowser() && Notification.permission !== 'granted' ? '<button class="btn alt" data-a="al" style="height:44px;font-size:14px">TURN ON ALERTS</button>' : ''}<button class="btn" data-a="sync">SAVE NOW</button><button class="btn alt" data-a="out">SIGN OUT ON THIS PHONE</button>`, back);
+      const iv = el.querySelector('[data-a=inv]'), lab = () => { iv.textContent = 'LET PLAYERS INVITE ME: ' + (noInv() ? 'OFF' : 'ON'); }; lab(); iv.onclick = () => { try { localStorage.setItem('lsl-noinv', noInv() ? '0' : '1'); } catch (e) {} lab(); profUp(); };
+      const al = el.querySelector('[data-a=al]'); if (al) al.onclick = () => Promise.resolve(Notification.requestPermission()).then(p => { if (p === 'granted') { al.remove(); subscribe(); el.querySelector('.msg').textContent = 'Alerts are on.'; } else el.querySelector('.msg').textContent = 'Alerts are blocked for this app in the phone settings.'; });
       el.querySelector('[data-a=sync]').onclick = () => profUp().then(() => { el.querySelector('.msg').textContent = 'Saved.'; });
-      el.querySelector('[data-a=out]').onclick = () => { profUp().then(() => { try { localStorage.removeItem(PT); localStorage.removeItem('lsl-pname'); } catch (e) {} back(); }); }; return; }
+      el.querySelector('[data-a=out]').onclick = () => { profUp().then(() => acctAlerts(false)).then(() => { try { localStorage.removeItem(PT); localStorage.removeItem('lsl-pname'); } catch (e) {} back(); }); }; return; }
     const el = sheet(`<h2>SIGN IN</h2><div class="tip1">Same phone number and PIN as Frontier Casino</div><div class="note">Saves your golf profile — name, ball colour, online games and games played — so it follows you to any phone.</div>
       <input class="nm" data-f="ph" inputmode="tel" maxlength="14" placeholder="Phone number" aria-label="Phone number"><input class="nm" data-f="pin" inputmode="numeric" type="password" maxlength="6" placeholder="PIN (4–6 digits)" aria-label="PIN">
       <div class="msg">${esc(msg || '')}</div><button class="btn" data-a="in">SIGN IN</button><button class="btn alt" data-a="new">NEW? MAKE A PROFILE</button>`, back);
@@ -149,7 +153,7 @@ export function createLobby(o) {
     if (g.turn === g.you) return 'Your turn · hole ' + g.hole + how;
     const p = g.players[g.turn]; return 'Waiting for ' + (p ? p.name : '…') + how;
   }
-  const invites = rows => { const seen = {}; return [].concat(...(rows || []).map(r => (r.ok && r.inv) || [])).filter(v => !entry(v.code) && !seen[v.code] && (seen[v.code] = 1)); };
+  const invites = rows => { const seen = {}; return (L.acctInv || []).concat(...(rows || []).map(r => (r.ok && r.inv) || [])).filter(v => !entry(v.code) && !seen[v.code] && (seen[v.code] = 1)); };
   const rank = g => !g.ok ? 5 : g.phase === 'play' && g.turn === g.you ? 0 : g.phase === 'lobby' ? 1 : g.phase === 'play' ? 2 : 3;
   function myGames(msg) {
     L.stage = 'games'; hideMatchBits();
@@ -171,7 +175,7 @@ export function createLobby(o) {
         GL.appendChild(c);
       });
     };
-    if (!list.length) return;
+    if (!list.length) { pullInv().then(() => { if (L.stage === 'games') draw([]); }); return; }
     const pending = list.map(g => ({ code: g.code, title: g.title, ok: true, checking: true, players: [] }));
     draw(pending);
     ensureNet().connect().then(() => L.net.status(list.map(g => ({ code: g.code, token: g.token })))).then(rows => {
@@ -250,6 +254,21 @@ export function createLobby(o) {
     draw(); if (L.palsAt && Date.now() - L.palsAt < 60e3) return; L.palsAt = Date.now(); const list = games().filter(g => g.code !== r.code); if (!list.length || !L.net) return;
     L.net.status(list.map(g => ({ code: g.code, token: g.token }))).then(rows => { L.pals = palsFrom(rows); const b2 = document.querySelector('#lobby .pals'); if (b2 && b2 !== box) palsBox(b2.closest('.sheet') || document); else draw(); }, () => { L.palsAt = 0; });
   }
+  // ANYONE WHO HAS SIGNED UP (Dec 25 2026, Steve): names from the golf profiles, newest players first; the same alert opens their app
+  const ago = at => { const d = Math.floor((Date.now() - (at || 0)) / 864e5); return !at ? '' : d < 1 ? 'Played today' : d === 1 ? 'Played yesterday' : 'Last here ' + new Date(at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }); };
+  function peopleScreen() {
+    const r = L.room, back = () => lobbyScreen(); if (!r) return myGames(); L.stage = 'people';
+    if (!ptok()) { const el = sheet('<h2>INVITE PLAYERS</h2><div class="tip1">Sign in to see everyone who has signed up</div><div class="note">Your game stays in My Games while you sign in.</div><button class="btn" data-a="in" style="margin-top:12px">SIGN IN</button>', back); el.querySelector('[data-a=in]').onclick = () => { exit(); o.home(); profScreen(); }; return; }
+    const el = sheet('<h2>INVITE PLAYERS</h2><div class="tip1">The alert opens their app and puts them in the game</div><input class="nm" data-f="q" maxlength="14" placeholder="Find a name" style="width:100%;box-sizing:border-box;height:46px;font-size:17px;font-weight:700;padding:0 14px;border-radius:12px;border:0;margin:10px 0 4px" aria-label="Find a name"><div class="msg">Loading…</div><div class="ppl" style="max-height:46vh;overflow-y:auto;-webkit-overflow-scrolling:touch"></div>', back);
+    const box = el.querySelector('.ppl'), q = el.querySelector('[data-f=q]'), msg = el.querySelector('.msg'); let all = [];
+    const draw = () => { const w = q.value.trim().toLowerCase(), hit = all.filter(p => !w || p.name.toLowerCase().includes(w)); box.innerHTML = ''; msg.textContent = !all.length ? 'Nobody else has signed up yet' : !hit.length ? 'No one by that name' : '';
+      hit.slice(0, 60).forEach(p => { const k = r.code + '#' + p.id, st = (L.asked || {})[k], c = $(`<div class="pcard"><span class="dot" style="background:${p.color};width:18px;height:18px"></span><div class="nm"><b>${esc(p.name)}</b><span>${esc(st || ago(p.at))}</span></div><button class="btn sm" data-to="${p.id}" style="width:auto;margin:0;padding:0 16px">${st ? 'AGAIN' : 'INVITE'}</button></div>`), b = c.querySelector('button');
+        const say = t => { (L.asked = L.asked || {})[k] = t; c.querySelector('.nm span').textContent = t; };
+        b.onclick = () => { b.disabled = true; L.net.inviteTo(p.id, ptok()).then(m => { b.disabled = false; b.textContent = 'AGAIN'; say(!m.ok ? m.msg : m.n ? 'Alert sent · one tap and they are in' : 'Alerts are off on their phone. It is waiting when they open the app'); }, () => { b.disabled = false; say("Couldn't send it — try again"); }); };
+        box.appendChild(c); }); if (hit.length > 60) box.appendChild($('<div class="note">Type a name to see more</div>')); };
+    q.oninput = draw; post('/golf/people', { t: ptok() }).then(j => { all = (j && j.people) || []; draw(); }, () => { msg.textContent = "Couldn't reach the server — try again"; });
+  }
+  function pullInv() { if (!ptok() || !Net.serverUrl()) return Promise.resolve(); return post('/golf/invites', { t: ptok() }).then(j => { L.acctInv = (j && j.inv) || []; }, () => {}); }
   function inviteScreen(code, yes) {
     code = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
     if (entry(code)) return enterGame(code);
@@ -325,7 +344,7 @@ export function createLobby(o) {
     const seat = mySeat(), host = r.players[r.host], amHost = seat === r.host, n = r.players.length;
     const instr = amHost ? (n < 2 ? 'Send the invite — waiting for players' : 'Tap START when everyone is in') : 'Waiting for ' + (host ? host.name : 'the host') + ' to start';
     const el = sheet(`<h2>${esc(String(r.title || 'Game').toUpperCase())}</h2><div class="code">Code <b>${esc(r.code)}</b> · ${n} of ${r.max} · ${r.mode === 'live' ? 'Play live' : 'Take turns anytime'}</div>
-      <button class="btn alt" data-a="share" style="height:44px;font-size:15px">SEND INVITE LINK</button><div class="share"></div>${r.phase === 'lobby' && n < r.max ? '<div class="pals"></div>' : ''}
+      <button class="btn alt" data-a="share" style="height:44px;font-size:15px">SEND INVITE LINK</button><div class="share"></div>${r.phase === 'lobby' && n < r.max ? '<button class="btn alt" data-a="ppl" style="height:44px;font-size:15px;margin-top:8px">INVITE PLAYERS WHO SIGNED UP</button><div class="pals"></div>' : ''}
       <div class="tip1" style="margin-top:8px">${esc(instr)}</div><div class="plist"></div>
       ${amHost ? `<button class="btn" data-a="start" ${n < 2 ? 'disabled style="opacity:0.45"' : ''}>START</button>` : ''}
       <button class="btn alt sm" data-a="type">GAME TYPE · ${r.mode === 'live' ? 'LIVE' : 'ANYTIME'}</button>
@@ -333,7 +352,7 @@ export function createLobby(o) {
       ${amHost ? '<button class="btn alt sm" data-a="cancel">CANCEL GAME</button>' : '<button class="btn alt sm" data-a="quit">LEAVE GAME</button>'}`, () => myGames());
     const P = el.querySelector('.plist');
     r.players.forEach(p => P.appendChild($(`<div class="pcard"><span class="dot" style="background:${p.color};width:18px;height:18px"></span><div class="nm"><b>${esc(p.name)}${p.seat === r.host ? '<span class="tag">HOST</span>' : ''}</b><span>${p.seat === seat ? 'You' : 'Joined'}${p.online && p.seat !== seat ? ' · here now' : ''}</span></div></div>`)));
-    palsBox(el);
+    palsBox(el); { const b = el.querySelector('[data-a=ppl]'); if (b) b.onclick = () => peopleScreen(); }
     el.querySelector('[data-a=share]').onclick = () => share(r, el.querySelector('.share'));
     const qb = el.querySelector('[data-a=quit]'); if (qb) qb.onclick = () => { const code = r.code, t = r.title; L.net.leaveGame().then(() => { forgetGame(code); L.room = null; myGames('You left ' + (t || 'the game')); }); };
     el.querySelector('[data-a=type]').onclick = () => modeScreen(() => lobbyScreen());
@@ -384,9 +403,10 @@ export function createLobby(o) {
       if (!key || !pushable()) return;
       return navigator.serviceWorker.getRegistration().then(r => r || navigator.serviceWorker.register('sw.js')).then(() => navigator.serviceWorker.ready)
         .then(reg => reg.pushManager.getSubscription().then(s => s || reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(key) })))
-        .then(sub => { if (sub && L.net) L.net.pushSub(sub.toJSON()); });
+        .then(sub => { if (!sub) return; if (L.net && L.net.info.code) L.net.pushSub(sub.toJSON()); if (ptok()) post('/golf/alerts', { t: ptok(), sub: sub.toJSON() }).catch(() => {}); });
     }).catch(e => console.log('push subscribe failed', e && e.message));
   }
+  function acctAlerts(on) { if (on || !pushable()) return Promise.resolve(); const t = ptok(); return navigator.serviceWorker.getRegistration().then(r => r && r.pushManager.getSubscription()).then(s => s && post('/golf/alerts', { t, off: s.endpoint })).catch(() => {}); } // signed out: this phone stops getting that account's invites
   // permission already granted: store this phone's subscription for the seat it just opened (each game is its own seat)
   function autoPush() { if (pushable() && Notification.permission === 'granted') subscribe(); }
   // ---------------------------------------------------------------- transport glue
@@ -481,8 +501,9 @@ export function createLobby(o) {
   }
   let pulled = false;
   function badge() { profButton(); if (!pulled && ptok()) { pulled = true; profPull().then(j => { if (j) { const b = document.getElementById('profBtn'); if (b) { b.remove(); profButton(); } badge(); } }); }
-    const list = games(); if (!list.length || !Net.serverUrl()) return;
-    ensureNet().connect().then(() => L.net.status(list.map(g => ({ code: g.code, token: g.token })))).then(setBadge, () => {});
+    if (!Net.serverUrl()) return; if (ptok() && !L.acctSub) { L.acctSub = true; autoPush(); }
+    const list = games(), inv = pullInv(); if (!list.length) return void inv.then(() => { if ((L.acctInv || []).length) setBadge([]); });
+    inv.then(() => ensureNet().connect()).then(() => L.net.status(list.map(g => ({ code: g.code, token: g.token })))).then(setBadge, () => {});
   }
   // deep links: ?join=CODE (invite) and ?game=CODE (notification tap); one go, then the URL is cleaned
   let booted = false;
