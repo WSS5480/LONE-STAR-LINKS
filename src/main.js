@@ -118,7 +118,9 @@ function addHowToButton() {
   box.appendChild(b);
 
 }
-function loadHole() { world.ballPx = groundPx(); world.loadHole(H(), A.s.h + 1); world.setPin(A.s.pin); world.showGrid(false); world.trailPush(false); }
+const holeKey = () => A.s.seed + ':' + A.s.h;
+function drawnHole() { if (A.worldH !== holeKey()) { loadHole(); } } // the server moved the match to another hole while a shot was on screen: draw that hole (Dec 25 2026, Steve: "Look where my ball is. Something broke")
+function loadHole() { A.worldH = holeKey(); world.ballPx = groundPx(); world.loadHole(H(), A.s.h + 1); world.setPin(A.s.pin); world.showGrid(false); world.trailPush(false); }
 function startMatch(cfg) {
   A.cfg = cfg; A.practice = false; A.lastP = -1;
   A.matchO = { players: cfg.players, seed: nextSeed(), opts: cfg.opts, course: cfg.course || 'main', holes: cfg.holes }; A.s = G.newMatch(A.matchO); A.histId = 'L-' + Date.now();
@@ -146,6 +148,7 @@ function endFlyover() { if (A.mode !== 'flyover') return; U.show(null); beginTur
 function beginTurn() {
   const s = A.s;
   if (s.over) return final();
+  drawnHole();
   if (A.online) return onlineTurn();
   if (!A.solo && s.turn !== A.lastP && !A.practice) {
     A.mode = 'handoff'; U.hud.classList.add('hide'); placeForTurn(); setAimCam(true);
@@ -1000,7 +1003,7 @@ function onlineStart(m, net, resync, cu) {
   if (newHole && !begun && !cu) { loadHole(); flyover(); } else if (newHole) { loadHole(); U.show(null); beginTurn(); } else beginTurn();
 }
 function onlineTurn() {
-  const O = A.online; if (takeSync() && A.s.over) return final();
+  const O = A.online; if (takeSync() && A.s.over) return final(); drawnHole();
   const s = A.s;
   if (s.turn === O.seat) { lobby.wait(null); aimStart(); pumpNet(); if (A.mode === 'aim') tell('ready to hit' + (HL.said ? '' : ' [1225h ' + (navigator.standalone ? 'app' : 'browser') + ']')); HL.said = 1; return; }
   A.mode = 'wait'; U.hud.classList.add('hide'); U.tip(null); U.show(null); placeForTurn(); watchCam(); camera.position.copy(cam.pos); camera.lookAt(cam.look); { const b = ballPos(); world.setBall(b.x, b.y, b.z, camera); } lobby.wait(s.turn);
@@ -1204,7 +1207,7 @@ window.__golf = {
   q: () => A.q, fps: () => fpsAcc.v, start: cfg => startMatch(cfg), // captures: start a match directly (cfg.holes = a subset)
   q: () => A.q, fps: () => fpsAcc.v,
   final: () => final(), // tests: show the final card for the current (finished) round
-  onlineStart: (m, net) => onlineStart(m, net), // tests: a match with a stand-in connection
+  onlineStart: (...a) => onlineStart(...a), // tests: a match with a stand-in connection
   shoot: inp => shoot(Object.assign({}, inp)), // captures: fire a planned shot straight into the real impact/playback path
   check(on) { A.checkOn = on; A.checkLog = A.checkLog || []; }, checkLog: () => ({ n: A.checkN || 0, max: A.checkMax || 0, fails: A.checkLog || [], addrN: A.addrN || 0, addrMin: A.addrMin == null ? null : A.addrMin, canN: A.canN || 0 })
 };
