@@ -122,6 +122,7 @@ const holeKey = () => A.s.seed + ':' + A.s.h;
 function drawnHole() { if (A.worldH !== holeKey()) { loadHole(); } } // the server moved the match to another hole while a shot was on screen: draw that hole (Dec 25 2026, Steve: "Look where my ball is. Something broke")
 function loadHole() { A.worldH = holeKey(); world.ballPx = groundPx(); world.loadHole(H(), A.s.h + 1); world.setPin(A.s.pin); world.showGrid(false); world.trailPush(false); }
 function startMatch(cfg) {
+  lobby.exit(); // still sitting in an online lobby? leave the line (the seat stays), or its START would wipe this round
   A.cfg = cfg; A.practice = false; A.lastP = -1;
   A.matchO = { players: cfg.players, seed: nextSeed(), opts: cfg.opts, course: cfg.course || 'main', holes: cfg.holes }; A.s = G.newMatch(A.matchO); A.histId = 'L-' + Date.now();
   A.solo = cfg.players.length === 1;
@@ -177,10 +178,22 @@ function placeGolfer(aim) {
   else golfer.setStance(null);
   golfer.place(V3(b.x, b.y, z), aim);
 }
+// Dec 25 2026 (audit; Steve's screenshot: 191 yds out, 5 wood, "38 YDS"): when a bank, a bunker lip or a tree stops the suggested club well short,
+// start on the club that really gets closest on this line. He can still change it.
+function clearClub(id, aim) {
+  const s = A.s, b = s.balls[s.turn], H1 = H(), d = G.distToPin(s, s.turn); if (id === 'PT' || H1.kind === 'putt' || b.lie === 'tee' || d < 60) return id;
+  try {
+    const look = c => { const x = G.predict(s, { club: c, aim, power: 1, path: 0, type: 'normal', coarse: true }); return { carry: x.carry, left: Math.hypot(H1.pin.x - x.rest.x, H1.pin.y - x.rest.y) + (x.out === 'water' || x.out === 'ob' ? 100 : 0) }; };
+    const q = look(id); if (q.carry >= d * 0.5) return id;
+    let best = { id, left: q.left - 15 }; const at = G.CLUBS.findIndex(c => c.id === id); // must be clearly better
+    for (let k = at + 1; k < G.CLUBS.length && !G.CLUBS[k].putter; k++) { const r = look(G.CLUBS[k].id); if (r.carry >= d * 0.35 && r.left < best.left) best /* a real flight, not a lucky skip off the lip */ = { id: G.CLUBS[k].id, left: r.left }; }
+    return best.id;
+  } catch (e) { return id; }
+}
 function placeForTurn() {
   lookReset();
   const s = A.s, b = ballPos(), p = s.players[s.turn];
-  A.club = G.suggestClub(s); A.type = 'normal'; A.spin = 'none'; A.aim = defaultAim();
+  A.club = G.suggestClub(s); A.type = 'normal'; A.spin = 'none'; A.aim = defaultAim(); if (!A.online || s.turn === A.online.seat) A.club = clearClub(A.club, A.aim);
   golfer.setColor(p.color); golfer.setClub(A.club); placeGolfer(A.aim); golfer.set(0); golfer.group.visible = true;
   world.setBall(b.x, b.y, b.z, camera, '#ffffff'); world.trailPush(false); world.updTrail(camera, 0);
 }
@@ -255,7 +268,7 @@ function flybyTick(dt) {
   cam.pos.copy(p); cam.tPos.copy(p); cam.look.copy(l); cam.tLook.copy(l); world.focus = l.clone();
   if (u >= 1) endFlyby();
 }
-function endFlyby() { const f = A.fb; if (!f) return; cam.pos.copy(f.pos); cam.tPos.copy(f.tPos); cam.look.copy(f.look); cam.tLook.copy(f.tLook); cam.k = f.k; cam.kl = f.kl; A.mode = f.from; A.fb = null; flyBtnShow(); }
+function endFlyby() { const f = A.fb; if (!f) return; cam.pos.copy(f.pos); cam.tPos.copy(f.tPos); cam.look.copy(f.look); cam.tLook.copy(f.tLook); cam.k = f.k; cam.kl = f.kl; A.mode = f.from; A.fb = null; flyBtnShow(); if (A.online) { if (A.online.sync) beginTurn(); else pumpNet(); } }
 window.addEventListener('pointerdown', e => { if (A.mode === 'flyby' && e.target !== flyBtn) { e.stopPropagation(); e.preventDefault(); endFlyby(); } }, true); // any tap skips straight back
 function puttHud() { const pc = A.s && A.s.cid === 'putt'; ['clubBox', 'wind', 'typeBtn'].forEach(id => { const e = document.getElementById(id); if (e) e.style.visibility = pc ? 'hidden' : ''; }); mapBtn.style.display = pc ? 'block' : 'none'; }
 function aimStart() {
@@ -442,7 +455,7 @@ function padDown(e) {
   padR = pad.getBoundingClientRect().width / 2; // one layout read, on touch-down only
   const t = evTime(e), P0 = { x: e.clientX, y: e.clientY, t };
   if (locked) { const L = A.lockBS; sw = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, pts: [P0], phase: 'fwd', locked: true, maxBack: L.maxBack, back: L.maxBack, bz: L.bz, ba: L.ba, fz: null, low: P0, fwd: P0, peak: 0, moved: 0 }; U.tip(null); return; }
-  sw = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, pts: [P0], bpts: [P0], phase: 'back', maxBack: 0, back: 0, bz: 0, fz: null, low: P0, fwd: null, peak: 0, moved: 0, pull: CTL === 'pull' };
+  sw = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, pts: [P0], bpts: [P0], phase: 'back', maxBack: 0, back: 0, bz: 0, fz: null, low: P0, fwd: null, peak: 0, moved: 0, pull: CTL === 'pull', left: (A.sweepN = (A.sweepN || 0) + (CTL === 'pull' ? 1 : 0)) % 2 === 0 };
   if (sw.pull) ARC.show(true, null);
   A.mode = 'swing'; A.gU = golfer.u || 0; U.tip(null); U.shotInfo(null); SFX.swingBack(); // (Dec 8 2026: start from where he stands; the last swing's value made him jump toward his previous backswing)
 }
@@ -488,7 +501,7 @@ function padUp(e) {
   if (!sw || e.pointerId !== sw.id) return;
   const cut = e.type === 'pointercancel'; // the phone took the touch away (a call, a swipe from the edge, an alert): never a shot
   if (cut && sw.pull) { sw = null; resetSwing(); return; }
-  if (sw.pull) { if (sw.armT && sw.back >= minBack()) { firePull(evTime(e)); return; } sw = null; resetSwing(); U.tip('Pull the ball down, then let go when the needle is in the green'); return; }
+  if (sw.pull) { const soft = LONG(A.club) && sw.back < 0.2; if (sw.armT && sw.back >= minBack() && !soft) { firePull(evTime(e)); return; } sw = null; resetSwing(); U.tip(soft ? 'Pull the ball down further to hit this club' : 'Pull the ball down, then let go when the needle is in the green'); return; }
   if (!cut && sw.phase === 'fwd' && (!sw.locked || sw.moved >= 6) && meant(sw.fwd.y - sw.y)) { fire(); return; }
   if (sw.locked) { sw = null; return; } // touched without rolling forward: the backswing stays set
   if (sw.maxBack > minBack()) { lockBackswing(sw.maxBack, sw.bz); A.lockBS.ba = sw.ba; sw = null; return; }
@@ -499,7 +512,7 @@ function padUp(e) {
 // to hit — where the needle is when you let go sets the line (green middle = straight, yellow = draw/fade, red = hook/slice).
 const PULL_K = 1.25; // a full pull = 1.25 x pad radius straight down (~105 px on a phone); further adds nothing
 const SWEEP_MS = 1500, SPAN_DEG = 40; // one sweep across and back; the needle reaches +/-40 deg (the ends of the arc)
-function needleAt(t) { if (!sw || !sw.armT) return 0; const ph = ((t - sw.armT) / SWEEP_MS + 0.25) % 1; return SPAN_DEG * (ph < 0.5 ? 4 * ph - 1 : 3 - 4 * ph); } // starts in the middle, heading right
+function needleAt(t) { if (!sw || !sw.armT) return 0; const ph = ((t - sw.armT) / SWEEP_MS + (sw.left ? 0.75 : 0.25)) % 1; return SPAN_DEG * (ph < 0.5 ? 4 * ph - 1 : 3 - 4 * ph); } // starts in the middle, heading right, next time left (a quick release used to miss right every time)
 function pullSample(x, y, t, r) {
   sw.back = clamp((y - sw.y0) / (r * PULL_K), 0, 1); sw.maxBack = sw.back; sw.last = { x, y, t }; // power is the pull you hold now (ease off to hit softer)
   // Dec 16 2026 (Steve: "Need to be able to move around these blocks with skill"): pull off to the side to curve it, like a slingshot —
@@ -553,7 +566,7 @@ function lockBackswing(maxBack, bz) {
   if (!seen || A.practice) U.tip('Now roll forward to hit');
   previewLocked();
 }
-function resetSwing() { if (CTL === 'pull') { ARC.hide(); pullBall(0); } A.lockBS = null; sw = null; A.mode = 'aim'; A.gU = 0; golfer.set(0); U.power(0); world.showShape(null); showLock(false); wheelZones(null, null); U.shotInfo(null); refreshAim(); }
+function resetSwing() { A.pending = null; if (CTL === 'pull') { ARC.hide(); pullBall(0); } A.lockBS = null; sw = null; A.mode = 'aim'; A.gU = 0; golfer.set(0); U.power(0); world.showShape(null); showLock(false); wheelZones(null, null); U.shotInfo(null); refreshAim(); }
 // stroke maths (pure; the scripted player and tests can call it)
 function strokeFrom(maxBack, bz, fz, peak, putt, r, ba, fa) {
   const ref = r * 0.0115 / TBS, z = !putt && ba != null && G.angleShot ? G.angleShot(ba, fa || 0) : G.zoneShot(bz, fz, putt); // Dec 16 2026: full swings shape by the stroke angles
@@ -566,7 +579,10 @@ function strokeFrom(maxBack, bz, fz, peak, putt, r, ba, fa) {
 function puttSc() { const h = H(), b = A.s.balls[A.s.turn]; return h.kind === 'putt' ? G.puttScaleP(G.puttRemain(h, b.x, b.y)) : G.puttScale(G.distToPin(A.s, A.s.turn)); }
 function puttPace(sv) { return sv < 0.6 ? 1 - 0.25 * Math.min(1, (0.6 - sv) / 0.45) : sv > 1.5 ? 1 + 0.25 * Math.min(1, (sv - 1.5) / 1.5) : 1; }
 function swingFrom(maxBack, dx, dy, ms, putt, r) { return strokeFrom(maxBack, 0, zoneOf(dx, dy), Math.hypot(dx, dy) / Math.max(16, ms), putt, r); }
+const LONG = c => c !== 'PT' && G.CLUB[c].i <= G.CLUB['5I'].i;
 function fire() {
+  // Dec 25 2026 (Alec's 35% driver: "it was an accident"): with a long club, a short roll back and straight into a flick doesn't fire; the backswing stays set, one more roll forward hits it
+  if (sw && !sw.locked && !sw.pull && LONG(A.club) && sw.maxBack < 0.4) { const mb = sw.maxBack, ba = sw.ba; lockBackswing(mb, sw.bz); A.lockBS.ba = ba; sw = null; U.tip(Math.round(mb * 100) + '% BACKSWING SET: roll forward to hit it, or RESET'); return; }
   const s0 = sw; if (!s0) return; const wv = s0.wv || winVel(s0.pts[s0.pts.length - 1].t); sw = null;
   const P = s0.pts, cur = P[P.length - 1], low = s0.fwd || s0.low;
   if (!s0.peak) { const o = P.length > 1 ? P[P.length - 2] : low; s0.peak = Math.hypot(cur.x - o.x, cur.y - o.y) / Math.max(16, cur.t - o.t); }
@@ -864,7 +880,8 @@ function settle() {
 function afterShot() {
   const r = A.res; U.announce(null); U.replayBtn(null);
   if (A.practice) { practiceNext(); return; }
-  A.s = A.nextS; takeSync();
+  const h0 = A.s.h; A.s = A.nextS;
+  if (takeSync()) { if (A.s.over) return final(); if (A.s.h > h0) { A.mode = 'holecard'; U.hud.classList.add('hide'); U.card(A.s, { hole: h0 }); return; } return beginTurn(); }
   if (r.holeDone) { A.mode = 'holecard'; U.hud.classList.add('hide'); if (A.s.over) return final(); U.card(A.s, { hole: A.s.h - 1 }); return; }
   if (r.penalty && r.drop) { // show the ball dropped, then carry on
     const b = r.drop; A.mode = 'drop'; A.dropT = 0; const z = G.heightAt(H(), b.x, b.y); world.setBall(b.x, b.y, z, camera); U.announce('DROP', r.out === 'water' ? 'Lies ' + (A.s.balls[r.player].strokes) + ' — taking relief by the water' : 'Stroke and distance', 0);
@@ -943,7 +960,7 @@ function final() {
   histSave(A.s); const bd = BOARD.afterRound(A.s);
   A.mode = 'final'; U.hud.classList.add('hide'); U.announce(null);
   const st = G.standings(A.s); SFX.applause(1.6); SFX.stinger(true);
-  U.card(A.s, { final: true, hole: A.s.holes.length - 1, board: bd }); U.root.querySelector('h2').textContent = A.s.players.length > 1 ? A.s.players[st[0].p].name.toUpperCase() + ' WINS' : 'FINAL · ' + (st[0].toPar === 0 ? 'EVEN PAR' : toPar(st[0].toPar));
+  U.card(A.s, { final: true, hole: A.s.holes.length - 1, board: bd }); U.root.querySelector('h2').textContent = A.s.players.length > 1 ? (st[0].toPar === st[1].toPar ? 'TIED AT ' + (st[0].toPar === 0 ? 'EVEN PAR' : toPar(st[0].toPar)) : A.s.players[st[0].p].name.toUpperCase() + ' WINS') : 'FINAL · ' + (st[0].toPar === 0 ? 'EVEN PAR' : toPar(st[0].toPar));
 }
 // ------------------------------------------------------------------ practice tee (first PLAY): one instruction at a time
 const PSTEPS = [
@@ -971,7 +988,7 @@ window.addEventListener('pointermove', e => { if (drag && A.practice) A.pAimed +
 
 // ------------------------------------------------------------------ online (lobby.js + Net.ws). The server runs golf.js and is the authority:
 // every shot comes back with the server's state, which replaces ours after the animation (snap to its resting spots).
-const lobby = createLobby({ U, G, Net: window.Net, state: () => A.s, mode: () => A.mode, home: () => { A.online = null; title(); }, go: (k) => go(k), start: (m, net, resync, cu) => onlineStart(m, net, resync, cu) });
+const lobby = createLobby({ U, G, Net: window.Net, state: () => A.s, mode: () => A.mode, home: () => { A.online = null; title(); }, go: (k) => go(k), card: () => U.card(A.s, { final: true, hole: A.s.holes.length - 1, board: BOARD.last }), start: (m, net, resync, cu) => onlineStart(m, net, resync, cu) });
 // cu (anytime games): {start, msgs} = the state before the shots this phone hasn't seen, and those shots to replay first
 // every shot so far, replayed from the match options + the shared shot list (identical on every phone): hole, player, club, what happened
 function gameLog() {
@@ -990,6 +1007,7 @@ function onlineStart(m, net, resync, cu) {
   if (!A.online || A.online.net !== net) { A.online = { net, q: [], sync: null }; if (!net._golf) { net._golf = true; net.onShot(x => netShot(x)); } }
   A.online.seat = net.info.seat; A.practice = false; A.solo = false; A.lastP = -1;
   A.cfg = { players: m.state.players, opts: m.state.opts }; if (m.o) A.matchO = m.o; // the game log replays the shared shot list from these options
+  if (resync && A.mode === 'swing' && A.s.seed === m.state.seed && m.state.shotNo > A.s.shotNo) resetSwing();
   const idle = ['wait', 'aim', 'title', 'boot'].includes(A.mode) || !A.s;
   if (resync && A.s && A.s.seed === m.state.seed) {
     if (m.pending && (A.s.shotNo > m.state.shotNo || (!idle && A.nextS && A.nextS.seed === m.state.seed && A.nextS.shotNo > m.state.shotNo))) { A.online.sync = null; return; } // my shot is on its way again (net.js): stay where we are
@@ -1013,7 +1031,7 @@ function lateNote() { let e = document.getElementById('lateNote'); if (!e) { e =
 function netShot(m) {
   const O = A.online; if (!O) return;
   if (m.from === O.seat && !m.auto) { // echo of my own shot: the server's state is the truth
-    if ((A.mode === 'wait' || A.mode === 'aim') && A.s.seed === m.state.seed && A.s.shotNo === m.n) { O.q.push(m); return pumpNet(); } // a shot this phone hasn't shown (the app was closed right after it)
+    if (!['downswing', 'flight', 'settle', 'replay'].includes(A.mode) && A.s.seed === m.state.seed && A.s.shotNo === m.n) { if (A.mode === 'swing') resetSwing(); O.q.push(m); return pumpNet(); } // a shot this phone hasn't shown (the app was closed right after it)
     if (A.nextS && A.nextS.shotNo === m.state.shotNo && A.s.shotNo === m.n) A.nextS = m.state;
     else if (A.s.shotNo === m.state.shotNo) A.s = m.state;
     return;

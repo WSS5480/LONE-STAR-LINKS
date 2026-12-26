@@ -43,10 +43,24 @@ function cleanGolf(G, s, inp) {
   if (typeof inp.spin === 'string' && G.SPINS && Object.prototype.hasOwnProperty.call(G.SPINS, inp.spin) && inp.spin !== 'none') out.spin = inp.spin; // round 7 spin (back/roll), same rule golf.js logs by
   return out;
 }
+// The clock's shot (and a player who left). Dec 25 2026: it used to hit 80% straight at the pin whatever was there (water, out of bounds, a 17-yard
+// chip); on some courses 1 in 5 cost a penalty. Now: down the fairway off the tee, softer when the pin is close, and a look first for water / OB.
+// It is meant to be a safe, plain shot, not a good one: letting the clock run must never beat playing.
 function autoGolf(G, s, code) {
-  const club = G.suggestClub(s), d = G.distToPin(s, s.turn);
-  const power = club === 'PT' ? Math.min(1, Math.max(0.05, d / G.puttScale(d))) : 0.8;
-  return { p: s.turn, club, aim: G.aimAtPin(s), power: +power.toFixed(4), path: 0, type: 'normal', seed: 'auto-' + code + '-' + s.shotNo };
+  const club = G.suggestClub(s), d = G.distToPin(s, s.turn), H = G.holeOf(s), b = s.balls[s.turn], seed = 'auto-' + code + '-' + s.shotNo;
+  const mk = (c, aim, power) => ({ p: s.turn, club: c, aim: +aim.toFixed(6), power: +power.toFixed(4), path: 0, type: 'normal', seed });
+  if (club === 'PT') { let aim = G.aimAtPin(s), dd = d; if (H.kind === 'putt' && G.puttTarget) { const t = G.puttTarget(H, b.x, b.y); if (t.x !== H.pin.x || t.y !== H.pin.y) { aim = Math.atan2(t.x - b.x, t.y - b.y); dd = Math.max(d, Math.hypot(t.x - b.x, t.y - b.y)); } } return mk('PT', aim, Math.min(1, Math.max(0.05, dd / G.puttScale(dd)))); }
+  const plain = mk(club, G.aimAtPin(s), 0.8);
+  try {
+    let aim = plain.aim; const r = H.def && H.def.route;
+    if (b.lie === 'tee' && H.par > 3 && r) { let acc = 0; for (let i = 0; i < r.length - 1; i++) { const L = Math.hypot(r[i + 1][0] - r[i][0], r[i + 1][1] - r[i][1]); if (acc + L > 225) { const t = (225 - acc) / L; aim = Math.atan2(r[i][0] + (r[i + 1][0] - r[i][0]) * t - b.x, r[i][1] + (r[i + 1][1] - r[i][1]) * t - b.y); break; } acc += L; } }
+    const look = i => { const x = G.predict(s, Object.assign({ coarse: true }, i)); return { wet: x.out === 'water' || x.out === 'ob', left: Math.hypot(H.pin.x - x.rest.x, H.pin.y - x.rest.y) }; };
+    if (d < 45) { let best = null; for (const p of [0.15, 0.22, 0.3, 0.4, 0.5, 0.65, 0.8]) { const i = mk(club, aim, p), q = look(i); const off = Math.abs(q.left - 8); if (!q.wet && (!best || off < best.off)) best = { i, off }; } if (best) return best.i; } // a chip: on, about 8 m away
+    const need = d * G.YD / (G.CLUB[club].carry * (G.LIES[b.lie] || G.LIES.fairway).spd), base = mk(club, aim, Math.max(0.15, Math.min(0.8, Math.pow(need, 1 / 0.92) * 0.92)));
+    const ci = G.CLUBS.findIndex(c => c.id === club), n = G.CLUBS.filter(c => !c.putter).length;
+    for (const da of [0, -0.15, 0.15, -0.3, 0.3]) for (const k of [0, 2, 4, 7]) { if (ci + k >= n) continue; const i = mk(G.CLUBS[ci + k].id, base.aim + da, k ? 0.8 : base.power); if (!look(i).wet) return i; }
+    return base;
+  } catch (e) { return plain; }
 }
 
 function createRooms(cfg) {
@@ -343,10 +357,10 @@ function createRooms(cfg) {
     setDeadline(room);
     broadcast(room, { t: 'shot', seat, n, input: r.state.log[n], auto: !!auto, state: room.state, room: view(room) });
     if (room.phase === 'over') {
-      const st = E.standings(room.state), win = room.seats[st[0].p];
+      const st = E.standings(room.state), win = room.seats[st[0].p], tied = st.length > 1 && st[0].toPar != null && st[0].toPar === st[1].toPar;
       later(() => store.saveResult(GAME, room.code, { players: room.o.players, scores: E.result(room, st), match: { o: room.o, log: room.state.log } }));
       if (cfg.onOver) later(() => cfg.onOver(room)); // golf: course records + top 10
-      notify(room, room.seats.map((_, i) => i).filter(i => !room.seats[i].left && !(room.mode === 'live' && room.seats[i].conn)), { kind: 'over', title: room.title, body: 'Game over — ' + (win ? win.name : '') + ' wins' });
+      notify(room, room.seats.map((_, i) => i).filter(i => !room.seats[i].left && !(room.mode === 'live' && room.seats[i].conn)), { kind: 'over', title: room.title, body: 'Game over — ' + (tied ? 'tied' : (win ? win.name : '') + ' wins') });
     } else turnAlert(room, seat);
     await persist(room); return r;
   }

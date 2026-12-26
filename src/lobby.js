@@ -45,6 +45,7 @@ const css = `
 #gameTypeBtn { left:auto; right:12px; top:auto; bottom:calc(24px + env(safe-area-inset-bottom)); z-index:7; }
 #typeNote { position:absolute; left:50%; transform:translateX(-50%); top:calc(234px + env(safe-area-inset-top)); width:max-content; max-width:min(330px,84vw); padding:10px 16px; text-align:center; font-size:15px; font-weight:900; color:#ffcf3f; z-index:30; pointer-events:none; box-sizing:border-box; }
 #shotClock { position:absolute; left:10px; top:calc(218px + env(safe-area-inset-top)); padding:5px 12px; font-size:14px; font-weight:900; z-index:7; pointer-events:none; white-space:nowrap; } #shotClock.low { color:#ffb199; }
+#ui #shotClock.onCard { left:50%; transform:translateX(-50%); top:calc(8px + env(safe-area-inset-top)); z-index:60; visibility:visible !important; background:#10261a; } /* the clock runs while you read the hole card: show it there */
 #ui:has(.screen.dim) #waitBar, #ui:has(.screen.dim) #gamesBtn, #ui:has(.screen.dim) #gameTypeBtn, #ui:has(.screen.dim) #shotClock, body:has(#ui .screen.dim) #flyBtn, body:has(#ui .screen.dim) #lookBtn, body:has(#ui .screen.dim) #liveScore { visibility:hidden; } /* a menu sheet (scorecard, game log, wagers) is up: the in-match strips stay out of its way */
 #netPill { position:absolute; right:12px; top:calc(84px + env(safe-area-inset-top)); padding:6px 10px; font-size:12px; font-weight:900; z-index:7; color:#ffcf3f; }
 `;
@@ -445,7 +446,7 @@ export function createLobby(o) {
     net.onRoom(r => { if (!r || r.code !== net.info.code) return; const was = L.last; L.room = L.last = r; r.rx = Date.now(); if (!L.inMatch || r.phase === 'play') roomNews(was, r); if (r.title) upsert(r.code, null, { title: r.title }); if (L.stage === 'lobby' && r.phase === 'lobby') lobbyScreen(); if (L.wagerEl && L.wagerEl.isConnected && L.wagerBack) wagerScreen(L.wagerBack); if (L.inMatch) banner(); clock(); });
     net.onStart(m => { remember(); setSeen(m.room.code, 0); L.room = m.room; L.inMatch = true; L.stage = 'match'; o.start(m, net, false, null); });
     net.onSync(m => { remember(); if (m.room.phase === 'lobby') return; const was = L.inMatch, cu = was ? null : catchup(m); setSeen(m.room.code, m.state.shotNo); L.room = m.room; L.inMatch = true; L.stage = 'match'; o.start(m, net, was, cu); });
-    net.onError(e => { if (e.code === 'replaced' && L.inMatch) { L.inMatch = false; status('This game was opened on another screen'); } });
+    net.onError(e => { if (e.code === 'replaced' && L.inMatch) { exit(); o.home(); myGames('This game was opened on another screen'); } });
     net.onStatus(s => status(s === 'reconnecting' && L.inMatch ? 'Reconnecting…' : null));
     net.onShot(m => { if (net.info.code) setSeen(net.info.code, m.n + 1); });
     // PLAY AGAIN (Dec 19 2026, Steve: "Play again is not recreating"): this lobby is a rematch (same course), or another player started one
@@ -461,8 +462,8 @@ export function createLobby(o) {
     n.rematch().then(m => { if (crs && !(JSON.parse(localStorage.getItem('lsl-courses') || '{}')[m.room.code])) setCourse(m.room.code, crs); joined(m, false); }, e => myGames(e.message || 'Could not start a new game')); }
   function rematchOffer(m) { if (L.inMatch && L.stage === 'match') { /* offer over the final card */ }
     const el = sheet(`<h2>PLAY AGAIN?</h2><div class="tip1">${esc(m.by || 'A player')} started a new game of <b>${esc(m.title || 'this game')}</b> with the same players.</div><div class="msg"></div>
-      <button class="btn" data-a="go">JOIN</button><button class="btn alt" data-a="no">NOT NOW</button>`, () => myGames());
-    el.querySelector('[data-a=no]').onclick = () => { el.remove(); L.stage = L.inMatch ? 'match' : L.stage; };
+      <button class="btn" data-a="go">JOIN</button><button class="btn alt" data-a="no">NOT NOW</button>`, () => exitToGames());
+    el.querySelector('[data-a=no]').onclick = () => { if (o.mode() === 'final') o.card(); else el.remove(); L.stage = L.inMatch ? 'match' : L.stage; };
     el.querySelector('[data-a=go]').onclick = () => { L.inMatch = false; hideMatchBits(); o.home && o.home(); ensureNet().resume(m.code, m.token).then(r => joined(r, false), e => myGames(e.message)); }; }
   // ---------------------------------------------------------------- in-match bits
   let bar = null, pill = null, barT = null, gbtn = null, tbtn = null;
@@ -473,8 +474,8 @@ export function createLobby(o) {
     const r = L.room, on = L.inMatch && r && r.mode === 'live' && r.phase === 'play' && r.turn && r.turn.seat === mySeat() && r.turn.left != null;
     if (!on) { if (ck) ck.remove(); ck = null; clearInterval(ckT); ckT = null; return; }
     const until = (r.rx || Date.now()) + r.turn.left, sub = () => { const left = Math.max(0, Math.ceil((until - Date.now()) / 1000)), st = o.mode && o.mode();
-      if (left > 45 || !(st === 'aim' || st === 'swing' || st === 'flyover')) { if (ck) ck.remove(); ck = null; return; }
-      if (!ck) { ck = $('<div id="shotClock" class="panel"></div>'); U.root.appendChild(ck); } ck.textContent = 'Your shot · ' + left + 's'; ck.classList.toggle('low', left <= 15); };
+      if (left > 45 || !['aim', 'swing', 'flyover', 'flyby', 'holecard', 'settle', 'replay', 'drop'].includes(st)) { if (ck) ck.remove(); ck = null; return; }
+      if (!ck) { ck = $('<div id="shotClock" class="panel"></div>'); U.root.appendChild(ck); } ck.textContent = 'Your shot · ' + left + 's'; ck.classList.toggle('low', left <= 15); ck.classList.toggle('onCard', st === 'holecard'); };
     clearInterval(ckT); sub(); ckT = setInterval(sub, 500);
   }
   function banner() {
