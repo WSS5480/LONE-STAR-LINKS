@@ -107,7 +107,7 @@
       if (m.t === 'shot') { emit('shot', { from: m.seat, input: m.input, n: m.n, state: m.state, auto: m.auto, room: m.room }); emit('room', m.room); return; }
       if (m.t === 'sync') { resend(m); emit('sync', m); emit('room', m.room); return; }
       if (m.t === 'cancelled') { emit('room', m.room); emit('cancelled', m); return; }
-      if ((m.t === 'status' || m.t === 'peek') && calls[m.id]) { var c = calls[m.id]; delete calls[m.id]; c(m); return; }
+      if ((m.t === 'status' || m.t === 'peek' || m.t === 'invited') && calls[m.id]) { var c = calls[m.id]; delete calls[m.id]; c(m); return; }
       if (m.t === 'rematch' || m.t === 'rematchInfo') { emit('rematch', m); return; } // PLAY AGAIN (Dec 19 2026): a new game with the same players is waiting / this lobby is a rematch
       if (m.t === 'left') { if (leftFn) { var lf = leftFn; leftFn = null; lf(); } return; }
     }
@@ -124,6 +124,7 @@
       // request/reply by id: status(games=[{code, token}]) -> [{code, ok, title, phase, mode, players, turn, you, ...}], peek(code) -> {ok, title, phase, players}
       call: function (m) { return (sock ? Promise.resolve() : open()).then(function () { return new Promise(function (ok, bad) { var id = ++callN; m.id = id; calls[id] = ok; tx(m); setTimeout(function () { if (calls[id]) { delete calls[id]; bad(new Error('timeout')); } }, o.timeout || 8000); }); }); },
       status: function (games) { return api.call({ t: 'status', games: games }).then(function (m) { return m.games; }); },
+      invite: function (refs) { return api.call({ t: 'invite', refs: refs }); }, // refs: [{code, token, seat}] of games we shared -> {ok, n: phones alerted}
       peek: function (code) { return api.call({ t: 'peek', code: code }); },
       pushSub: function (sub) { return tx({ t: 'push', sub: sub }); },
       // LEAVE GAME (gives up the seat) but keeps the socket for the other games

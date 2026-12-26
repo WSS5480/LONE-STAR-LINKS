@@ -97,7 +97,7 @@ function createRooms(cfg) {
   function broadcast(room, m) { room.seats.forEach(s => send(s.conn, m)); }
   function presence(room) { broadcast(room, { t: 'room', room: view(room) }); }
   function persistable(room) {
-    return { game: room.game, code: room.code, title: room.title, mode: room.mode, phase: room.phase, host: room.host, o: room.o, state: room.state, deadline: room.deadline, createdAt: room.createdAt, touchedAt: room.touchedAt, wagers: room.wagers || [], wid: room.wid || 0, cancelledBy: room.cancelledBy || null, modeBy: room.modeBy || null, liveAsk: room.liveAsk || null, turnAt: room.turnAt || null, pOpen: room.pOpen || 0, pDrops: room.pDrops || 0, next: room.next || null, nextTok: room.nextTok || null, nextBy: room.nextBy || null, prevOpts: room.prevOpts || null, prev: room.prev || null,
+    return { game: room.game, code: room.code, title: room.title, mode: room.mode, phase: room.phase, host: room.host, o: room.o, state: room.state, deadline: room.deadline, createdAt: room.createdAt, touchedAt: room.touchedAt, wagers: room.wagers || [], wid: room.wid || 0, cancelledBy: room.cancelledBy || null, modeBy: room.modeBy || null, liveAsk: room.liveAsk || null, inv: room.inv || [], turnAt: room.turnAt || null, pOpen: room.pOpen || 0, pDrops: room.pDrops || 0, next: room.next || null, nextTok: room.nextTok || null, nextBy: room.nextBy || null, prevOpts: room.prevOpts || null, prev: room.prev || null,
       seats: room.seats.map(s => ({ name: s.name, color: s.color, token: s.token, lastSeen: s.lastSeen, left: !!s.left })) };
   }
   function persist(room) { room.updatedAt = now(); room.touchedAt = now(); const data = persistable(room); return later(() => store.putRoom(GAME, room.code, data)); }
@@ -214,6 +214,24 @@ function createRooms(cfg) {
     room.seats.forEach((s0, i) => { if (i !== seat && s0.conn && tok[i]) send(s0.conn, { t: 'rematch', code, token: tok[i], by: room.seats[seat].name, title: room.title }); });
     notify(room, keep.filter(i => i !== seat), { kind: 'rematch', title: room.title, body: room.seats[seat].name + ' wants to play again — tap to join' });
     return resume(conn, { code, token: tok[seat] });
+  }
+  // INVITE someone you've played with (Dec 25 2026, Steve: a link opens the browser, "needs to only open on the app. And accept the game"): an alert is
+  // the one thing that opens a home-screen app on an iPhone. refs = games you both sit in (your token proves it). The invite also waits in
+  // that player's My Games (from.inv), so it is there with alerts off too.
+  async function invite(conn, m) {
+    const no = msg => send(conn, { t: 'invited', id: m.id, ok: false, msg }), at = seatOf(conn); if (!at) return no('Open the game first.');
+    const { room, seat } = at; if (room.phase !== 'lobby') return no('That game has already started.');
+    room.invN = (room.invN || 0) + 1; if (room.invN > 24) return no('That is a lot of invites — send the link instead.');
+    const by = room.seats[seat].name, seen = new Set(); let n = 0, found = 0;
+    for (const r of (Array.isArray(m.refs) ? m.refs : []).slice(0, 6)) {
+      const from = await getRoom(r && r.code), t = Number(r && r.seat); if (!from || from.code === room.code || !from.seats.some(s => s.token && s.token === r.token)) continue;
+      const who = from.seats[t]; if (!Number.isInteger(t) || !who || who.token === r.token) continue; found++;
+      from.inv = (from.inv || []).filter(x => !(x.seat === t && x.code === room.code)).slice(-11); from.inv.push({ seat: t, code: room.code, title: room.title, by, at: now() }); await persist(from);
+      for (const sub of await store.listPush(GAME, from.code, t)) { if (seen.has(sub.endpoint) || !pushSend) continue; seen.add(sub.endpoint);
+        try { await pushSend(sub, { code: room.code, url: './?join=' + room.code + '&yes=1', tag: (GAME === 'golf' ? 'lsl-' : GAME + '-') + room.code, kind: 'invite', title: room.title, body: by + ' wants to play — tap to join' }); n++; }
+        catch (e) { const sc = e && e.statusCode; if (sc === 404 || sc === 410) await store.deletePush(GAME, from.code, t, sub.endpoint); } }
+    }
+    send(conn, { t: 'invited', id: m.id, ok: !!found, n, msg: found ? '' : 'That game is gone — send the link instead.' });
   }
   // a player who lost their token (another browser, cleared storage, the invite opened in a different app) takes their seat back by name;
   // only when that seat isn't open on any screen right now, and never a seat that left the game
@@ -360,11 +378,12 @@ function createRooms(cfg) {
       if (bad) { out.push({ code: normCode(g.code), ok: true, retry: true, players: [] }); continue; } // couldn't look it up just now: never report a game closed on a hiccup
       const seat = d ? d.seats.findIndex(s => s.token && s.token === g.token) : -1;
       if (!d || seat < 0) { out.push({ code: normCode(g.code), ok: false }); continue; }
+      const inv = []; for (const x of (d.inv || []).filter(x => x.seat === seat).slice(-3)) { const t = await peekRoom(x.code).catch(() => null); if (t && t.phase === 'lobby' && t.seats.length < MAX_PLAYERS) inv.push({ code: x.code, title: t.title, by: x.by }); }
       const st = d.state, standings = d.phase === 'over' && st ? E.standings(st) : null;
       out.push({ code: d.code, ok: true, title: d.title || 'Game ' + d.code, mode: d.mode || 'live', liveAsk: d.phase === 'play' && asking(d) ? d.liveAsk.by : null, phase: d.phase, host: d.host, you: seat,
         players: d.seats.map((s, i) => ({ seat: i, name: s.name, color: s.color, left: !!s.left })), turn: d.phase === 'play' && st ? st.turn : null,
         next: d.next && d.nextTok && d.nextTok[seat] ? { code: d.next, token: d.nextTok[seat] } : null,
-        ...E.card(st), winner: standings ? standings[0].p : null });
+        inv, ...E.card(st), winner: standings ? standings[0].p : null });
     }
     send(conn, { t: 'status', id: m.id, games: out });
   }
@@ -407,6 +426,7 @@ function createRooms(cfg) {
         case 'shot': return await shot(conn, m);
         case 'leave': return await leave(conn);
         case 'rematch': return await rematch(conn);
+        case 'invite': return await invite(conn, m);
         case 'status': return await status(conn, m);
         case 'peek': return await peek(conn, m);
         case 'push': return await pushSub(conn, m);

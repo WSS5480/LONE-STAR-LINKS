@@ -24,7 +24,7 @@ const LOG = []; let pass = 0, fail = 0; const T0 = Date.now(), ok = (c, m) => { 
     if (init) await ctx.addInitScript(init);
     const p = await ctx.newPage(); p.errs = []; p.W = w;
     p.on('pageerror', e => p.errs.push(e.message)); p.on('console', m => { if (m.type() === 'error' && !/favicon|404/.test(m.text())) p.errs.push(m.text()); });
-    await go(p, url); return p;
+    await go(p, url); await p.evaluate(() => window.__golf.advance(1, 33, true)); return p;
   }
   async function go(p, url) { await p.goto(url); await p.waitForFunction(() => window.__golf && window.__golf.mode() !== 'boot', null, { timeout: 90000 }); }
 
@@ -34,12 +34,23 @@ const LOG = []; let pass = 0, fail = 0; const T0 = Date.now(), ok = (c, m) => { 
   const ios = v => `Object.defineProperty(navigator,'userAgent',{get:()=>'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/${v} Mobile/15E148 Safari/604.1'});`;
   const url = SITE + '/golf/?join=' + code + '&nopractice' + Q, txt = p => p.evaluate(() => (document.querySelector('#lobby') || {}).textContent || '');
   const see = async (p, re) => { for (let i = 0; i < 100; i++) { if (re.test(await txt(p))) return true; await w(200); } return false; };
-  const n = await phone(390, 844, url, ios('26.7')); ok(await see(n, /OPEN IN THE APP/), 'iPhone browser: OPEN IN THE APP'); ok(room().seats.length === 1, 'the browser does not take a seat'); await n.screenshot({ path: path.join(OUT, 'invite-app.png') });
-  const went = await n.evaluate(() => new Promise(r => { const b = document.querySelector('[data-a=app]'); r(b.onclick.toString().includes('location.href = url')); })); ok(went, 'the button goes to the webapp address');
+  const n = await phone(390, 844, url, ios('26.7')); ok(await see(n, /Open Lone Star Links from your Home Screen/) && (await txt(n)).includes(code), 'iPhone browser: how to play in the app, with the code'); ok(room().seats.length === 1, 'the browser does not take a seat'); await n.screenshot({ path: path.join(OUT, 'invite-app.png') });
   await n.click('[data-a=web]'); ok(await see(n, /JOIN NIGHT GAME/), 'NO APP: PLAY HERE still works'); await n.context().close();
-  const o1 = await phone(360, 640, url, ios('18.5')); ok(await see(o1, /JOIN WITH CODE/) && !/OPEN IN THE APP/.test(await txt(o1)), 'older iPhone: shows the code, no dead button'); await o1.context().close();
   const s2 = await phone(390, 844, url, ios('26.7') + "Object.defineProperty(navigator,'standalone',{get:()=>true});localStorage.setItem('lsl-name','Rick');"); for (let i = 0; i < 100 && room().seats.length < 2; i++) await w(200);
   ok(room().seats.length === 2 && room().seats[1].name === 'Rick', 'in the app: the invite is accepted with no tap'); console.log((await txt(s2)).slice(0, 160)); ok(!s2.errs.length, 'no page errors ' + s2.errs.join('|')); await s2.context().close();
   const s3 = await phone(390, 844, url, ios('26.7') + "Object.defineProperty(navigator,'standalone',{get:()=>true});"); ok(await see(s3, /JOIN NIGHT GAME/) && room().seats.length === 2, 'in the app with no name yet: asks for the name first');
+
+  // INVITE by name: two who have played before; an alert, the waiting invite, one tap and in
+  const rk = Net.ws('http://127.0.0.1:' + srv.port, { WebSocket: WSn }), old = await a.create({ name: 'Steve' }, { mode: 'anytime', title: 'Old game' }), atok = a.info.token, rj = await rk.join(old.code, { name: 'Rick' }), rtok = rk.info.token;
+  rk.pushSub({ endpoint: 'https://push.example/rick', keys: { p256dh: 'x', auth: 'y' } }); await w(200); rk.close(); a.close();
+  const seedG = (tok, name) => `if(!localStorage.getItem('lsl-games')){localStorage.setItem('lsl-games',JSON.stringify([{code:'${old.code}',token:'${tok}',title:'Old game',at:Date.now(),seen:0}]));localStorage.setItem('lsl-name','${name}');localStorage.setItem('lsl-push-asked','1');}`;
+  const st = await phone(390, 844, SITE + '/golf/?nopractice' + Q, seedG(atok, 'Steve')); await st.click('[data-a=online]'); await st.click('[data-a=new]'); await st.fill('#lobby .gname', 'Night two'); await st.click('[data-a=go]');
+  for (let i = 0; i < 60 && !(await st.evaluate(() => !!document.querySelector('[data-inv="Rick"], #lobby [data-a=no]'))); i++) await w(200); if (await st.evaluate(() => !!document.querySelector('#lobby [data-a=no]'))) await st.click('[data-a=no]');
+  await st.waitForSelector('[data-inv="Rick"]', { timeout: 15000 }); ok(true, 'the lobby offers Rick by name'); await st.click('[data-inv="Rick"]'); ok(await see(st, /Alert sent/), 'alert sent'); await st.screenshot({ path: path.join(OUT, 'invite-pals.png') });
+  const pu = pushes[pushes.length - 1] || {}; ok(pu.kind === 'invite' && /\?join=\w{4}&yes=1/.test(pu.url) && /Steve wants to play/.test(pu.body), 'the alert opens that game: ' + pu.url); const nr = () => srv.rooms.live.get(pu.code);
+  const wt = await phone(390, 844, SITE + '/golf/?nopractice' + Q, seedG(rtok, 'Rick')); await wt.waitForSelector('#invBtn', { timeout: 20000 }); ok(/JOIN STEVE/.test(await wt.textContent('#invBtn')), 'alerts off: JOIN STEVE is on his first screen'); await wt.screenshot({ path: path.join(OUT, 'invite-title.png') });
+  await wt.click('[data-a=online]'); await wt.waitForSelector('[data-invite]', { timeout: 15000 }); ok(true, 'and in My Games'); ok(nr().seats.length === 1, 'not joined until he says so'); await wt.context().close();
+  const tp = await phone(390, 844, SITE + '/golf/' + pu.url.slice(2) + '&nopractice' + Q, seedG(rtok, 'Rick')); for (let i = 0; i < 100 && nr().seats.length < 2; i++) await w(200); ok(nr().seats.length === 2 && nr().seats[1].name === 'Rick', 'alert tapped: in the game, nothing else to tap'); ok(await see(st, /Rick.*Joined/), 'Steve sees Rick in');
+  ok(!st.errs.length && !tp.errs.length, 'no page errors ' + st.errs.concat(tp.errs).join('|'));
   console.log(pass + ' passed, ' + fail + ' failed'); process.exit(fail ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });

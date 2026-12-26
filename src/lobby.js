@@ -149,6 +149,7 @@ export function createLobby(o) {
     if (g.turn === g.you) return 'Your turn · hole ' + g.hole + how;
     const p = g.players[g.turn]; return 'Waiting for ' + (p ? p.name : '…') + how;
   }
+  const invites = rows => { const seen = {}; return [].concat(...(rows || []).map(r => (r.ok && r.inv) || [])).filter(v => !entry(v.code) && !seen[v.code] && (seen[v.code] = 1)); };
   const rank = g => !g.ok ? 5 : g.phase === 'play' && g.turn === g.you ? 0 : g.phase === 'lobby' ? 1 : g.phase === 'play' ? 2 : 3;
   function myGames(msg) {
     L.stage = 'games'; hideMatchBits();
@@ -160,7 +161,7 @@ export function createLobby(o) {
     el.querySelector('[data-a=join]').onclick = () => joinScreen();
     const GL = el.querySelector('.glist');
     const draw = (rows) => {
-      GL.innerHTML = '';
+      GL.innerHTML = ''; invites(rows).forEach(v => { const c = $(`<button class="gcard turn" data-invite="${esc(v.code)}"><span class="badge">INVITE</span><div class="gt">${esc(v.title || 'New game')}</div><div class="gp">${esc(v.by)} wants to play</div><div class="gs">Tap to join</div></button>`); c.onclick = () => inviteScreen(v.code, true); GL.appendChild(c); });
       rows.slice().sort((a, b) => rank(a) - rank(b)).forEach(g => {
         const turn = g.ok && g.phase === 'play' && g.turn === g.you;
         const names = g.ok && g.players.length ? g.players.map(p => esc(p.name) + (p.seat === g.you ? ' (you)' : '')).join(' · ') : 'Code ' + esc(g.code);
@@ -224,27 +225,39 @@ export function createLobby(o) {
     connect(() => L.net.join(code, me).then(m => joined(m, true), e => { if (e.code === 'started') return L.net.peek(code).then(p => p.ok ? rejoinScreen(code, p) : onErr(e.message), () => onErr(e.message)); onErr(e.message); }));
   }
   // Dec 25 2026, Steve: "I have the app downloaded and when I select a link to play it opens on the browser. Needs to only open on the app. And accept
-  // the game". iPhones send every tapped link to Safari, which is a separate copy of the game (own name, own games). iOS 26 opens a home-screen app
-  // from webapp://<address>; the app then joins by itself. Older iPhones: the code, to type in the app. Android/Chrome opens the app by itself.
+  // the game". iPhones send every tapped link to Safari, which is a separate copy of the game (own name, own games). No link can open
+  // a home-screen app (webapp:// was tried Dec 25: Safari refuses it). An ALERT can: see palsBox / server invite. Here: the code for the app.
   const inApp = () => !!(navigator.standalone || (window.matchMedia && matchMedia('(display-mode: standalone)').matches));
-  const iosVer = () => { const v = /Version\/(\d+)/.exec(navigator.userAgent), c = /CriOS|FxiOS|EdgiOS/.test(navigator.userAgent); return c ? 99 : v ? +v[1] : 99; };
   function appScreen(code) {
-    L.stage = 'app'; const url = 'webapp://' + location.host + location.pathname.replace(/[^/]*$/, '') + '?join=' + code, can = iosVer() >= 26;
-    const el = sheet(`<h2>YOU'RE INVITED</h2><div class="code">Game code <b>${esc(code)}</b></div>${can ? '<button class="btn" data-a="app">OPEN IN THE APP</button><div class="note" style="margin:8px 0 12px">Opens Lone Star Links from your Home Screen and joins the game.</div>' : ''}
-      <div class="tip1">${can ? 'If the app opens without the game' : 'Have the app on your Home Screen?'}: open it, tap <b>ONLINE</b>, <b>JOIN WITH CODE</b>, <b>${esc(code)}</b>.</div><div class="msg"></div>
+    L.stage = 'app';
+    const el = sheet(`<h2>YOU'RE INVITED</h2><div class="tip1">Have the app? Play there, not here.</div>
+      <div class="note" style="font-size:15px;line-height:1.6;text-align:left;margin:6px 0 10px">1. Open <b>Lone Star Links</b> from your Home Screen<br>2. Tap <b>ONLINE</b>, then <b>JOIN WITH CODE</b><br>3. Type the code</div>
+      <div class="code" style="font-size:20px">Code <b style="font-size:34px">${esc(code)}</b></div><div class="note">Next time your friend can tap INVITE by your name: the alert opens the app and puts you in the game.</div>
       <button class="btn alt" data-a="web" style="margin-top:14px;height:44px;font-size:14px">NO APP: PLAY HERE</button>`, () => myGames());
-    const a = el.querySelector('[data-a=app]'); if (a) a.onclick = () => { try { navigator.clipboard && navigator.clipboard.writeText(code).catch(() => {}); } catch (e) {} location.href = url; };
     el.querySelector('[data-a=web]').onclick = () => { L.stayWeb = true; inviteScreen(code); };
   }
   // invite link (?join=CODE): straight to "Join <game name>"
-  function inviteScreen(code) {
+  // people you've played with, newest first: name -> the games you share (from the status rows)
+  function palsFrom(rows) { const m = new Map(); (rows || []).forEach(r => { const e = r.ok && entry(r.code); if (!e || !r.players || r.you == null) return; const mine = (r.players[r.you] || {}).name || '';
+      r.players.forEach(p => { const k = String(p.name || '').trim().toLowerCase(); if (p.seat === r.you || p.left || !k || k === mine.trim().toLowerCase()) return; if (!m.has(k)) m.set(k, { name: p.name, color: p.color, refs: [] }); const q = m.get(k); if (q.refs.length < 6) q.refs.push({ code: r.code, token: e.token, seat: p.seat }); }); }); return Array.from(m.values()).slice(0, 8); }
+  function palsBox(el) {
+    const box = el.querySelector('.pals'), r = L.room; if (!box) return; const here = r.players.map(p => p.name.trim().toLowerCase());
+    const draw = () => { if (!box.isConnected) return; const ps = (L.pals || []).filter(p => !here.includes(p.name.trim().toLowerCase())); box.innerHTML = ps.length ? '<div class="tip1" style="margin:10px 0 4px">Played with you before — the alert opens their app</div>' : '';
+      ps.forEach(p => { const st = (L.asked || {})[r.code + p.name], c = $(`<div class="pcard"><span class="dot" style="background:${p.color};width:18px;height:18px"></span><div class="nm"><b>${esc(p.name)}</b><span>${esc(st || '')}</span></div><button class="btn sm" data-inv="${esc(p.name)}" style="width:auto;margin:0;padding:0 16px">${st ? 'AGAIN' : 'INVITE'}</button></div>`), b = c.querySelector('button');
+        const say = t => { (L.asked = L.asked || {})[r.code + p.name] = t; c.querySelector('.nm span').textContent = t; };
+        b.onclick = () => { b.disabled = true; L.net.invite(p.refs).then(m => { b.disabled = false; b.textContent = 'AGAIN'; say(!m.ok ? m.msg : m.n ? 'Alert sent · one tap and they are in' : 'Alerts are off on their phone. It is waiting in their app under ONLINE'); }, () => { b.disabled = false; say("Couldn't send it — try again"); }); };
+        box.appendChild(c); }); };
+    draw(); if (L.palsAt && Date.now() - L.palsAt < 60e3) return; L.palsAt = Date.now(); const list = games().filter(g => g.code !== r.code); if (!list.length || !L.net) return;
+    L.net.status(list.map(g => ({ code: g.code, token: g.token }))).then(rows => { L.pals = palsFrom(rows); const b2 = document.querySelector('#lobby .pals'); if (b2 && b2 !== box) palsBox(b2.closest('.sheet') || document); else draw(); }, () => { L.palsAt = 0; });
+  }
+  function inviteScreen(code, yes) {
     code = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
     if (entry(code)) return enterGame(code);
     if (iosBrowser() && !L.stayWeb) return appScreen(code);
     connect(() => L.net.peek(code).then(p => {
       if (!p.ok) return myGames('That invite link has expired or the game has closed');
       if (p.phase !== 'lobby') return rejoinScreen(code, p);
-      if (inApp() && me.name && p.players.length < p.max) return joinCode(code, m => myGames(m)); // in the app, tapping the invite IS the yes (Dec 25 2026, Steve: "and accept the game")
+      if ((yes || inApp()) && me.name && p.players.length < p.max) return joinCode(code, m => myGames(m)); // in the app, tapping the invite IS the yes (Dec 25 2026, Steve: "and accept the game")
       L.stage = 'invite';
       const el = sheet(`<h2>JOIN ${esc(p.title.toUpperCase())}</h2><div class="tip1">${me.name ? 'Tap JOIN to play' : 'Pick your name'}</div><div class="note" style="margin:-4px 0 8px">${esc(p.players.join(' · '))} · ${p.players.length} of ${p.max} players</div>${nameRow()}<div class="msg"></div><button class="btn" data-a="go">JOIN</button>`, () => myGames());
       const take = bindName(el);
@@ -312,7 +325,7 @@ export function createLobby(o) {
     const seat = mySeat(), host = r.players[r.host], amHost = seat === r.host, n = r.players.length;
     const instr = amHost ? (n < 2 ? 'Send the invite — waiting for players' : 'Tap START when everyone is in') : 'Waiting for ' + (host ? host.name : 'the host') + ' to start';
     const el = sheet(`<h2>${esc(String(r.title || 'Game').toUpperCase())}</h2><div class="code">Code <b>${esc(r.code)}</b> · ${n} of ${r.max} · ${r.mode === 'live' ? 'Play live' : 'Take turns anytime'}</div>
-      <button class="btn alt" data-a="share" style="height:44px;font-size:15px">SEND INVITE</button><div class="share"></div>
+      <button class="btn alt" data-a="share" style="height:44px;font-size:15px">SEND INVITE LINK</button><div class="share"></div>${r.phase === 'lobby' && n < r.max ? '<div class="pals"></div>' : ''}
       <div class="tip1" style="margin-top:8px">${esc(instr)}</div><div class="plist"></div>
       ${amHost ? `<button class="btn" data-a="start" ${n < 2 ? 'disabled style="opacity:0.45"' : ''}>START</button>` : ''}
       <button class="btn alt sm" data-a="type">GAME TYPE · ${r.mode === 'live' ? 'LIVE' : 'ANYTIME'}</button>
@@ -320,6 +333,7 @@ export function createLobby(o) {
       ${amHost ? '<button class="btn alt sm" data-a="cancel">CANCEL GAME</button>' : '<button class="btn alt sm" data-a="quit">LEAVE GAME</button>'}`, () => myGames());
     const P = el.querySelector('.plist');
     r.players.forEach(p => P.appendChild($(`<div class="pcard"><span class="dot" style="background:${p.color};width:18px;height:18px"></span><div class="nm"><b>${esc(p.name)}${p.seat === r.host ? '<span class="tag">HOST</span>' : ''}</b><span>${p.seat === seat ? 'You' : 'Joined'}${p.online && p.seat !== seat ? ' · here now' : ''}</span></div></div>`)));
+    palsBox(el);
     el.querySelector('[data-a=share]').onclick = () => share(r, el.querySelector('.share'));
     const qb = el.querySelector('[data-a=quit]'); if (qb) qb.onclick = () => { const code = r.code, t = r.title; L.net.leaveGame().then(() => { forgetGame(code); L.room = null; myGames('You left ' + (t || 'the game')); }); };
     el.querySelector('[data-a=type]').onclick = () => modeScreen(() => lobbyScreen());
@@ -450,6 +464,8 @@ export function createLobby(o) {
   // title-screen ONLINE button: how many games are waiting on you
   function setBadge(rows) {
     const b = document.querySelector('[data-a=online] small'); if (!b) return;
+    { const v = invites(rows)[0], tb = document.getElementById('titleBtns'), old = document.getElementById('invBtn'); if (old) old.remove(); // someone invited you: one tap from the title
+      if (v && tb) { const x = document.createElement('button'); x.id = 'invBtn'; x.className = 'btn tbig'; x.style.cssText = 'width:100%;margin:0 0 8px;background:linear-gradient(#ffe27a,#f2b51c);color:#3a2600;box-shadow:0 0 0 3px #fff3b0,0 5px 0 #8a5d00'; x.innerHTML = '&#9654; JOIN ' + esc(v.by).toUpperCase() + '<small>' + esc(v.title || 'new game') + '</small>'; x.onclick = () => { exit(); inviteScreen(v.code, true); }; setTimeout(() => tb.insertBefore(x, tb.firstChild)); } }
     const mine = rows.filter(r => r.ok), turn = mine.filter(r => r.phase === 'play' && r.turn === r.you).length;
     b.textContent = !mine.length ? '2–8 players, own phones' : turn ? (turn === 1 ? '1 game: your turn' : turn + ' games: your turn') : mine.length + (mine.length === 1 ? ' game' : ' games') + ' going';
     b.parentNode.style.boxShadow = turn ? '0 0 0 3px #ffcf3f, 0 5px 0 #4b5a44' : '';
@@ -473,15 +489,15 @@ export function createLobby(o) {
   function boot() {
     if (booted) return false; booted = true;
     let q; try { q = new URLSearchParams(location.search); } catch (e) { return false; }
-    const join = q.get('join'), game = q.get('game');
+    const join = q.get('join'), game = q.get('game'), yes = q.get('yes') === '1';
     if (!join && !game) { checkPending(); return false; }
-    try { q.delete('join'); q.delete('game'); history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q : '') + location.hash); } catch (e) {}
+    try { q.delete('join'); q.delete('game'); q.delete('yes'); history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q : '') + location.hash); } catch (e) {}
     if (!Net.serverUrl()) { offScreen('The game server address has not been set yet. Pass & Play works now.'); return true; }
-    if (game && entry(game.toUpperCase())) enterGame(game.toUpperCase()); else inviteScreen(join || game);
+    if (game && entry(game.toUpperCase())) enterGame(game.toUpperCase()); else inviteScreen(join || game, yes);
     return true;
   }
   // one tap from an alert straight into that game (also when the app was asleep: the service worker leaves the code in 'lsl-pending')
-  function openCode(code) { if (!code) return; code = String(code).toUpperCase(); if (L.room && L.room.code === code && L.inMatch) return; if (L.entering && L.entering.code === code && Date.now() - L.entering.at < 9000 && L.net) return; /* the alert and the wake-up both ask for it */ exit(); o.home(); if (entry(code)) enterGame(code); else inviteScreen(code); }
+  function openCode(code) { if (!code) return; code = String(code).toUpperCase(); if (L.room && L.room.code === code && L.inMatch) return; if (L.entering && L.entering.code === code && Date.now() - L.entering.at < 9000 && L.net) return; /* the alert and the wake-up both ask for it */ exit(); o.home(); if (entry(code)) enterGame(code); else inviteScreen(code, true); }
   function takePending() { if (!('caches' in window)) return Promise.resolve(null);
     return caches.open('lsl-pending').then(c => c.match('/__lsl_open').then(r => r ? r.json().then(j => c.delete('/__lsl_open').then(() => Date.now() - (j.at || 0) < 10 * 60e3 ? j.code : null)) : null)).catch(() => null); }
   function checkPending() { return takePending().then(code => { if (code) { openCode(code); return true; } return false; }); }
