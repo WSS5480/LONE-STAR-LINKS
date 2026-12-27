@@ -9,7 +9,7 @@
 //  - both hands are placed on the grip by two-bone arm IK with the fists wrapped round the shaft; feet stay planted on slopes / in sand by leg IK.
 // Until art/golfer.bin arrives (or if it can't) the simple golfer in oldgolfer.js stands in, with the same API.
 import * as THREE from './three.module.min.js';
-import { Golfer as SimpleGolfer, clothNormal } from './oldgolfer.js';
+import { Golfer as SimpleGolfer } from './oldgolfer.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const TY = { float32: Float32Array, uint8: Uint8Array, uint16: Uint16Array, uint32: Uint32Array, int16: Int16Array, int8: Int8Array };
@@ -29,6 +29,13 @@ function basisQ(x, y, out) { const X = x.clone().normalize(), Y = y.clone().addS
 const _qa = new THREE.Quaternion(), _qb = new THREE.Quaternion(), _va = new THREE.Vector3(), _vb = new THREE.Vector3();
 function rotBetween(a, b, out) { return (out || new THREE.Quaternion()).setFromUnitVectors(_va.copy(a).normalize(), _vb.copy(b).normalize()); }
 
+// one small tile, two weaves: x,y = pique knit (rows of little dimples, offset), z,w = twill (fine diagonal ribs); slopes stored as colour
+function weaveTexture() {
+  const S = 128, d = new Uint8Array(S * S * 4), H = (x, y) => { x = (x + S) % S; y = (y + S) % S; const cx = x / 16, row = Math.floor(cx), cy = y / 16 + (row % 2) * 0.5, fx = cx - row - 0.5, fy = cy - Math.floor(cy) - 0.5; return [-Math.exp(-(fx * fx * 9 + fy * fy * 14)), Math.pow(0.5 + 0.5 * Math.sin((x + y) / S * Math.PI * 2 * 11), 0.7) * 0.6]; };
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) { const a = H(x + 1, y), b = H(x - 1, y), c = H(x, y + 1), e = H(x, y - 1), k = (y * S + x) * 4, q = (u, v) => Math.max(0, Math.min(255, 127.5 + (v - u) * 230)); d[k] = q(a[0], b[0]); d[k + 1] = q(c[0], e[0]); d[k + 2] = q(a[1], b[1]); d[k + 3] = q(c[1], e[1]); }
+  const t = new THREE.DataTexture(d, S, S, THREE.RGBAFormat); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true; return t;
+}
+
 class RealGolfer {
   constructor(D, T) {
     const { H, A } = D; this.H = H; this.A = A;
@@ -39,22 +46,33 @@ class RealGolfer {
     this.rest = H.bones.map(b => V(...b.pos)); this.off = H.bones.map((b, i) => b.parent < 0 ? V(...b.pos) : V(...b.pos).sub(this.rest[b.parent]));
     this.bones = H.bones.map(b => { const o = new THREE.Bone(); o.name = b.name; return o; });
     this.bones.forEach((o, i) => { o.position.copy(this.off[i]); if (this.par[i] >= 0) this.bones[this.par[i]].add(o); });
-    // ---- body mesh (one skinned mesh, material groups: skin+trims by vertex colour, shirt, slacks, shoes, cap)
-    const g = new THREE.BufferGeometry();
+    // ---- body mesh (head, neck, arms, hands; material groups by H.mats) and the clothes: a second skinned mesh on the same bones, one draw call
+    const g = new THREE.BufferGeometry(), nv = A.pos.length / 3;
     g.setAttribute('position', new THREE.BufferAttribute(A.pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(A.col, 3, true));
     g.setAttribute('skinIndex', new THREE.BufferAttribute(A.sidx, 4)); g.setAttribute('skinWeight', new THREE.BufferAttribute(A.swt, 4, true));
     if (A.uv) g.setAttribute('uv', new THREE.BufferAttribute(A.uv, 2)); g.setIndex(new THREE.BufferAttribute(A.idx, 1)); g.computeVertexNormals();
+    const tone = new Uint8Array(nv); if (A.tone) tone.set(A.tone.subarray(0, nv)); g.setAttribute('tone', new THREE.BufferAttribute(tone, 1, true)); // 1 where the player's skin tone applies
+    if (A.heavy && A.slim) { const k = H.cloth ? H.cloth.skinScale : 0, mk = a => { const o = new Float32Array(nv * 3); for (let i = 0; i < Math.min(o.length, a.length); i++) o[i] = a[i] * k; return new THREE.BufferAttribute(o, 3); }; g.morphAttributes.position = [mk(A.heavy), mk(A.slim)]; g.morphTargetsRelative = true; }
+    this.skinTone = { value: new THREE.Color(1, 1, 1) };
     const mats = (H.mats || [{ name: 'skin', rough: 0.62 }]).map(m => { const mt = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: m.rough ?? 0.8, metalness: 0, color: m.color || 0xffffff, side: m.side === 2 ? THREE.DoubleSide : THREE.FrontSide }); mt.name = m.name; return mt; });
     (H.groups || [[0, A.idx.length, 0]]).forEach(([s, c, mi]) => g.addGroup(s, c, mi));
-    if (mats.length > 1) { const cn = clothNormal(); mats.forEach(m => { if (m.name !== 'skin' && m.name !== 'shoes') { m.normalMap = cn; m.normalScale = new THREE.Vector2(0.4, 0.4); } }); }
     this.mats = mats; const skinMat = mats[0];
-    skinMat.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n float rimF = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 3.0); totalEmissiveRadiance += vec3(1.0, 0.55, 0.42) * rimF * 0.12;'); }; // warm skin rim (light through ears / edges)
-    const mesh = new THREE.SkinnedMesh(g, mats.length > 1 ? mats : mats[0]); mesh.add(this.bones[0]); mesh.bind(new THREE.Skeleton(this.bones)); mesh.castShadow = true; mesh.frustumCulled = false; this.mesh = mesh; this.body.add(mesh);
+    skinMat.onBeforeCompile = sh => { sh.uniforms.uTone = this.skinTone;
+      sh.vertexShader = 'attribute float tone; varying float vTone; varying vec3 vRP;\n' + sh.vertexShader.replace('#include <color_vertex>', '#include <color_vertex>\n vTone = tone; vRP = position;');
+      sh.fragmentShader = `uniform vec3 uTone; varying float vTone; varying vec3 vRP; float skMot = 0.0;
+        float skH(vec3 p) { p = fract(p * 0.3183 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+        float skN(vec3 x) { vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f); return mix(mix(mix(skH(i), skH(i + vec3(1,0,0)), f.x), mix(skH(i + vec3(0,1,0)), skH(i + vec3(1,1,0)), f.x), f.y), mix(mix(skH(i + vec3(0,0,1)), skH(i + vec3(1,0,1)), f.x), mix(skH(i + vec3(0,1,1)), skH(i + vec3(1,1,1)), f.x), f.y), f.z); }
+        ` + sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb *= mix(vec3(1.0), uTone, vTone); skMot = (skN(vRP * 70.0 + 9.0) * 0.6 + skN(vRP * 260.0 + 9.0) * 0.4 - 0.5) * vTone; diffuseColor.rgb *= vec3(1.0) + vec3(0.10, 0.24, 0.26) * skMot;')
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = clamp(roughnessFactor - vTone * 0.04 + skMot * 0.35, 0.3, 1.0);')
+        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n float rimF = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 3.0); totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.5, 0.36) * rimF * 0.22 * vTone;'); }; // light through the edges of skin, in the skin's own colour
+    const mesh = new THREE.SkinnedMesh(g, mats.length > 1 ? mats : mats[0]); mesh.add(this.bones[0]); const skel = new THREE.Skeleton(this.bones); mesh.bind(skel); mesh.castShadow = true; mesh.receiveShadow = true; mesh.frustumCulled = false; this.mesh = mesh; this.body.add(mesh);
+    if (H.cloth) this.buildCloth(H.cloth, A, skel);
     // ---- club: shaft + grip + one of three heads (head frame: +X toward the golfer = heel side, so the head body sits at -X, out toward the toe; +Y up the shaft, +Z the face normal)
     const add = (geo, mt, parent) => { const o = new THREE.Mesh(geo, mt); o.castShadow = true; o.userData.thin = true; (parent || this.body).add(o); return o; };
-    // shaft: local y runs 0 at the head (thin tip) to 1 at the butt; grip: y runs 0 at the butt (thickest) to -0.27 down the shaft
-    const sg = new THREE.CylinderGeometry(0.0082, 0.0058, 1, 8); sg.translate(0, 0.5, 0); this.shaft = add(sg, new THREE.MeshStandardMaterial({ color: 0xc8ccd2, metalness: 0.85, roughness: 0.28 }));
-    const gg = new THREE.CylinderGeometry(0.0138, 0.0108, 0.27, 12); gg.translate(0, -0.135, 0); this.grip = add(gg, new THREE.MeshStandardMaterial({ color: 0x151515, roughness: 0.7 }));
+    // shaft + grip in one mesh, rebuilt per club length (clubStick): y runs 0 at the head (thin tip) to the butt; the grip is the top 27 cm
+    const stick = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.85, roughness: 0.28 });
+    stick.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n if (vColor.r < 0.2) { metalnessFactor = 0.0; roughnessFactor = 0.7; }'); };
+    this.shaft = add(new THREE.BufferGeometry(), stick); this.grip = new THREE.Object3D(); this.body.add(this.grip); // grip: a marker at the butt
     this.clubHead = new THREE.Group(); this.body.add(this.clubHead); this.headTilt = new THREE.Group(); this.clubHead.add(this.headTilt); // headTilt turns the head by the club's lie so the sole sits flat at address
     const wood = new THREE.Mesh(new THREE.SphereGeometry(0.062, 20, 12), new THREE.MeshStandardMaterial({ color: 0x1b1d22, metalness: 0.5, roughness: 0.3 })); wood.scale.set(0.95, 0.5, 0.82); wood.position.set(-0.055, 0.012, -0.025);
     const iron = new THREE.Mesh(new THREE.BoxGeometry(0.078, 0.05, 0.016), new THREE.MeshStandardMaterial({ color: 0xd9dde2, metalness: 0.9, roughness: 0.22 })); iron.position.set(-0.045, 0.006, 0);
@@ -75,10 +93,58 @@ class RealGolfer {
     this.fits = {}; this.swPrev = {}; this.ikN = {}; this.swNow = {}; this.turn = { L: -0.2, R: 0.6 }; // each hand's turn on the grip from square (rad; + = toward the trail side, a 'stronger' grip)
     this.setClub('7I'); this.pose();
   }
+  // ------------------------------------------------------------------ clothes (Dec 27 2026)
+  // Draped offline on the game's own poses (tools/golfer/garment.py): the mesh holds the folds of the address, and one morph target per captured
+  // swing point holds the change from it (position, normal and shade), so the folds are blended on the GPU; two more widen or slim the build.
+  buildCloth(C, A, skel) {
+    const n = A.c_pos.length / 3, nm = C.nmorph, K = C.keys.length - 1, g = new THREE.BufferGeometry(), lin = i => { const c = i / 255; return c < 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
+    const P = new Float32Array(n * 3), N = new Float32Array(n * 3), Cl = new Float32Array(n * 3), M = new Uint8Array(n * 4), si = new Uint8Array(n * 4), sw = new Uint8Array(n * 4), b = new Float32Array(n * 3);
+    const oct = (a, o, out, i) => { let x = a[o] / 127, y = a[o + 1] / 127, z = 1 - Math.abs(x) - Math.abs(y); if (z < 0) { const t = x; x = (1 - Math.abs(y)) * (x >= 0 ? 1 : -1); y = (1 - Math.abs(t)) * (y >= 0 ? 1 : -1); } const l = Math.hypot(x, y, z) || 1; out[i] = x / l; out[i + 1] = y / l; out[i + 2] = z / l; };
+    const shade = a => { const t = Math.min(1, Math.max(0, (a / 255 - 0.12) / 0.66)); return 0.36 + 0.64 * t; };
+    for (let i = 0; i < n; i++) { const s = shade(A.c_ao0[i]), m = C.pal[A.c_mask[i]]; oct(A.c_nrm0, i * 2, N, i * 3); for (let k = 0; k < 3; k++) { P[i * 3 + k] = C.lo[k] + (C.hi[k] - C.lo[k]) * A.c_pos[i * 3 + k] / 65535; b[i * 3 + k] = lin(C.cpal[A.c_col[i]][k]); Cl[i * 3 + k] = b[i * 3 + k] * s; } for (let k = 0; k < 4; k++) M[i * 4 + k] = m[k]; const w0 = A.c_swt[i * 2], w1 = A.c_swt[i * 2 + 1]; for (let k = 0; k < 3; k++) si[i * 4 + k] = A.c_sidx[i * 3 + k]; sw[i * 4] = w0; sw[i * 4 + 1] = w1; sw[i * 4 + 2] = 255 - w0 - w1; }
+    g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.BufferAttribute(N, 3)); g.setAttribute('color', new THREE.BufferAttribute(Cl, 3)); g.setAttribute('mask', new THREE.BufferAttribute(M, 4, true));
+    g.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4)); g.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4, true)); g.setIndex(new THREE.BufferAttribute(A.c_idx, 1));
+    const mp = [], mn = [], mc = [], t = [0, 0, 0];
+    for (let k = 0; k < K; k++) { const p = new Float32Array(n * 3), q = new Float32Array(n * 3), c = new Float32Array(n * 3);
+      for (let i = 0; i < nm; i++) { oct(A.c_nrm, (k * nm + i) * 2, t, 0); const ds = shade(A.c_ao[k * nm + i]) - shade(A.c_ao0[i]); for (let j = 0; j < 3; j++) { const e = A.c_d[(k * nm + i) * 3 + j] / 127; p[i * 3 + j] = e * Math.abs(e) * C.dscale[k]; q[i * 3 + j] = t[j] - N[i * 3 + j]; c[i * 3 + j] = b[i * 3 + j] * ds; } }
+      mp.push(new THREE.BufferAttribute(p, 3)); mn.push(new THREE.BufferAttribute(q, 3)); mc.push(new THREE.BufferAttribute(c, 3)); }
+    const zero = new THREE.BufferAttribute(new Float32Array(n * 3), 3); for (const a of [A.c_heavy, A.c_slim]) { const p = new Float32Array(n * 3); for (let i = 0; i < a.length; i++) p[i] = a[i] * C.bscale; mp.push(new THREE.BufferAttribute(p, 3)); mn.push(zero); mc.push(zero); }
+    g.morphAttributes = { position: mp, normal: mn, color: mc }; g.morphTargetsRelative = true;
+    this.dye = { value: new THREE.Color(1, 1, 1) }; const weave = weaveTexture(), mt = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 1, side: THREE.DoubleSide }); mt.name = 'cloth';
+    // mask: x = takes the player's colour, y = roughness, z = weave (0 none, 0.5 pique knit, 1 twill), w = metal. The weave is laid on in the rest pose along
+    // the axis the cloth faces, so it needs no texture coordinates; far away its mip levels are flat and it vanishes
+    mt.onBeforeCompile = sh => { sh.uniforms.uDye = this.dye; sh.uniforms.uWeave = { value: weave };
+      sh.vertexShader = 'attribute vec4 mask; varying vec4 vMask; varying vec3 vRP; varying vec3 vRN;\n' + sh.vertexShader.replace('#include <color_vertex>', '#include <color_vertex>\n vMask = mask; vRP = position; vRN = normal;');
+      sh.fragmentShader = 'uniform vec3 uDye; uniform sampler2D uWeave; varying vec4 vMask; varying vec3 vRP; varying vec3 vRN;\n' + sh.fragmentShader
+        .replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb *= mix(vec3(1.0), uDye, vMask.x);')
+        .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vMask.y;').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vMask.w;')
+        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+          { vec3 an = abs(vRN); vec2 wuv = (an.x > an.z ? vRP.zy : vRP.xy) * 64.0; vec4 wv = texture2D(uWeave, wuv) * 2.0 - 1.0; vec2 wn = (vMask.z < 0.75 ? wv.xy : wv.zw) * step(0.25, vMask.z) * 0.26;
+            vec3 dpx = dFdx(-vViewPosition), dpy = dFdy(-vViewPosition); vec2 dux = dFdx(wuv), duy = dFdy(wuv); float dt = dux.x * duy.y - duy.x * dux.y;
+            if (abs(dt) > 1e-9) { vec3 Tg = normalize((dpx * duy.y - dpy * dux.y) * sign(dt)), Bg = normalize((dpy * dux.x - dpx * duy.x) * sign(dt)); normal = normalize(normal + Tg * wn.x + Bg * wn.y); } }`)
+        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n { float fz = pow(1.0 - clamp(abs(dot(normal, normalize(vViewPosition))), 0.0, 1.0), 4.0); totalEmissiveRadiance += diffuseColor.rgb * fz * 0.10 * step(0.25, vMask.z); }'); }; // the faint fuzz of cloth seen edge-on
+    const m = new THREE.SkinnedMesh(g, mt); m.bind(skel, this.mesh.bindMatrix); m.castShadow = true; m.receiveShadow = true; m.frustumCulled = false; this.cloth = m; this.keys = C.keys; this.body.add(m);
+  }
+  // how much of each captured swing point's folds shows at swing progress u
+  folds(u) {
+    if (!this.cloth) return; const w = this.cloth.morphTargetInfluences, K = this.keys, part = this.putt ? 'putt' : 'swing'; for (let i = 0; i < K.length - 1; i++) w[i] = 0;
+    const put = (u, s) => { let a = -1, b = -1; K.forEach((k, i) => { if (k[0] !== part) return; if (k[1] <= u + 1e-9) a = i; else if (b < 0) b = i; }); if (b < 0) b = a; const f = a === b ? 0 : sstep(K[a][1], K[b][1], u); if (a > 0) w[a - 1] += s * (1 - f); if (b > 0) w[b - 1] += s * f; };
+    const d = this.down; if (d && d.from < 0.45 && u > d.from && u < 0.62) { const s = sstep(d.from, 0.62, u); put(d.from, 1 - s); put(0.62, s); } else put(u, 1); // a short swing turns round before the top: straight from its own folds to impact's
+  }
+  // skin tone of the player: r, g, b in sRGB 0-1 (as read from a photo). Multiplies the default tone, so elbows, knuckles and tan lines stay
+  setSkinTone(r, g, b) { this.skinTone.value.setRGB(r, g, b, THREE.SRGBColorSpace); const d = new THREE.Color().setRGB(198 / 255, 146 / 255, 112 / 255, THREE.SRGBColorSpace), c = this.skinTone.value; c.set(c.r / d.r, c.g / d.g, c.b / d.b); }
+  // build: -1 slim, 0 as made, 1 heavy, up to 1.3. Widens torso, belly, seat and limbs with their clothes; hands, feet, head and grip stay
+  setBuild(k) { k = Math.max(-1, Math.min(1.3, +k || 0)); this.build = k; const h = Math.max(0, k), s = Math.max(0, -k); if (this.mesh.morphTargetInfluences) { this.mesh.morphTargetInfluences[0] = h; this.mesh.morphTargetInfluences[1] = s; } if (this.cloth) { const w = this.cloth.morphTargetInfluences, n = w.length; w[n - 2] = h; w[n - 1] = s; } }
+  clubStick(L) {
+    if (Math.abs((this.stickL || 0) - L) < 1e-4) return; this.stickL = L; const S = 10, rings = [[0, 0.0058, 1], [L - 0.27, 0.0078, 1], [L - 0.27, 0.0108, 0], [L - 0.004, 0.0138, 0], [L, 0.0118, 0]], p = [], n = [], c = [], ix = [];
+    rings.forEach(([y, r, m]) => { for (let k = 0; k < S; k++) { const a = k / S * Math.PI * 2; p.push(Math.cos(a) * r, y, Math.sin(a) * r); n.push(Math.cos(a), 0, Math.sin(a)); if (m) c.push(0.58, 0.61, 0.65); else c.push(0.0075, 0.0075, 0.0075); } });
+    for (let r = 0; r < 4; r++) for (let k = 0; k < S; k++) { if (r === 1) continue; const a = r * S + k, b = r * S + (k + 1) % S; ix.push(a, a + S, b, b, a + S, b + S); } const t = p.length / 3; p.push(0, L, 0); n.push(0, 1, 0); c.push(0.0075, 0.0075, 0.0075); for (let k = 0; k < S; k++) ix.push(4 * S + k, t, 4 * S + (k + 1) % S);
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(n, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3)); g.setIndex(ix); this.shaft.geometry.dispose(); this.shaft.geometry = g;
+  }
   // ------------------------------------------------------------------ API (same as the simple golfer)
   setColor(c) {
     const k = new THREE.Color(c), lum = k.r * 0.3 + k.g * 0.59 + k.b * 0.11;
-    this.mats.forEach(m => { if (m.name === 'shirt') m.color.copy(k); if (m.name === 'cap') m.color.copy(lum > 0.75 ? new THREE.Color(0x1d2733) : k.clone().multiplyScalar(0.85)); });
+    if (this.dye) this.dye.value.copy(k); this.mats.forEach(m => { if (m.name === 'shirt') m.color.copy(k); if (m.name === 'cap') m.color.copy(lum > 0.75 ? new THREE.Color(0x1d2733) : k.clone().multiplyScalar(0.85)); });
   }
   setClub(id) {
     this.club = id; const C = window.Golf && window.Golf.CLUB[id]; this.len = C ? C.len : 0.95; this.putt = id === 'PT';
@@ -259,9 +325,10 @@ class RealGolfer {
     // ---- write the bones, place the club
     this.Q.forEach((q, b) => this.bones[b].quaternion.copy(q)); this.bones[0].position.copy(this.root);
     const butt = G.clone().addScaledVector(d, -BUTT), head = G.clone().addScaledVector(d, this.Lc);
-    this.shaft.position.copy(head); this.shaft.quaternion.setFromUnitVectors(V(0, 1, 0), mD); this.shaft.scale.set(1, head.distanceTo(butt), 1);
+    this.shaft.position.copy(head); this.shaft.quaternion.setFromUnitVectors(V(0, 1, 0), mD); this.clubStick(head.distanceTo(butt));
     this.grip.position.copy(butt); this.grip.quaternion.setFromUnitVectors(V(0, -1, 0), d);
     const toe = V().crossVectors(mD, f).normalize(); _m.makeBasis(toe, mD, f); this.clubHead.position.copy(head); this.clubHead.quaternion.setFromRotationMatrix(_m);
+    this.folds(u);
     this.fk(); const mid = this.P[ix['foot.L']].clone().add(this.P[ix['foot.R']]).multiplyScalar(0.5); this.contact.position.set(mid.x, 0.006 + gz - sk, mid.z);
     this.headPos = head; if (this.noFollow) return; // (fitting: only the wrist angles are read)
     this.mesh.updateMatrixWorld(true); this.mesh.skeleton.update(); // bone matrices current even on frames that aren't rendered (raycasts, captures)
@@ -271,6 +338,7 @@ class RealGolfer {
   occludes(o, dir, far, margin = 0.1) {
     if (!this.boxes) { const A = this.A, n = A.pos.length / 3; this.boxes = this.rest.map(() => [V(1e9, 1e9, 1e9), V(-1e9, -1e9, -1e9)]);
       for (let i = 0; i < n; i++) { const b = A.sidx[i * 4], r = this.rest[b], bx = this.boxes[b]; _va.set(A.pos[i * 3] - r.x, A.pos[i * 3 + 1] - r.y, A.pos[i * 3 + 2] - r.z); bx[0].min(_va); bx[1].max(_va); }
+      if (this.cloth) { const p = this.cloth.geometry.attributes.position.array; for (let i = 0; i < p.length / 3; i++) { const b = A.c_sidx[i * 3], r = this.rest[b], bx = this.boxes[b]; _va.set(p[i * 3] - r.x, p[i * 3 + 1] - r.y, p[i * 3 + 2] - r.z); bx[0].min(_va); bx[1].max(_va); } }
       this.boxes.forEach(bx => { if (bx[0].x < 1e8) { bx[0].subScalar(0.01); bx[1].addScalar(0.01); } }); }
     this.mesh.updateMatrixWorld(); const inv = _m.copy(this.mesh.matrixWorld).invert(), O = o.clone().applyMatrix4(inv), D = dir.clone().transformDirection(inv), qi = new THREE.Quaternion();
     for (let b = 0; b < this.NB; b++) { const bx = this.boxes[b]; if (bx[0].x > 1e8) continue;
@@ -331,7 +399,7 @@ export class Golfer {
   constructor(T) {
     this.group = new THREE.Group(); this.T = T; this.impl = new SimpleGolfer(T); this.group.add(this.impl.group); this.state = { color: '#ffffff', club: '7I', pos: null, aim: 0, u: 0, stance: null };
     this.ready = fetch('art/golfer.bin').then(r => { if (!r.ok) throw new Error('golfer.bin ' + r.status); return r.arrayBuffer(); }).then(buf => {
-      const real = new RealGolfer(parse(buf), T), s = this.state; real.setColor(s.color); real.setClub(s.club); if (s.stance) real.setStance(s.stance); real.set(s.u);
+      const real = new RealGolfer(parse(buf), T), s = this.state; real.setColor(s.color); if (s.tone) real.setSkinTone(...s.tone); if (s.build) real.setBuild(s.build); real.setClub(s.club); if (s.stance) real.setStance(s.stance); real.set(s.u);
       this.group.remove(this.impl.group); this.impl = real; this.group.add(real.group); real.group.position.set(0, 0, 0); this.real = true;
       if (s.pos) this.place(s.pos, s.aim); if (this.onSwap) this.onSwap(); console.log('realistic golfer in use');
     }).catch(e => console.warn('golfer.bin unavailable, simple golfer stays', e));
@@ -345,6 +413,8 @@ export class Golfer {
   startDown() { if (this.impl.startDown) this.impl.startDown(); }
   react(k) { this.impl.react(k); }
   update(dt, a) { this.impl.update(dt, a); }
+  setSkinTone(r, g, b) { this.state.tone = [r, g, b]; if (this.impl.setSkinTone) this.impl.setSkinTone(r, g, b); }
+  setBuild(k) { this.state.build = k; if (this.impl.setBuild) this.impl.setBuild(k); }
   useSheet(img, sheet) { if (this.impl.useSheet) this.impl.useSheet(img, sheet); }
   get occludes() { return this.impl.occludes ? (o, d, f, m) => this.impl.occludes(o, d, f, m) : null; }
 }
