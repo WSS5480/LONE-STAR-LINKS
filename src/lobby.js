@@ -110,8 +110,8 @@ export function createLobby(o) {
         return post('/casino/pin', { t: j.t, phone: f('ph'), pin: f('pin') }).then(k => { if (!k || !k.player) throw new Error((k && k.error) || "Couldn't save that phone and PIN"); try { localStorage.setItem(PT, j.t); localStorage.setItem('lsl-pname', me.name); } catch (e) {} return profUp(); }); })
         .then(() => o.home(), e => say(e.message === 'that phone is already used by another player' ? 'That phone already has an account — go back and SIGN IN with its PIN' : e.message)); }; }
   function profButton() { const tb = document.getElementById('titleBtns'); if (!tb || document.getElementById('profBtn')) return; let nm = ''; try { nm = localStorage.getItem('lsl-pname') || ''; } catch (e) {}
-    const b = document.createElement('button'); b.id = 'profBtn'; b.className = 'btn alt'; b.style.cssText = 'flex:1;height:44px;font-size:15px';
-    b.innerHTML = ptok() ? (Looks.mine ? ava(Looks.mine.id, me.color, 30, 12, 'margin:-4px 6px -4px 0') : '&#128100; ') + esc(nm || 'PROFILE').toUpperCase() : '&#128100; SIGN IN'; b.onclick = () => profScreen();
+    const b = document.createElement('button'); b.id = 'profBtn'; b.className = 'btn alt'; b.style.cssText = 'flex:1.25 1 0;height:44px;font-size:15px';
+    b.innerHTML = ptok() ? (Looks.mine ? ava(Looks.mine.id, me.color, 26, 12, 'margin:-4px 4px -4px 0') : '&#128100; ') + esc((nm || 'PROFILE').trim().split(/\s+/)[0]).toUpperCase() : '&#128100; SIGN IN'; b.style.whiteSpace = 'nowrap'; b.style.minWidth = 0; b.style.letterSpacing = 0; b.style.padding = '0 4px'; b.onclick = () => profScreen();
     const row = tb.querySelector('[data-a=history]'); if (row && row.parentNode) row.parentNode.appendChild(b); else tb.appendChild(b); }
   const sheet = (inner, back) => { const el = $(`<div id="lobby" class="screen dim">${back ? '<button class="back">&#8592; Back</button>' : ''}<div class="sheet panel">${inner}</div></div>`); if (back) el.querySelector('.back').onclick = back; U.show(el); return el; };
   const mySeat = () => L.net ? L.net.info.seat : null;

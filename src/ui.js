@@ -7,10 +7,25 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;',
 const yd = m => Math.round(m * G.YD), ft = m => Math.round(m * G.FT);
 const toPar = v => v === 0 ? 'E' : v > 0 ? '+' + v : String(v);
 
+// EVERY WORD FITS ITS BUTTON (Dec 27 2026, Steve: "Make sure all words fit boxes"): measured on the phone itself, because each phone's own font runs a
+// little wider or narrower. A button whose words don't fit gets smaller letters, step by step, down to 60%. Checked by server/fit-check.js.
+function fitButtons(root, busy) {
+  const W = new WeakMap(); let due = 0;
+  const parts = b => [b, ...b.querySelectorAll('*')].filter(e => !/^(svg|path|circle|IMG|CANVAS)$/i.test(e.tagName) && [...e.childNodes].some(n => n.nodeType === 3 && n.textContent.trim()));
+  const fit = b => { if (!b.offsetParent || !b.clientWidth) return; const key = b.clientWidth + 'x' + b.clientHeight + b.textContent, was = W.get(b); if (was && was.key === key) return; if (was) was.set.forEach(([e, v]) => { e.style.fontSize = v; });
+    const P = parts(b); if (!P.length) return; const base = P.map(e => parseFloat(getComputedStyle(e).fontSize)), old = P.map(e => [e, e.style.fontSize]), T = []; P.forEach(e => e.childNodes.forEach(n => { if (n.nodeType === 3 && n.textContent.trim()) { const q = document.createRange(); q.selectNodeContents(n); T.push(q); } })); let k = 1, set = [];
+    const over = () => { const o = b.getBoundingClientRect(); return T.some(q => { const r = q.getBoundingClientRect(), x = r.width * 0.03; return r.width && (r.left - x < o.left + 2 || r.right + x > o.right - 2 || r.top < o.top - 1 || r.bottom > o.bottom + 1); }) || b.scrollWidth > b.clientWidth + 1; };
+    while (over() && k > 0.6) { k -= 0.05; set = old; P.forEach((e, i) => { e.style.fontSize = Math.max(8.5, base[i] * k).toFixed(1) + 'px'; }); }
+    W.set(b, { key: b.clientWidth + 'x' + b.clientHeight + b.textContent, set }); };
+  const all = () => { due = 0; if (busy()) { due = setTimeout(all, 400); return; } root.querySelectorAll('button').forEach(b => { try { fit(b); } catch (e) {} }); };
+  const soon = () => { if (!due) due = setTimeout(all, 30); };
+  new MutationObserver(soon).observe(root, { childList: true, subtree: true, characterData: true }); addEventListener('resize', soon); if (document.fonts && document.fonts.ready) document.fonts.ready.then(soon); soon();
+}
+
 export function createUI(app) {
   const face = p => app.lookOf ? app.lookOf(p) : null; // the saved golfer picture of the player in seat p (src/myface.js), or null
   const root = document.getElementById('ui');
-  const U = { root };
+  const U = { root }; fitButtons(root, () => !!(app.busy && app.busy()));
   // ---------------------------------------------------------------- HUD
   const hud = $(`<div id="hud" class="hide">
     <div id="holeCard" class="panel tap"><div id="holeNum">1</div><div id="holeMeta"><div class="l1"></div><div class="l2"></div><div class="l3"></div></div></div>

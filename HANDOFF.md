@@ -3,6 +3,13 @@
 This block is the newest and wins over anything older in this file. Read it fully before touching code.
 The same block sits at the top of HANDOFF.md in both repos: RIO-SHOWDOWN (site) and LONE-STAR-LINKS (games server).
 
+## 2026-12-27 5:15 PM — Whole beards, words that fit, a SAVE that's always there (Steve: "Whole beard did not come over", "Make sure all words fit boxes", "Save button to save the photo?")
+- **Beard**: three causes. (1) the neck skin was painted over the chin and jaw (aTag.x); it now stops where the beard is. (2) only DARK beards were seen; `hairAt` in face.js also takes another colour (gray, white). (3) it was flat; `Head.beard()` grows layers off the jaw in the hair mesh (no extra draw call), pattern read from the face picture, so a goatee stays a goatee. `look.beardLen` 0..1 (measured under the chin), `look.beardAdd` = a beard chosen without one in the photo. Outline: `beard_shape` in face_paint.py -> maps.png green + head.bin `bmask`.
+- MY GOLFER: BEARD, HAIR COLOR swatches, SAVE MY GOLFER sticks to the bottom. The preview's hair must not write alpha (page showed through as green): CustomBlending there only, NOT in the game (golferFade needs normal blending).
+- Hair colour: taken from the least skin-like pixels.
+- **Words fit**: `fitButtons` (ui.js) measures every button on the phone and shrinks its letters until they fit (60% floor; waits while a swing or shot is on). First names in the live score and on the title. Check: `node server/fit-check.js` (about 15 min, 56 screens x 5 phones; `--golfer` = MY GOLFER, online, scorecard only, 2 min).
+- Golfers saved before this keep their old face picture; a new photo gets the full beard.
+
 ## 2026-12-27 evening — Players' own golfers live on phones (branch golfer-face merged), and a lobby-over-the-game bug fixed
 - MY GOLFER in YOUR PROFILE. `node server/photo-e2e.js` (15) drives it through the real screens and real server: 18+ box, dark/blurry photos refused, save, in a game, REMOVE. Its test faces (tools/golfer/testfaces) are rendered, not real people.
 - **Bug (old, not from photos):** a phone that had just joined checks its alerts first, then drew the lobby; if the host tapped START in that moment the lobby came back over the running match ("Waiting for Rick to start"). `lobbyScreen()` now does nothing once the match is on.

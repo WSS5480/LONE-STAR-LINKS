@@ -181,7 +181,7 @@ def main():
     hd = np.stack([mm(short), mm(full), mm(lng), u8(d0[sv2])], 1)
     from PIL import Image as I2; hm = np.asarray(I2.fromarray((h.hmask * 255).astype(np.uint8)).resize((192, 192), I2.BOX))[::-1]
     arrays = [('pos', pos.astype(np.float32)), ('nrm', n8(h.N[src])), ('uv', uv.astype(np.float32)), ('sidx', h.SI[src]), ('swt', (h.SW[src] * 255).round().astype(np.uint8)), ('tag', np.stack([u8(neck), u8(h.isEye[src] * 1.), u8(h.AO[src]), u8(h.scalp[src])], 1)), ('idx', T.astype(np.uint16)),
-              ('hmask', hm), ('hv', hv.astype(np.uint16)), ('hd', hd), ('huv', np.array(suv, np.float32)), ('hover', (over[sv2]).astype(np.float32)), ('hidx', sT.astype(np.uint16)),
+              ('hmask', hm), ('bmask', np.asarray(Image.fromarray(np.asarray(Image.open(ROOT + '/art/face/maps.png'))[:, :256, 1]).resize((192, 192), Image.BOX))[::-1]), ('hv', hv.astype(np.uint16)), ('hd', hd), ('huv', np.array(suv, np.float32)), ('hover', (over[sv2]).astype(np.float32)), ('hidx', sT.astype(np.uint16)),
               ('cpos', capv.astype(np.float32)), ('cuv', capuv.astype(np.float32)), ('csh', u8(capsh)), ('cidx', capT.astype(np.uint16)), ('gpos', gl.astype(np.float32)), ('gidx', glT.astype(np.uint16)),
               ('lpos', lh[0].astype(np.float32)), ('lnrm', n8(lh[1])), ('ldens', u8(lh[2])), ('luv', lh[3].astype(np.float32)), ('lover', (lh[0][:, 1] - h.band(lh[0])).astype(np.float32)), ('lidx', lh[4].astype(np.uint16))]
     ctl = [L3[i].tolist() for i in MID] + [L3[i].tolist() for i in PAIR]

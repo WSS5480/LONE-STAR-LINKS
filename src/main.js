@@ -63,7 +63,7 @@ const U = createUI({
   histDelete: id => { try { localStorage.setItem(HIST, JSON.stringify(histLoad().filter(x => x.id !== id))); } catch (e) {} try { window.dispatchEvent(new CustomEvent('lsl-histdel', { detail: id })); } catch (e) {} },
   gameLog: () => gameLog(), wagers: () => (A.online && lobby.room ? lobby.room.wagers || [] : null), openWagers: back => lobby.wagers(back), gameType: back => lobby.type(back), gameTypeName: () => lobby.room && lobby.room.mode === 'live' ? 'LIVE' : 'ANYTIME', canCancel: () => !!(A.online && lobby.isHost()), cancelGame: () => lobby.cancel(),
   tbs: () => TBS, cycleTbs: () => cycleTBS(), ctl: () => CTL, cycleCtl: () => cycleCtl(),
-  board: k => BOARD.get(k), records: () => BOARD.records(), postMine: (name, done) => BOARD.postMine(name, done), myName: () => BOARD.myName(), lookOf: p => lookOf(p), myLook: () => Looks.mine && Looks.mine.id
+  busy: () => ['swing', 'downswing', 'flight'].includes(A.mode), board: k => BOARD.get(k), records: () => BOARD.records(), postMine: (name, done) => BOARD.postMine(name, done), myName: () => BOARD.myName(), lookOf: p => lookOf(p), myLook: () => Looks.mine && Looks.mine.id
 });
 const auto = createAuto({ G, A, get world() { return world; } });
 const cam = { pos: new THREE.Vector3(0, 30, 50), look: new THREE.Vector3(), tPos: new THREE.Vector3(0, 30, 50), tLook: new THREE.Vector3(), k: 3, kl: 6, fov: 0 };
@@ -303,11 +303,12 @@ scoreEl.onclick = e => { e.stopPropagation(); if (A.mode === 'aim') return U.el.
 let _scS = null, _scM = ''; const looksChanged = () => { _scS = null; if (A.s && A.s.players[A.s.turn]) { if (A.mode === 'title') dress(-1); else if (['aim', 'wait', 'handoff'].includes(A.mode)) dress(A.s.turn); if (A.mode === 'aim') refreshAim(true); } warmLooks(); };
 function scoreShow() {
   const s = A.s, on = !!s && !A.practice && s.players.length > 1 && !s.over && ['aim', 'swing', 'downswing', 'flight', 'settle', 'drop', 'wait'].includes(A.mode), m = on ? (A.mode === 'wait' ? 'up' : 'on') + (A.online ? A.online.seat : 'p') : '';
-  if (m !== _scM) { scoreEl.style.display = on ? 'flex' : 'none'; if (on) scoreEl.style.bottom = 'calc(' + (A.mode === 'wait' ? 76 : 24) + 'px + env(safe-area-inset-bottom))'; }
+  if (m !== _scM) { scoreEl.style.display = on ? 'flex' : 'none'; if (on) scoreEl.style.maxWidth = A.mode === 'wait' ? 'min(340px,calc(100vw - 20px))' : 'min(300px,calc(100vw - 172px))'; if (on) scoreEl.style.bottom = 'calc(' + (A.mode === 'wait' ? 76 : 24) + 'px + env(safe-area-inset-bottom))'; }
   if (!on || (s === _scS && m === _scM)) { _scM = m; return; } _scS = s; _scM = m;
   const st = G.standings(s), me = A.online ? A.online.seat : s.turn, two = s.players.length === 2 ? [0, 1] : [me, (st.find(x => x.p !== me) || st[0]).p], esc = t => String(t).replace(/[<>&"]/g, ''), tp = v => v === 0 ? 'E' : v > 0 ? '+' + v : '−' + -v;
+  const first = p => { const w = String(s.players[p].name).trim().split(/\s+/), f = w[0] || ''; return w[1] && s.players.some((x, i) => i !== p && String(x.name).trim().split(/\s+/)[0].toLowerCase() === f.toLowerCase()) ? f + ' ' + w[1][0] : f; }; // first names: whole words, never cut off
   scoreEl.innerHTML = two.map(p => { const t = st.find(x => x.p === p), b = s.balls[p], n = b ? b.strokes : 0;
-    return `<span data-p="${p}" style="min-width:0;flex:0 1 auto;text-align:center"><span style="display:flex;align-items:center;gap:5px;font-size:14px;justify-content:center">${ava(lookOf(p), s.players[p].color, 24, 9)}<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(s.players[p].name)}</span><b style="color:#ffcf3f;font-size:18px;flex:none">${tp(t.toPar)}</b></span><small style="display:block;font-size:10px;color:#cfe3c7;font-weight:700;white-space:nowrap">${b && b.done ? 'in with ' + n : n + ' this hole'}</small></span>`; }).join('') + (s.players.length > 2 ? `<small style="flex:none;font-size:11px;color:#cfe3c7">+${s.players.length - 2}</small>` : '');
+    return `<span data-p="${p}" style="flex:0 0 auto;text-align:center"><span style="display:flex;align-items:center;gap:5px;font-size:14px;justify-content:center">${ava(lookOf(p), s.players[p].color, 22, 9)}<span style="white-space:nowrap">${esc(first(p))}</span><b style="color:#ffcf3f;font-size:18px;flex:none">${tp(t.toPar)}</b></span><small style="display:block;font-size:10px;color:#cfe3c7;font-weight:700;white-space:nowrap">${b && b.done ? 'in with ' + n : n + ' this hole'}</small></span>`; }).join('') + (s.players.length > 2 ? `<small style="flex:none;font-size:11px;color:#cfe3c7">+${s.players.length - 2}</small>` : '');
 }
 function resume() { if (A.online && A.mode === 'wait') return; // the card was opened while waiting: just close it
   U.hud.classList.remove('hide'); A.mode = 'aim'; }
