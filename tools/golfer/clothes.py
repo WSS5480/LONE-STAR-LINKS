@@ -1,15 +1,44 @@
-# Dresses the MakeHuman body for golf: polo (collar, short sleeves) / slacks / belt / shoes / cap as offset shells of the body surface that
-# carry the body's own skin weights; glove, hair, brows, lips and eyes as vertex colours. Body faces hidden deep under cloth are dropped.
+# The bare parts of the golfer (head, neck, arms, gloved hand) with their vertex colours, and the cap. Body faces hidden under the clothes are
+# dropped. The clothes, belt and shoes are made by garment.py (Dec 27 2026); the old painted-on shells that lived here are gone.
 import numpy as np
 
 SKIN = (198, 146, 112); HAIR = (46, 32, 24); BROW = (52, 36, 26); LIP = (168, 96, 86); GLOVE = (242, 242, 238)
-PANTS = (196, 182, 150); BELT = (36, 28, 22); SHOE = (244, 244, 242); SOLE = (40, 40, 42); WHITE = (255, 255, 255)
+WHITE = (255, 255, 255)
 
 def vnormals(V, quads):
     N = np.zeros_like(V)
     for q in quads:
         a, b, c, d = (V[i] for i in q); n = np.cross(c - a, d - b); N[list(q)] += n
     l = np.linalg.norm(N, axis=1); l[l == 0] = 1; return N / l[:, None]
+
+def arms_and_glove(col, V, N, dom, SW, SI, J, RN, bv, G):
+    """living skin on the arms and right hand (sun on the outside of the forearm, redder elbows and knuckles, paler inside and under the sleeve,
+    faint mottling) and the panels of the glove on the left hand"""
+    rs = np.random.RandomState(4); k1 = rs.normal(size=(10, 3)); k1 *= (90 / np.linalg.norm(k1, axis=1))[:, None]; ph = rs.uniform(0, 6.28, 10); k2 = k1[:, [1, 2, 0]] * 2.6
+    B = G['M']['bones']; hd = {s: [B['finger%d-%d.%s' % (f, j, s)]['head'] for f in (2, 3, 4, 5) for j in (1, 2, 3)] for s in 'LR'}; Mb = G['Mb']; nm = {s: ['finger%d-%d.%s' % (f, j, s) for f in (2, 3, 4, 5) for j in (1, 2, 3)] for s in 'LR'}
+    kn = {s: np.array([(Mb[n][:3, :3] @ p + Mb[n][:3, 3]) if n in Mb else p for n, p in zip(nm[s], hd[s])]) for s in 'LR'}
+    sm = lambda a, b, x: (lambda t: t * t * (3 - 2 * t))(np.clip((x - a) / (b - a), 0, 1))
+    for v in bv:
+        n = dom[v]; b = n.split('.')[0]
+        if b not in ('upperarm', 'lowerarm', 'twist', 'hand'): continue
+        s = n[-1]; p = V[v]; E, H, U = J['lowerarm.' + s], J['hand.' + s], J['upperarm.' + s]; f = np.dot(p - E, H - E) / np.dot(H - E, H - E); ax = (H - E) / np.linalg.norm(H - E); palm = np.array(G['hands'][s]['n']); out_ = -np.dot(N[v], palm)
+        glove = s == 'L' and (b == 'hand' or (b == 'twist' and f > 0.89))
+        if glove:
+            c = np.array([240., 240, 236]); dk = np.linalg.norm(kn['L'] - p, axis=1); kd = dk.reshape(4, 3)
+            if out_ > 0.2 and kd[:, 0].min() < 0.0085: c = np.array([176., 178, 180])      # vents over the knuckles
+            elif out_ > -0.2 and kd[:, 1].min() < 0.0050: c = np.array([206., 207, 208])     # flex lines at the finger joints
+            if out_ < -0.4 and b == 'hand': c = c * np.array([0.955, 0.945, 0.92])           # palm leather, a little worn
+            col[v] = c; continue
+        c = np.array(SKIN, float); mot = np.sin(k1 @ p + ph).mean() * 0.05 + np.sin(k2 @ p + ph).mean() * 0.03; outer = np.clip(out_, -1, 1)
+        if b == 'upperarm':
+            t = np.dot(p - U, E - U) / np.dot(E - U, E - U); c = c * (1 + np.array([0.06, 0.075, 0.09]) * (1 - sm(0.45, 0.8, t)))   # paler where the sleeve covers it
+        tan = sm(0.0, 0.5, f) * (0.35 + 0.65 * sm(-0.5, 0.5, outer)) if b != 'upperarm' else 0; c = c * (1 - np.array([0.07, 0.125, 0.16]) * tan)
+        if b != 'upperarm': c = c * (1 + np.array([0.035, 0.03, 0.03]) * sm(0.1, 0.7, -outer))
+        el = np.exp(-(np.linalg.norm(p - E) / 0.055) ** 2) * sm(-0.2, 0.5, outer); c = c * (1 + np.array([0.02, -0.12, -0.13]) * el)
+        if b == 'hand':
+            dk = np.linalg.norm(kn[s] - p, axis=1).min(); c = c * (1 + np.array([0.0, -0.15, -0.16]) * np.exp(-(dk / 0.010) ** 2) * sm(-0.4, 0.4, outer))
+            if outer < -0.2: c = c * np.array([1.03, 0.95, 0.94])
+        col[v] = c * (1 + mot)
 
 def dress(G, bg):
     V = G['Vg']; F = G['M']['F']; Gr = G['M']['G']; SI, SW = G['SI'], G['SW']; J = G['J']; RN = bg.RN; jt = G['M']['joints']
@@ -45,6 +74,7 @@ def dress(G, bg):
         # short hair: above the ears and round the back, with sideburns; the hairline sits a little above the brows
         hair = (p[1] > ey + 0.045 and not (front and p[1] < ey + 0.075 and abs(p[0]) < 0.05)) or (p[1] > ey - 0.035 and p[2] < ez - 0.075) or (p[1] > ey - 0.02 and abs(p[0]) > 0.062 and p[2] < ez - 0.035 and p[2] > ez - 0.075)
         if hair and n == 'head': col[v] = HAIR
+    arms_and_glove(col, V, N, dom, SW, SI, J, RN, bv, G)
     # eyes: sclera, iris, pupil looking down the eye bone
     for i in eyes:
         for v in F[i]:
@@ -56,49 +86,20 @@ def dress(G, bg):
     for i in body:
         q = F[i]
         for k in range(4): nb.setdefault(q[k], set()).update(q)
-    border = set(v for v in bv if reg[v] and any(reg[w] != reg[v] for w in nb[v]))
-    for _ in range(2): border |= set(w for v in list(border) for w in nb[v] if reg[w])
-    keep = [i for i in body if not (all(reg[v] for v in F[i]) and not any(v in border for v in F[i]))] + eyes
+    def seen(v):  # bare skin, or skin that a loose sleeve, the open neck or a hem can show
+        p = V[v]; n = dom[v]; b = n.split('.')[0]
+        if b in ('head', 'neck', 'lowerarm', 'twist', 'hand'): return True
+        if b == 'upperarm': ua, la = J[n], J['lowerarm.' + n[-1]]; return np.dot(p - ua, la - ua) / np.dot(la - ua, la - ua) > 0.45
+        return b in ('spine01', 'clavicle') and np.linalg.norm(p - J['neck']) < 0.115
+    vis = {v: seen(v) for v in bv}; keep = [i for i in body if any(vis[v] for v in F[i])] + eyes
     # ---------- shells
-    out = dict(V=[], C=[], SI=[], SW=[], tri={})
+    out = dict(V=[], C=[], SI=[], SW=[], SRC=[], tri={})
     def addv(p, c, src):
-        out['V'].append(p); out['C'].append(c); out['SI'].append(SI[src]); out['SW'].append(SW[src]); return len(out['V']) - 1
+        out['V'].append(p); out['C'].append(c); out['SI'].append(SI[src]); out['SW'].append(SW[src]); out['SRC'].append(src); return len(out['V']) - 1
     def tri(mat, a, b, c): out['tri'].setdefault(mat, []).extend([a, b, c])
     vmap = {}
     for v in sorted(set(v for i in keep for v in F[i])): vmap[v] = addv(V[v], col[v], v)
     for i in keep: a, b, c, d = (vmap[v] for v in F[i]); tri('skin', a, b, c); tri('skin', a, c, d)
-    def smoothed(rname, iters=12):
-        vs = [v for v in bv if reg[v] == rname]; P = V.copy(); inner = [v for v in vs if v not in border]
-        nbr = {v: [w for w in nb[v] if w != v and reg[w] == rname] for v in inner}
-        for it in range(iters):
-            for lam in (0.5, -0.53):
-                Q = P.copy()
-                for v in inner:
-                    if nbr[v]: Q[v] = P[v] + lam * (np.mean(P[nbr[v]], 0) - P[v])
-                P = Q
-        return P
-    def shell(rname, mat, thick, color, sole=None, P=None):
-        P = V if P is None else P
-        faces = [i for i in body if all(reg[v] == rname for v in F[i]) or (rname == 'shoe' and sum(reg[v] == 'shoe' for v in F[i]) >= 3)]
-        m = {}
-        for i in faces:
-            for v in F[i]:
-                if v not in m:
-                    p = P[v] + N[v] * thick(v); c = color(v) if callable(color) else color
-                    if sole and N[v][1] < -0.45: p = p + np.array([0, -0.011, 0]) + N[v] * 0.004; c = SOLE
-                    m[v] = addv(p, c, v)
-        for i in faces: a, b, c, d = (m[v] for v in F[i]); tri(mat, a, b, c); tri(mat, a, c, d)
-        return faces, m
-    def sleeve_t(v):
-        n = dom[v]
-        if n.startswith('upperarm'): return 0.016
-        if n.startswith('spine0') and V[v][1] < J['spine02'][1]: return 0.013
-        return 0.010
-    sf, sm = shell('shirt', 'shirt', sleeve_t, WHITE, P=smoothed('shirt', 14))
-    def leg_t(v):
-        y = V[v][1]; s = dom[v][-1] if '.' in dom[v] else 'L'; k = np.clip((J['lowerleg.' + s][1] - y) / (J['lowerleg.' + s][1] - J['foot.' + s][1]), 0, 1) if dom[v][-2:] in ('.L', '.R') else 0
-        return 0.016 + 0.014 * k
-    pf, pm = shell('pants', 'pants', leg_t, PANTS, P=smoothed('pants', 16))
     from scipy.spatial import cKDTree
     tree = cKDTree(V[bv]); bva = np.array(bv)
     def addn(p, c):  # new vertex weighted like the nearest body vertex
@@ -112,45 +113,6 @@ def dress(G, bg):
             for k, sgn in ((0, 1), (len(idx) - 1, -1)):
                 cidx = addn(np.mean(rings[k], 0), cols(k, 0))
                 for j in range(m): a, b = idx[k][j], idx[k][(j + 1) % m]; (tri(mat, cidx, b, a) if sgn > 0 else tri(mat, cidx, a, b))
-    for sd in 'LR':
-        fv = np.array([V[v] for v in bv if dom[v] in ('foot.' + sd, 'toe.' + sd) or (dom[v] == 'lowerleg.' + sd and V[v][1] < J['foot.' + sd][1] + 0.03)])
-        fw = J['toe.' + sd] - J['foot.' + sd]; fw[1] = 0; fw /= np.linalg.norm(fw); sdv = np.cross([0, 1, 0], fw); ys = fv[:, 1].min()
-        t = (fv - J['foot.' + sd]) @ fw; lo, hi = t.min() - 0.012, t.max() + 0.012; rings = []
-        for k in range(13):
-            u = k / 12; tt = lo + (hi - lo) * u; near = fv[np.abs(t - tt) < (hi - lo) / 14]
-            if len(near) < 3: near = fv[np.argsort(np.abs(t - tt))[:20]]
-            so = (near - J['foot.' + sd]) @ sdv; w0, w1 = so.min() - 0.009, so.max() + 0.009; top = near[:, 1].max() + 0.007
-            if u > 0.82: top = ys + (top - ys) * (1 - (u - 0.82) / 0.18 * 0.55); sh = 1 - ((u - 0.82) / 0.18) ** 2 * 0.75; mid = (w0 + w1) / 2; w0, w1 = mid + (w0 - mid) * sh, mid + (w1 - mid) * sh
-            if u < 0.1: sh = 0.75 + 0.25 * u / 0.1; mid = (w0 + w1) / 2; w0, w1 = mid + (w0 - mid) * sh, mid + (w1 - mid) * sh
-            base = J['foot.' + sd] + fw * tt; ring = []
-            for j in range(14):
-                a = j / 14 * 2 * np.pi; cx, cy = np.cos(a), np.sin(a)  # cy>0 top, cy<0 sole (flat)
-                ox = (w0 + w1) / 2 + (w1 - w0) / 2 * cx * (1 if cy >= 0 else 0.98); oy = (ys - 0.012) + (top - ys + 0.012) * (0.5 + 0.5 * cy) if cy >= 0 else (ys - 0.012) + 0.012 * (1 + cy) * 0.6
-                ring.append(np.array([base[0], 0, base[2]]) + sdv * ox + np.array([0, oy, 0]))
-            rings.append(ring)
-        loft(rings, 'shoes', lambda k, j: SOLE if np.sin(j / 14 * 2 * np.pi) < -0.2 else SHOE)
-    # ---------- belt: a smooth band fitted round the waist at the shirt / slacks join, brass buckle in front
-    wv = np.array([V[v] for v in bv if abs(V[v][1] - ybelt) < 0.02 and dom[v] in ('root', 'spine05', 'spine04', 'spine03')])
-    c0 = wv.mean(0); ang = np.arctan2(wv[:, 0] - c0[0], wv[:, 2] - c0[2]); rad = np.hypot(wv[:, 0] - c0[0], wv[:, 2] - c0[2]); rings = [[], []]
-    for k in range(48):
-        a = k / 48 * 2 * np.pi - np.pi; da = np.abs((ang - a + np.pi) % (2 * np.pi) - np.pi); r = rad[da < 0.12].max() if np.any(da < 0.12) else rad.max(); dv = np.array([np.sin(a), 0, np.cos(a)])
-        for h, ring in ((-0.017, rings[0]), (0.017, rings[1])): ring.append(np.array([c0[0], ybelt + h, c0[2]]) + dv * (r + 0.019))
-    loft(rings, 'pants', lambda k, j: (150, 120, 62) if abs(j - 24) <= 1 else BELT, closeEnds=False)
-    # ---------- collar: stand + turned-down leaf round the neck, open at the front (polo)
-    up = J['head'] - J['neck']; up /= np.linalg.norm(up); cN = J['neck'] + up * 0.004
-    nv = np.array([V[v] for v in bv if dom[v] in ('neck', 'spine01', 'clavicle.L', 'clavicle.R') and abs(np.dot(V[v] - cN, up)) < 0.012])
-    rel = nv - cN; rel -= np.outer(rel @ up, up); ex = np.array([1.0, 0, 0]); ez = np.cross(ex, up); ez /= np.linalg.norm(ez); ang = np.arctan2(rel @ ex, rel @ ez); rr = np.linalg.norm(rel, axis=1)
-    nn = (np.abs(rel @ ex) < 0.09) & (rr < 0.09); RX = np.percentile(np.abs(rel[nn] @ ex), 85); RZF = np.percentile(np.clip(rel[nn] @ ez, 0, None), 92); RZB = np.percentile(np.clip(-(rel[nn] @ ez), 0, None), 92)
-    rows = []
-    for k in range(-15, 16):
-        a = k / 15 * (np.pi - 0.42); r = 1 / np.sqrt((np.sin(a) / RX) ** 2 + (np.cos(a) / (RZF if np.cos(a) > 0 else RZB)) ** 2) + 0.008
-        dv = ex * np.sin(a) + ez * np.cos(a); front = np.cos(a); hgt = 0.032 - 0.012 * max(0, front) ** 2
-        b0 = cN + dv * r; rows.append([b0 - up * 0.006, b0 + up * hgt + dv * 0.003, b0 + up * (hgt - 0.003) + dv * 0.014, b0 + up * (hgt * 0.35) + dv * 0.026])
-    rows = rows[15:] + rows[:15]  # start at the back so the opening sits at the front
-    idx = [[addn(p, WHITE) for p in r] for r in rows]
-    for k in range(len(idx) - 1):
-        if k == 14: continue  # the front opening
-        for q in range(3): a, b, c, d = idx[k][q], idx[k + 1][q], idx[k + 1][q + 1], idx[k][q + 1]; tri('shirt', a, b, c); tri('shirt', a, c, d)
     # ---------- cap: a crown fitted over the skull (ellipsoid from the scalp points) and a curved brim
     hp = np.array([V[v] for v in bv if dom[v] == 'head' and V[v][1] > ey - 0.01]); cx_, cz_ = hp[:, 0].mean(), hp[:, 2].mean(); top = hp[:, 1].max()
     ytopc = top + 0.011; yfr = ey + 0.048; ybk = ey - 0.002; cy_ = ey + 0.01
