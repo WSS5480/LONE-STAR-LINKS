@@ -1,0 +1,2 @@
+MediaPipe Face Mesh (@mediapipe/face_mesh 0.4.1633559619), Google, Apache License 2.0 (LICENSE.txt). Unmodified.
+art/face/lm.json contains the triangle list of the MediaPipe canonical face model, same licence.

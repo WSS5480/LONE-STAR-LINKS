@@ -4,6 +4,7 @@ import * as THREE from './three.module.min.js';
 import { makeTextures, loadArt } from './tex.js';
 import { createWorld, V3 } from './world.js';
 import { Golfer } from './golfer.js';
+import { Looks, ava } from './myface.js';
 import { createUI, yd, ft, toPar } from './ui.js';
 import { createAuto } from './auto.js';
 import { showHowTo, showControls } from './howto.js';
@@ -62,7 +63,7 @@ const U = createUI({
   histDelete: id => { try { localStorage.setItem(HIST, JSON.stringify(histLoad().filter(x => x.id !== id))); } catch (e) {} try { window.dispatchEvent(new CustomEvent('lsl-histdel', { detail: id })); } catch (e) {} },
   gameLog: () => gameLog(), wagers: () => (A.online && lobby.room ? lobby.room.wagers || [] : null), openWagers: back => lobby.wagers(back), gameType: back => lobby.type(back), gameTypeName: () => lobby.room && lobby.room.mode === 'live' ? 'LIVE' : 'ANYTIME', canCancel: () => !!(A.online && lobby.isHost()), cancelGame: () => lobby.cancel(),
   tbs: () => TBS, cycleTbs: () => cycleTBS(), ctl: () => CTL, cycleCtl: () => cycleCtl(),
-  board: k => BOARD.get(k), records: () => BOARD.records(), postMine: (name, done) => BOARD.postMine(name, done), myName: () => BOARD.myName()
+  board: k => BOARD.get(k), records: () => BOARD.records(), postMine: (name, done) => BOARD.postMine(name, done), myName: () => BOARD.myName(), lookOf: p => lookOf(p), myLook: () => Looks.mine && Looks.mine.id
 });
 const auto = createAuto({ G, A, get world() { return world; } });
 const cam = { pos: new THREE.Vector3(0, 30, 50), look: new THREE.Vector3(), tPos: new THREE.Vector3(0, 30, 50), tLook: new THREE.Vector3(), k: 3, kl: 6, fov: 0 };
@@ -98,7 +99,7 @@ function go(k, cfg) {
 function title() { skipHint(false); A.skipShot = false;
   A.mode = 'title'; U.hud.classList.add('hide'); U.announce(null); U.tip(null);
   A.s = G.newMatch({ seed: 'title' }); loadHole(); golfer.group.visible = true;
-  const b = ballPos(0); golfer.place(V3(b.x, b.y, b.z), G.hole(0).teeHead); golfer.setClub('DR'); golfer.set(0); world.setBall(b.x, b.y, b.z, camera);
+  const b = ballPos(0); golfer.place(V3(b.x, b.y, b.z), G.hole(0).teeHead); golfer.setClub('DR'); golfer.set(0); dress(-1); world.setBall(b.x, b.y, b.z, camera);
   U.title(); addHowToButton(); try { BOARD.flush(); } catch (e) {} buildTag(document.getElementById('title')); lobby.badge();
 }
 // build label (bottom corner): tap = check for a newer build now
@@ -190,11 +191,22 @@ function clearClub(id, aim) {
     return best.id;
   } catch (e) { return id; }
 }
+// PLAYERS' OWN GOLFERS (Dec 27 2026, Steve: "Upload photo and play resembles player"). Online: by seat from the room view (can change mid-game);
+// one phone: the signed-in player's own seat (the seat with his name, else the first). Loading never holds the game up: the default golfer
+// stands in, then the player's own appears.
+function lookOf(p) {
+  if (A.online) return (lobby.lookIds()[p]) || null; const m = Looks.mine, s = A.s; if (!m || !s) return null; if (s.players.length === 1) return m.id;
+  const nm = BOARD.myName().toLowerCase(), k = nm ? s.players.findIndex(q => String(q.name).trim().toLowerCase() === nm) : -1; return p === (k < 0 ? 0 : k) ? m.id : null;
+}
+let _lk = null;
+function dress(p) { const id = p < 0 ? (Looks.mine && Looks.mine.id) || null : lookOf(p); if (id === _lk) return; _lk = id; if (!id) { golfer.setLook(null); return; }
+  if (!golfer.hasLook(id)) golfer.setLook(null); Looks.get(id).then(l => { if (_lk !== id) return; if (!l) { _lk = null; golfer.setLook(null); return; } golfer.setLook(l); }); }
+function warmLooks() { if (A.online) lobby.lookIds().forEach(id => { if (id) Looks.get(id).then(l => l && golfer.preload(l)); }); }
 function placeForTurn() {
   lookReset();
   const s = A.s, b = ballPos(), p = s.players[s.turn];
   A.club = G.suggestClub(s); A.type = 'normal'; A.spin = 'none'; A.aim = defaultAim(); if (!A.online || s.turn === A.online.seat) A.club = clearClub(A.club, A.aim);
-  golfer.setColor(p.color); golfer.setClub(A.club); placeGolfer(A.aim); golfer.set(0); golfer.group.visible = true;
+  dress(s.turn); golfer.setColor(p.color); golfer.setClub(A.club); placeGolfer(A.aim); golfer.set(0); golfer.group.visible = true;
   world.setBall(b.x, b.y, b.z, camera, '#ffffff'); world.trailPush(false); world.updTrail(camera, 0);
 }
 const mapBtn = document.createElement('button'); mapBtn.id = 'mapBtn'; mapBtn.className = 'panel tap'; mapBtn.innerHTML = '<span style="font-size:18px">&#9638;</span><br>MAP';
@@ -288,14 +300,14 @@ function aimStart() {
    you and the best of the others, then how many more. Tap = the full scorecard (also while waiting). */
 const scoreEl = document.createElement('button'); scoreEl.id = 'liveScore'; scoreEl.className = 'panel tap'; scoreEl.style.cssText = 'position:absolute;left:50%;transform:translateX(-50%);height:50px;max-width:min(300px,calc(100vw - 172px));padding:4px 10px;border-radius:12px;color:#fff;display:none;z-index:5;gap:12px;align-items:center;justify-content:center;font-weight:800;line-height:1.15;box-sizing:border-box;'; U.root.appendChild(scoreEl);
 scoreEl.onclick = e => { e.stopPropagation(); if (A.mode === 'aim') return U.el.scoreBtn.onclick(); if (A.mode === 'wait' && A.online) { SFX.click(); U.card(A.s); } };
-let _scS = null, _scM = '';
+let _scS = null, _scM = ''; const looksChanged = () => { _scS = null; if (A.s && A.s.players[A.s.turn]) { if (A.mode === 'title') dress(-1); else if (['aim', 'wait', 'handoff'].includes(A.mode)) dress(A.s.turn); if (A.mode === 'aim') refreshAim(true); } warmLooks(); };
 function scoreShow() {
   const s = A.s, on = !!s && !A.practice && s.players.length > 1 && !s.over && ['aim', 'swing', 'downswing', 'flight', 'settle', 'drop', 'wait'].includes(A.mode), m = on ? (A.mode === 'wait' ? 'up' : 'on') + (A.online ? A.online.seat : 'p') : '';
   if (m !== _scM) { scoreEl.style.display = on ? 'flex' : 'none'; if (on) scoreEl.style.bottom = 'calc(' + (A.mode === 'wait' ? 76 : 24) + 'px + env(safe-area-inset-bottom))'; }
   if (!on || (s === _scS && m === _scM)) { _scM = m; return; } _scS = s; _scM = m;
   const st = G.standings(s), me = A.online ? A.online.seat : s.turn, two = s.players.length === 2 ? [0, 1] : [me, (st.find(x => x.p !== me) || st[0]).p], esc = t => String(t).replace(/[<>&"]/g, ''), tp = v => v === 0 ? 'E' : v > 0 ? '+' + v : '−' + -v;
   scoreEl.innerHTML = two.map(p => { const t = st.find(x => x.p === p), b = s.balls[p], n = b ? b.strokes : 0;
-    return `<span data-p="${p}" style="min-width:0;flex:0 1 auto;text-align:center"><span style="display:flex;align-items:center;gap:5px;font-size:14px;justify-content:center"><i style="flex:none;width:9px;height:9px;border-radius:50%;background:${s.players[p].color}"></i><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(s.players[p].name)}</span><b style="color:#ffcf3f;font-size:18px;flex:none">${tp(t.toPar)}</b></span><small style="display:block;font-size:10px;color:#cfe3c7;font-weight:700;white-space:nowrap">${b && b.done ? 'in with ' + n : n + ' this hole'}</small></span>`; }).join('') + (s.players.length > 2 ? `<small style="flex:none;font-size:11px;color:#cfe3c7">+${s.players.length - 2}</small>` : '');
+    return `<span data-p="${p}" style="min-width:0;flex:0 1 auto;text-align:center"><span style="display:flex;align-items:center;gap:5px;font-size:14px;justify-content:center">${ava(lookOf(p), s.players[p].color, 24, 9)}<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(s.players[p].name)}</span><b style="color:#ffcf3f;font-size:18px;flex:none">${tp(t.toPar)}</b></span><small style="display:block;font-size:10px;color:#cfe3c7;font-weight:700;white-space:nowrap">${b && b.done ? 'in with ' + n : n + ' this hole'}</small></span>`; }).join('') + (s.players.length > 2 ? `<small style="flex:none;font-size:11px;color:#cfe3c7">+${s.players.length - 2}</small>` : '');
 }
 function resume() { if (A.online && A.mode === 'wait') return; // the card was opened while waiting: just close it
   U.hud.classList.remove('hide'); A.mode = 'aim'; }
@@ -944,7 +956,7 @@ const BOARD = (() => {
   const myName = () => { try { return (localStorage.getItem('lsl-pname') || localStorage.getItem('lsl-name') || '').trim(); } catch (e) { return ''; } };
   const qGet = () => { try { const a = JSON.parse(localStorage.getItem(Q) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } };
   const qPut = a => { try { localStorage.setItem(Q, JSON.stringify(a.slice(-10))); } catch (e) {} };
-  const send = body => fetch(base() + '/golf/board', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(j);
+  const send = body => fetch(base() + '/golf/board', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(Looks.token() ? Object.assign({}, body, { pt: Looks.token() }) : body) }) /* signed in: the round carries the player's picture */.then(j);
   function post(body) { recs = null; return send(body).catch(e => { if (!/Couldn't check|no board|Only full|Bad/.test(e.message)) qPut(qGet().concat([body])); throw e; }); }
   function flush() { const a = qGet(); if (!a.length) return; qPut([]); a.reduce((p, b) => p.then(() => send(b).catch(e => { if (/Failed to fetch|NetworkError|Load failed|Server error/i.test(e.message)) qPut(qGet().concat([b])); })), Promise.resolve()); }
   // a full course, not practice, not a capture subset: same test the server makes
@@ -998,7 +1010,7 @@ window.addEventListener('pointermove', e => { if (drag && A.practice) A.pAimed +
 
 // ------------------------------------------------------------------ online (lobby.js + Net.ws). The server runs golf.js and is the authority:
 // every shot comes back with the server's state, which replaces ours after the animation (snap to its resting spots).
-const lobby = createLobby({ U, G, Net: window.Net, state: () => A.s, mode: () => A.mode, home: () => { A.online = null; title(); }, go: (k) => go(k), card: () => U.card(A.s, { final: true, hole: A.s.holes.length - 1, board: BOARD.last }), start: (m, net, resync, cu) => onlineStart(m, net, resync, cu) });
+const lobby = createLobby({ U, G, Net: window.Net, state: () => A.s, mode: () => A.mode, home: () => { A.online = null; title(); }, go: (k) => go(k), card: () => U.card(A.s, { final: true, hole: A.s.holes.length - 1, board: BOARD.last }), start: (m, net, resync, cu) => onlineStart(m, net, resync, cu), looks: () => looksChanged() });
 // cu (anytime games): {start, msgs} = the state before the shots this phone hasn't seen, and those shots to replay first
 // every shot so far, replayed from the match options + the shared shot list (identical on every phone): hole, player, club, what happened
 function gameLog() {
@@ -1115,7 +1127,7 @@ function step(dt, noRender) {
   { const onTop = !!A.s && H().kind !== 'putt' && ['aim', 'swing', 'downswing', 'handoff', 'wait'].includes(A.mode); world.ball.material.depthTest = !onTop; world.ball.renderOrder = onTop ? 3 : 0; } // round 12b: at address the ball is drawn over the soled club (from behind, a club head covers a 3 px ball); in play it hides normally
   golferFade(dt); flagFade(dt); flyBtnShow(); scoreShow();
   if (A.checkOn) { ballCheck(); canopyCheck(); }
-  if (!noRender) renderFrame();
+  if (!noRender && !Looks.stage) renderFrame(); // (the MY GOLFER screen draws its own golfer over a still picture of the course)
 }
 function quality(raw) { // judged on real elapsed time, never in frame-stepped captures
   if (A.manual || A.q >= 3) return; const q = qAcc; q.cool -= raw; if (raw > 250) return; q.n++; q.sum += raw; if (q.n < 90 && q.sum < 1500) return;

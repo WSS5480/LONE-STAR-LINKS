@@ -112,10 +112,12 @@
     function lost() { if (closed || !info.token) return; if (!offAt) { offAt = Date.now(); offN = 0; } emit('status', 'reconnecting'); reconnect(); }
     function reconnect() {
       if (closed || sock || opening) return;
-      open(25000).then(function () { var s = sock; tx({ t: 'resume', code: info.code, token: info.token }); setTimeout(function () { if (sock === s && s && !seated && !closed) stale(); }, 7000); }, // through, but no answer: try again
+      open(25000).then(function () { var s = sock; tx(withPt({ t: 'resume', code: info.code, token: info.token })); setTimeout(function () { if (sock === s && s && !seated && !closed) stale(); }, 7000); }, // through, but no answer: try again
         function () { if (!closed) setTimeout(reconnect, Math.min(4000, 500 * Math.pow(2, tries++))); });
     }
     function hurry() { if (closed || sock || !info.token) return; tries = 0; if (kick) kick(); else reconnect(); } // signal back, app back, or a tap on "Reconnecting"
+    // the signed-in profile's token (Net.pt, set by the lobby): the server ties this seat to the account, whose golfer then shows in the room (Dec 27 2026)
+    function withPt(m, me) { var t = null; try { t = (me && me.pt) || (API.pt && API.pt()); } catch (e) {} if (t) m.pt = t; return m; }
     function tx(m) { if (sock && sock.readyState === 1) { sock.send(JSON.stringify(m)); return true; } return false; }
     function rx(m) {
       if (m.room) { info.room = m.room; }
@@ -123,7 +125,7 @@
       if (m.t === 'shot') settle(m.n + 1, m.state);
       if (m.t === 'joined') { seated = true; if (offAt) { var sec = Math.round((Date.now() - offAt) / 1000), k = offN; offAt = 0; offN = 0; if (sec >= 2) setTimeout(function () { tx({ t: 'note', k: 'back online after ' + sec + 's, ' + k + ' tries' }); }, 50); } }
       if (m.t === 'error' && m.code === 'bad' && m.msg === 'Bad shot.') settle(1e9);
-      if (m.t === 'error' && !seated && !wait && !closed && info.token && info.code && (m.code === 'server' || m.code === 'nope')) { var sk = sock; setTimeout(function () { if (sock === sk && !seated && !closed) tx({ t: 'resume', code: info.code, token: info.token }); }, 1500); }
+      if (m.t === 'error' && !seated && !wait && !closed && info.token && info.code && (m.code === 'server' || m.code === 'nope')) { var sk = sock; setTimeout(function () { if (sock === sk && !seated && !closed) tx(withPt({ t: 'resume', code: info.code, token: info.token })); }, 1500); }
       if (m.t === 'joined') { info.code = m.code; info.seat = m.seat; info.token = m.token; emit('status', 'online'); if (wait) { var w = wait; wait = null; w.ok(m); } emit('room', m.room); emit('presence', m.room.players); return; }
       if (m.t === 'error') { if (wait && m.code !== 'stale') { var w2 = wait; wait = null; w2.bad(Object.assign(new Error(m.msg), { code: m.code })); } if (m.code === 'gone' || m.code === 'replaced') info.token = null; emit('error', m); return; }
       if (m.t === 'room') { if (m.you != null) info.seat = m.you; emit('room', m.room); emit('presence', m.room.players); return; }
@@ -144,7 +146,7 @@
       url: url, info: info,
       get id() { return info.seat; },
       connect: function () { closed = false; return sock ? Promise.resolve() : open(); },
-      create: function (me, opts) { closed = false; opts = opts || {}; return ask({ t: 'create', name: me && me.name, color: me && me.color, title: opts.title, mode: opts.mode }); },
+      create: function (me, opts) { closed = false; opts = opts || {}; return ask(withPt({ t: 'create', name: me && me.name, color: me && me.color, title: opts.title, mode: opts.mode }, me)); },
       // request/reply by id: status(games=[{code, token}]) -> [{code, ok, title, phase, mode, players, turn, you, ...}], peek(code) -> {ok, title, phase, players}
       call: function (m) { return (sock ? Promise.resolve() : open()).then(function () { return new Promise(function (ok, bad) { var id = ++callN; m.id = id; calls[id] = ok; tx(m); setTimeout(function () { if (calls[id]) { delete calls[id]; bad(new Error('timeout')); } }, o.timeout || 8000); }); }); },
       status: function (games) { return api.call({ t: 'status', games: games }).then(function (m) { return m.games; }); },
@@ -154,14 +156,14 @@
       pushSub: function (sub) { return tx({ t: 'push', sub: sub }); },
       // LEAVE GAME (gives up the seat) but keeps the socket for the other games
       leaveGame: function () { return new Promise(function (ok) { leftFn = ok; if (!tx({ t: 'leave' })) ok(); setTimeout(function () { if (leftFn === ok) { leftFn = null; ok(); } }, 3000); }).then(function () { info.code = null; info.seat = null; info.token = null; info.room = null; }); },
-      join: function (code, me) { closed = false; if (!code) return api.create(me); return ask({ t: 'join', code: String(code).toUpperCase(), name: me && me.name, color: me && me.color }); },
-      resume: function (code, token) { closed = false; info.code = code; info.token = token; return ask({ t: 'resume', code: code, token: token }); },
+      join: function (code, me) { closed = false; if (!code) return api.create(me); return ask(withPt({ t: 'join', code: String(code).toUpperCase(), name: me && me.name, color: me && me.color }, me)); },
+      resume: function (code, token) { closed = false; info.code = code; info.token = token; return ask(withPt({ t: 'resume', code: code, token: token })); },
       wager: function (w) { return tx(Object.assign({ t: 'wager' }, w)) ? Promise.resolve() : Promise.reject(new Error('offline')); },
       mode: function (m) { return tx({ t: 'mode', mode: m }) ? Promise.resolve() : Promise.reject(new Error('offline')); },
       cancel: function () { return tx({ t: 'cancel' }) ? Promise.resolve() : Promise.reject(new Error('offline')); },
       onCancelled: function (f) { H.cancelled.push(f); },
-      rematch: function () { closed = false; return ask({ t: 'rematch' }); }, onRematch: function (f) { H.rematch.push(f); },
-      reclaim: function (code, seat) { closed = false; return ask({ t: 'reclaim', code: String(code).toUpperCase(), seat: seat }); },
+      rematch: function () { closed = false; return ask(withPt({ t: 'rematch' })); }, onRematch: function (f) { H.rematch.push(f); },
+      reclaim: function (code, seat) { closed = false; return ask(withPt({ t: 'reclaim', code: String(code).toUpperCase(), seat: seat })); },
       start: function (opts) { return tx({ t: 'start', opts: opts || {} }) ? Promise.resolve() : Promise.reject(new Error('offline')); },
       sendShot: function (input) { var inp = Object.assign({}, input), n = inp.n; delete inp.n; outs.push({ code: info.code, seed: seed, n: n, input: inp }); saveOuts(); arm(); return tx({ t: 'shot', n: n, input: inp }) ? Promise.resolve() : Promise.reject(new Error('offline')); },
       // close the socket but KEEP the seat (the game stays in My Games; resume with the token later)
@@ -174,5 +176,6 @@
     };
     return api;
   }
-  return { loopHub: loopHub, loopback: loopback, ghost: ghost, matchSync: matchSync, roomCode: roomCode, ws: ws, serverUrl: serverUrl, wsUrl: wsUrl, get SERVER() { return SERVER; } };
+  var API = { pt: null, loopHub: loopHub, loopback: loopback, ghost: ghost, matchSync: matchSync, roomCode: roomCode, ws: ws, serverUrl: serverUrl, wsUrl: wsUrl, get SERVER() { return SERVER; } };
+  return API;
 });

@@ -1,12 +1,14 @@
 // Lone Star Links — the screens and HUD (DOM over the canvas). One instruction on screen at a time (#tip).
 // Every summary drills down: a player's score card -> hole-by-hole detail with Back. No sideways tables: wrapped cards.
 const G = window.Golf;
+import { ava } from './myface.js';
 const $ = (h) => { const d = document.createElement('div'); d.innerHTML = h.trim(); return d.firstChild; };
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const yd = m => Math.round(m * G.YD), ft = m => Math.round(m * G.FT);
 const toPar = v => v === 0 ? 'E' : v > 0 ? '+' + v : String(v);
 
 export function createUI(app) {
+  const face = p => app.lookOf ? app.lookOf(p) : null; // the saved golfer picture of the player in seat p (src/myface.js), or null
   const root = document.getElementById('ui');
   const U = { root };
   // ---------------------------------------------------------------- HUD
@@ -36,7 +38,7 @@ export function createUI(app) {
     const H = G.holeOf(s), p = s.turn >= 0 ? s.turn : 0, pl = s.players[p], b = s.balls[p], tot = G.totals(s)[p];
     q('holeNum').textContent = s.h + 1;
     hud.querySelector('.l1').textContent = 'PAR ' + H.par + ' · ' + (H.kind === 'putt' ? H.feet + ' FT' : H.yards + ' YDS');
-    hud.querySelector('.l2').innerHTML = `<span class="dot" style="background:${pl.color}"></span>${esc(pl.name)}`;
+    hud.querySelector('.l2').innerHTML = ava(face(p), pl.color, 28, 12) + esc(pl.name);
     hud.querySelector('.l3').textContent = (s.opts.practice ? 'Practice tee' : 'Stroke ' + (b.strokes + 1) + ' · ' + (tot.holes ? toPar(tot.toPar) : 'E') + ' total');
     const d = G.distToPin(s, p), lie = G.lieName(G.holeOf(s), b.lie);
     q('lieTag').innerHTML = b.lie === 'green' || (info && info.putt) ? `<b>${ft(d)} FT</b><span>${info && info.elev != null ? (Math.abs(info.elev) < 0.02 ? 'Flat' : (info.elev >= 0 ? 'Uphill ' : 'Downhill ') + Math.abs(Math.round(info.elev * 39.37)) + ' in') + (info.brk ? ' · ' + info.brk : '') : 'Green'}</span>` : `<b>${yd(d)} YDS</b><span>to pin · ${esc(lie)}</span>`;
@@ -150,7 +152,7 @@ export function createUI(app) {
   U.handoff = (s, onGo) => {
     const p = s.players[s.turn], b = s.balls[s.turn], H = G.holeOf(s);
     const where = b.strokes === 0 ? 'On the tee' : (H.kind === 'putt' && (b.lie === 'bank' || b.lie === 'path') ? (b.lie === 'bank' ? 'On the wrinkle' : 'On the road') : G.lieName(H, b.lie)) + ' · ' + (b.lie === 'green' || H.kind === 'putt' ? ft(G.distToPin(s, s.turn)) + ' ft' : yd(G.distToPin(s, s.turn)) + ' yds') + ' to go';
-    const el = $(`<div id="handoff" class="screen dim"><div class="big">HAND THE PHONE TO</div><div class="who"><span class="dot" style="background:${p.color}"></span>${esc(p.name)}</div><div class="sub">Hole ${s.h + 1} · ${where}</div><button class="btn">I'M ${esc(p.name.toUpperCase().slice(0, 10))} — GO</button></div>`);
+    const el = $(`<div id="handoff" class="screen dim"><div class="big">HAND THE PHONE TO</div><div class="who">${ava(face(s.turn), p.color, 76, 22)}${esc(p.name)}</div><div class="sub">Hole ${s.h + 1} · ${where}</div><button class="btn">I'M ${esc(p.name.toUpperCase().slice(0, 10))} — GO</button></div>`);
     el.querySelector('.btn').onclick = () => { U.show(null); onGo(); }; U.show(el); return el;
   };
   // scorecard: wrapped player cards (tap -> hole-by-hole detail, Back returns)
@@ -181,7 +183,7 @@ export function createUI(app) {
     el.querySelector('.back').onclick = back;
     const C = el.querySelector('.cards');
     st.forEach((t, rank) => { const pl = s.players[t.p];
-      const c = $(`<div class="pcard"><div class="rk">${s.players.length > 1 ? rank + 1 : ''}</div><span class="dot" style="background:${pl.color};width:18px;height:18px"></span><div class="nm"><b>${esc(pl.name)}${t.p === r.you ? ' (you)' : ''}</b><span>${t.holes} ${t.holes === 1 ? 'hole' : 'holes'}${t.style ? ' · ' + t.style + ' style' : ''}</span></div><div class="sc"><b>${t.holes ? toPar(t.toPar) : '–'}</b><span>${t.strokes} strokes &#8250;</span></div></div>`);
+      const c = $(`<div class="pcard"><div class="rk">${s.players.length > 1 ? rank + 1 : ''}</div>${ava(t.p === r.you ? app.myLook && app.myLook() : null, pl.color, 42, 18)}<div class="nm"><b>${esc(pl.name)}${t.p === r.you ? ' (you)' : ''}</b><span>${t.holes} ${t.holes === 1 ? 'hole' : 'holes'}${t.style ? ' · ' + t.style + ' style' : ''}</span></div><div class="sc"><b>${t.holes ? toPar(t.toPar) : '–'}</b><span>${t.strokes} strokes &#8250;</span></div></div>`);
       c.onclick = () => U.detail(s, t.p, () => U.histGame(r, back)); C.appendChild(c); });
     { const B = el.querySelector('.sheet'), d = $('<button class="btn alt" style="height:42px;font-size:13px;margin-top:12px;width:100%">DELETE THIS GAME</button>'); // Dec 13 2026: delete from Games Played
       d.onclick = () => { if (!d.dataset.sure) { d.dataset.sure = 1; d.textContent = 'TAP AGAIN TO DELETE'; return; } app.histDelete(r.id); app.go('history'); }; B.appendChild(d); }
@@ -193,7 +195,7 @@ export function createUI(app) {
     const C = el.querySelector('.cards');
     st.forEach((t, rank) => { const pl = s.players[t.p], v = s.scores[t.p][last], par = G.hole(s.holes[last], s.cid).par;
       const holeTxt = v != null && opt.hole != null ? `${v} <span class="sname">${G.scoreName(v, par)}</span>` : '';
-      const c = $(`<div class="pcard"><div class="rk">${s.players.length > 1 ? rank + 1 : ''}</div><span class="dot" style="background:${pl.color};width:18px;height:18px"></span><div class="nm"><b>${esc(pl.name)}</b><span>${holeTxt || (t.holes + (t.holes === 1 ? ' hole' : ' holes') + ' played')}${t.style ? ' · ' + t.style + ' style' : ''}</span></div><div class="sc"><b>${t.holes ? toPar(t.toPar) : '–'}</b><span>${t.strokes} strokes &#8250;</span></div></div>`);
+      const c = $(`<div class="pcard"><div class="rk">${s.players.length > 1 ? rank + 1 : ''}</div>${ava(face(t.p), pl.color, 42, 18)}<div class="nm"><b>${esc(pl.name)}</b><span>${holeTxt || (t.holes + (t.holes === 1 ? ' hole' : ' holes') + ' played')}${t.style ? ' · ' + t.style + ' style' : ''}</span></div><div class="sc"><b>${t.holes ? toPar(t.toPar) : '–'}</b><span>${t.strokes} strokes &#8250;</span></div></div>`);
       c.onclick = () => U.detail(s, t.p, () => U.card(s, opt)); C.appendChild(c); });
     // side games
     const side = []; if (s.opts.skins && s.players.length > 1) { const w = s.skins.won.map((n, i) => s.players[i].name + ' ' + n).join(' · '); side.push('<b>Skins:</b> ' + esc(w) + (s.skins.carry ? ' · ' + s.skins.carry + ' carrying' : '')); }
@@ -242,7 +244,7 @@ export function createUI(app) {
     if (!t || !t.length) R.innerHTML = '<div class="note">No shots yet</div>';
     else { let lastH = -1;
       t.forEach(x => { if (x.h !== lastH) { lastH = x.h; const H = G.hole(s.holes[x.h], s.cid); R.appendChild($(`<div class="tip1" style="margin:10px 0 4px">Hole ${x.h + 1} · ${esc(H.name)} · Par ${H.par}</div>`)); }
-        const pl = s.players[x.p]; R.appendChild($(`<div class="hrow"><div class="top"><span><span class="dot" style="background:${pl.color};width:12px;height:12px;margin-right:6px"></span>${esc(pl.name)} · ${esc(x.club)}</span><b>${esc(x.what)}</b></div>${x.sub ? `<div class="sub">${esc(x.sub)}</div>` : ''}</div>`)); }); }
+        const pl = s.players[x.p]; R.appendChild($(`<div class="hrow"><div class="top"><span>${ava(face(x.p), pl.color, 26, 12, 'margin-right:6px')}${esc(pl.name)} · ${esc(x.club)}</span><b>${esc(x.what)}</b></div>${x.sub ? `<div class="sub">${esc(x.sub)}</div>` : ''}</div>`)); }); }
     el.querySelector('.back').onclick = back; U.show(el); return el;
   };
   U.detail = (s, p, back) => {
@@ -261,7 +263,7 @@ export function createUI(app) {
     const H = G.hole(s.holes[h], s.cid);
     const el = $(`<div class="screen dim"><button class="back">&#8592; Back</button><div class="sheet panel"><h2>HOLE ${h + 1} · ${esc(H.name.toUpperCase())}</h2><div class="side" style="text-align:center;margin:-4px 0 10px">Par ${H.par} · ${H.kind === 'putt' ? H.feet + ' feet' : H.yards + ' yards'}${H.kind === 'putt' ? '<br><b style="color:#ffcf3f">' + modelled(H) + '</b><br>' + esc(H.def.blurb || '') : H.def.blurb ? '<br>' + esc(H.def.blurb) : ''}</div><div class="mp" style="display:flex;justify-content:center;margin-bottom:8px"></div><div class="rows"></div></div></div>`);
     if (H.kind === 'putt') el.querySelector('.mp').appendChild(U.holeMap(H, 110, 150)); else el.querySelector('.mp').appendChild(U.holeMap(H, 80, 170)); // round 13: main-course holes get their map too
-    const Rw = el.querySelector('.rows'); s.players.forEach((pl, i) => { const v = s.scores[i][h]; Rw.appendChild($(`<div class="hrow"><div class="top"><span><span class="dot" style="background:${pl.color};margin-right:8px"></span>${esc(pl.name)}</span><b>${v != null ? v : '–'}</b></div><div class="sub">${v != null ? G.scoreName(v, H.par) : 'Not finished'}</div></div>`)); });
+    const Rw = el.querySelector('.rows'); s.players.forEach((pl, i) => { const v = s.scores[i][h]; Rw.appendChild($(`<div class="hrow"><div class="top"><span>${ava(face(i), pl.color, 28, 12, 'margin-right:8px')}${esc(pl.name)}</span><b>${v != null ? v : '–'}</b></div><div class="sub">${v != null ? G.scoreName(v, H.par) : 'Not finished'}</div></div>`)); });
     el.querySelector('.back').onclick = back; U.show(el); return el;
   };
   /* ---------------- COURSE RECORDS + TOP 10 (Dec 20 2026, Steve: "Add course record and top 10 to golf") ----------------
@@ -275,7 +277,7 @@ export function createUI(app) {
   // fill in the "Record −4 · Steve" line on course cards (data-c) once the server answers; a card with no record says so
   function recLines(el, only) { app.records && app.records().then(rec => { if (!el.isConnected) return;
     if (only) { el.querySelectorAll('.rec').forEach(x => { x.textContent = rec[only] ? 'Record ' + toPar(rec[only].toPar) + ' · ' + rec[only].name : 'No record yet: set one'; }); return; }
-    el.querySelectorAll('.ccard[data-c]').forEach(b => { const r = rec[b.dataset.c]; let x = b.querySelector('.crec'); if (!x) { x = $('<span class="crec"></span>'); b.appendChild(x); } x.innerHTML = r ? '&#127942; ' + recText(r) : 'No record yet'; }); }, () => {}); }
+    el.querySelectorAll('.ccard[data-c]').forEach(b => { const r = rec[b.dataset.c]; let x = b.querySelector('.crec'); if (!x) { x = $('<span class="crec"></span>'); b.appendChild(x); } x.innerHTML = r ? (r.look ? ava(r.look, '#fff8e0', 22, 10, 'margin-right:4px') : '') + '&#127942; ' + recText(r) : 'No record yet'; }); }, () => {}); }
   U.boards = (back) => {
     const row = k => `<div class="hrow brow" data-c="${k}" style="cursor:pointer"><div class="top"><span>${esc(cName(k))}</span><b class="bv">&ndash; &#8250;</b></div><div class="sub bs">${(G.PCOURSES[k] || G.MCOURSES[k]).holes.length} holes · par ${cPar(k)}</div></div>`;
     const el = $(`<div class="screen dim"><button class="back">&#8592; Back</button><div class="sheet panel"><h2>COURSE RECORDS</h2><div class="side" style="text-align:center;margin:-4px 0 8px">Every full round you finish counts. Tap a course for its top 10.</div>
@@ -283,7 +285,7 @@ export function createUI(app) {
     el.querySelector('.back').onclick = back;
     el.querySelectorAll('.brow').forEach(r => { r.onclick = () => U.board(r.dataset.c, () => U.boards(back)); });
     app.records().then(rec => { el.querySelectorAll('.brow').forEach(r => { const x = rec[r.dataset.c]; r.querySelector('.bv').innerHTML = (x ? toPar(x.toPar) : '&ndash;') + ' &#8250;';
-      r.querySelector('.bs').innerHTML = x ? `&#127942; ${esc(x.name)} · ${x.strokes} strokes · ${day(x.at)}` : `${(G.PCOURSES[r.dataset.c] || G.MCOURSES[r.dataset.c]).holes.length} holes · par ${cPar(r.dataset.c)} · no record yet`; }); },
+      r.querySelector('.bs').innerHTML = x ? `${x.look ? ava(x.look, '#ffcf3f', 26, 12, 'margin-right:6px') : ''}&#127942; ${esc(x.name)} · ${x.strokes} strokes · ${day(x.at)}` : `${(G.PCOURSES[r.dataset.c] || G.MCOURSES[r.dataset.c]).holes.length} holes · par ${cPar(r.dataset.c)} · no record yet`; }); },
       () => { el.querySelector('.msg').textContent = "Couldn't reach the server. Check your connection."; });
     U.show(el); return el;
   };
@@ -297,8 +299,8 @@ export function createUI(app) {
     app.board(k).then(b => { R.innerHTML = '';
       if (!b.top.length) { R.appendChild($('<div class="note" style="text-align:center;padding:14px 0">No rounds yet. Finish a round here and you hold the course record.</div>')); return; }
       b.top.forEach(x => { const you = me && x.name.toLowerCase() === me;
-        if (x.rank === 1) R.appendChild($(`<div class="brec"><div class="bl">COURSE RECORD</div><div class="bn">&#127942; ${esc(x.name)}${you ? ' (you)' : ''}</div><div class="bt">${toPar(x.toPar)}</div><div class="bsub">${x.strokes} strokes · ${day(x.at)} · ${modeWord[x.mode] || ''}</div></div>`));
-        else R.appendChild($(`<div class="hrow${you ? ' bme' : ''}"><div class="top"><span><b class="brk">${x.rank}</b>${esc(x.name)}${you ? ' (you)' : ''}</span><b>${toPar(x.toPar)}</b></div><div class="sub">${x.strokes} strokes · ${day(x.at)} · ${modeWord[x.mode] || ''}</div></div>`)); }); },
+        if (x.rank === 1) R.appendChild($(`<div class="brec"><div class="bl">COURSE RECORD</div><div class="bn">${x.look ? ava(x.look, '#fff8e0', 54, 12, 'margin-right:8px') : ''}&#127942; ${esc(x.name)}${you ? ' (you)' : ''}</div><div class="bt">${toPar(x.toPar)}</div><div class="bsub">${x.strokes} strokes · ${day(x.at)} · ${modeWord[x.mode] || ''}</div></div>`));
+        else R.appendChild($(`<div class="hrow${you ? ' bme' : ''}"><div class="top"><span><b class="brk">${x.rank}</b>${x.look ? ava(x.look, '#ffcf3f', 34, 12, 'margin-right:8px') : ''}${esc(x.name)}${you ? ' (you)' : ''}</span><b>${toPar(x.toPar)}</b></div><div class="sub">${x.strokes} strokes · ${day(x.at)} · ${modeWord[x.mode] || ''}</div></div>`)); }); },
       () => { R.innerHTML = '<div class="note" style="text-align:center">Couldn\'t reach the server. Check your connection.</div>'; });
     U.show(el); return el;
   };
@@ -312,10 +314,10 @@ export function createUI(app) {
       box.appendChild(top); return box; }
     B.innerHTML = '<div class="bline">Checking the board…</div>';
     const skipped = s.players.length < 2 ? 0 : s.players.filter(p => /^(you|player ?\d*|guest)$/i.test(String(p.name).trim())).length;
-    bd.p.then(r => { const lines = r.results.map(x => x.record ? `<div class="bline brecl">&#127942; NEW COURSE RECORD! ${esc(x.name)} ${toPar(x.toPar)}</div>`
-        : x.rank ? `<div class="bline"><b>${esc(x.name)}</b> ${toPar(x.toPar)} is <b>#${x.rank}</b> on the top 10</div>`
-        : `<div class="bline">${esc(x.name)} ${toPar(x.toPar)}: not in the top 10${r.top.length >= 10 ? ' (10th is ' + toPar(r.top[9].toPar) + ')' : ''}</div>`);
-      const rec = r.top[0]; if (rec && !r.results.some(x => x.record)) lines.push(`<div class="bline" style="opacity:.85">Course record: ${toPar(rec.toPar)} · ${esc(rec.name)}</div>`);
+    bd.p.then(r => { const pic = x => { const id = x.look || (s.players[x.p] ? face(x.p) : null); return id ? ava(id, '#ffcf3f', 30, 12, 'margin-right:6px') : ''; }, lines = r.results.map(x => x.record ? `<div class="bline brecl">${pic(x)}&#127942; NEW COURSE RECORD! ${esc(x.name)} ${toPar(x.toPar)}</div>`
+        : x.rank ? `<div class="bline">${pic(x)}<b>${esc(x.name)}</b> ${toPar(x.toPar)} is <b>#${x.rank}</b> on the top 10</div>`
+        : `<div class="bline">${pic(x)}${esc(x.name)} ${toPar(x.toPar)}: not in the top 10${r.top.length >= 10 ? ' (10th is ' + toPar(r.top[9].toPar) + ')' : ''}</div>`);
+      const rec = r.top[0]; if (rec && !r.results.some(x => x.record)) lines.push(`<div class="bline" style="opacity:.85">${rec.look ? ava(rec.look, '#ffcf3f', 26, 12, 'margin-right:6px') : ''}Course record: ${toPar(rec.toPar)} · ${esc(rec.name)}</div>`);
       if (!bd.online && skipped) lines.push('<div class="bline" style="opacity:.75">Players named "Player 2" and so on aren\'t posted. Give them names next time.</div>');
       B.innerHTML = lines.join('') || '<div class="bline">Not posted</div>'; if (r.results.some(x => x.record)) { try { SFX.applause(1.2); } catch (e) {} } },
       e => { B.innerHTML = `<div class="bline">Couldn't post right now. It will go on the board next time the game is online.</div>`; });

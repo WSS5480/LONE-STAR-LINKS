@@ -1,0 +1,10 @@
+// The face finder (MediaPipe Face Mesh, Apache 2.0) run on image files, for face_build.py --landmarks and tests.
+// node lm.js img... -> prints json {img: {n, lms:[[x,y,z]*478]}} in image fractions (z in units of width)
+const { chromium } = require('/opt/npm-tools/node_modules/playwright'),http=require('http'),fs=require('fs'),path=require('path');
+const FM=process.env.FM||'/home/claude/assets/facemesh/package';
+const srv=http.createServer((q,r)=>{let u=decodeURIComponent(new URL(q.url,'http://x').pathname);let f=u.startsWith('/fm/')?FM+u.slice(3):u;if(u==='/'){r.writeHead(200,{'content-type':'text/html'});return r.end('<script src="/fm/face_mesh.js"></script>');}if(!fs.existsSync(f)){r.writeHead(404);return r.end();}r.writeHead(200,{'content-type':f.endsWith('.js')?'text/javascript':f.endsWith('.wasm')?'application/wasm':'application/octet-stream'});r.end(fs.readFileSync(f));});
+(async()=>{await new Promise(k=>srv.listen(0,k));const port=srv.address().port;const b=await chromium.launch({args:['--use-gl=swiftshader','--enable-unsafe-swiftshader','--enable-webgl','--ignore-gpu-blocklist']});const p=await b.newPage();p.on('pageerror',e=>console.error('ERR',e.message));
+await p.goto(`http://localhost:${port}/`);const out={};
+await p.evaluate(async()=>{window.fm=new FaceMesh({locateFile:f=>'/fm/'+f});fm.setOptions({staticImageMode:true,maxNumFaces:3,refineLandmarks:true,minDetectionConfidence:.4});fm.onResults(r=>window.R=r);await fm.initialize();});
+for(const im of process.argv.slice(3)){out[im]=await p.evaluate(async im=>{const i=new Image();i.src=im;await i.decode();const c=document.createElement('canvas');c.width=i.naturalWidth;c.height=i.naturalHeight;c.getContext('2d').drawImage(i,0,0);window.R=null;await fm.send({image:c});const f=(R&&R.multiFaceLandmarks)||[];return {w:c.width,h:c.height,n:f.length,lms:f.map(l=>l.map(q=>[+q.x.toFixed(6),+q.y.toFixed(6),+q.z.toFixed(6)]))};},im);console.log(im,out[im].n,out[im].lms.map(l=>l.length).join());}
+fs.writeFileSync(process.argv[2],JSON.stringify(out));await b.close();srv.close();})();
