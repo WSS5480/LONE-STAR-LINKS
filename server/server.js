@@ -50,11 +50,13 @@ async function startServer(o) {
   } else pushSend = o.pushSend || null;
   const rooms = createRooms(Object.assign({ Golf, Net, store, pushSend, log: env.DATABASE_URL ? t => console.log(t) : null, onOver: room => board.addOnline(room) }, o.rooms || {}));
   const siege = createRooms(Object.assign({ engine: require('./siege-engine'), Net, store, pushSend }, o.rooms || {}));
+  let looks = null;
   const byPath = { '/golf/ws': rooms, '/siege/ws': siege };
   // Stampede Gold (play-money slot): own tables; admin key CASINO_KEY (My Apps holds it as APP_SECRET_CASINO)
   const casino = createCasino({ url: env.DATABASE_URL, key: env.CASINO_KEY || '', rng: o.casinoRng, env, fetch: o.fetch, skipTagCheck: o.skipTagCheck, store, pushSend });
   await casino.init();
-  const people = require('./people').createPeople({ db: casino.people, store, peek: code => rooms.peekRoom(code) }); rooms.setPeople(people); // invite anyone with a golf profile (Dec 25 2026)
+  looks = require('./looks').createLooks({ db: casino.people, store, key: env.CASINO_KEY || '' }); rooms.setLooks(looks); board.setLooks(looks); // each player's golfer (Dec 27 2026)
+  const people = require('./people').createPeople({ db: casino.people, store, looks, peek: code => rooms.peekRoom(code) }); rooms.setPeople(people); // invite anyone with a golf profile (Dec 25 2026)
 
   const server = http.createServer(async (req, res) => {
     const origin = req.headers.origin;
@@ -64,6 +66,7 @@ async function startServer(o) {
     if (u.startsWith('/casino/')) { if (origin && !okOrigin(origin) && !req.headers['x-casino-key']) { res.writeHead(403); return res.end(); } return void await casino.handle(req, res, u); }
     if (u === '/healthz' || u === '/') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify(Object.assign({ ok: true, store: store.kind, push: !!pushKey }, rooms.stats(), { siege: siege.stats() }))); }
     if (u === '/golf/board' || u === '/golf/records') { if (req.method === 'POST' && origin && !okOrigin(origin)) { res.writeHead(403); return res.end(); } return void await board.handle(req, res, u, new URL(req.url, 'http://x').searchParams); }
+    if (looks.owns(u)) { if (req.method !== 'GET' && origin && !okOrigin(origin)) { res.writeHead(403); return res.end(); } return void await looks.handle(req, res, u); }
     if (people.PATHS.includes(u)) { if (origin && !okOrigin(origin)) { res.writeHead(403); return res.end(); } return void await people.handle(req, res, u); }
     if (u === '/push/key') { res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }); return res.end(JSON.stringify({ key: pushKey })); }
     res.writeHead(404, { 'content-type': 'text/plain' }); res.end('not found');
