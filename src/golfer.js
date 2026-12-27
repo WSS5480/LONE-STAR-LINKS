@@ -10,6 +10,7 @@
 // Until art/golfer.bin arrives (or if it can't) the simple golfer in oldgolfer.js stands in, with the same API.
 import * as THREE from './three.module.min.js';
 import { Golfer as SimpleGolfer } from './oldgolfer.js';
+import { Head, loadHead } from './head.js'; // the head: face texture, hair, cap, players' own faces
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const TY = { float32: Float32Array, uint8: Uint8Array, uint16: Uint16Array, uint32: Uint32Array, int16: Int16Array, int8: Int8Array };
@@ -398,14 +399,19 @@ class RealGolfer {
 export class Golfer {
   constructor(T) {
     this.group = new THREE.Group(); this.T = T; this.impl = new SimpleGolfer(T); this.group.add(this.impl.group); this.state = { color: '#ffffff', club: '7I', pos: null, aim: 0, u: 0, stance: null };
-    this.ready = fetch('art/golfer.bin').then(r => { if (!r.ok) throw new Error('golfer.bin ' + r.status); return r.arrayBuffer(); }).then(buf => {
+    const head = loadHead().catch(e => { console.warn('head.bin unavailable, plain head stays', e); return null; });
+    this.ready = fetch('art/golfer.bin').then(r => { if (!r.ok) throw new Error('golfer.bin ' + r.status); return r.arrayBuffer(); }).then(buf => head.then(hd => {
       const real = new RealGolfer(parse(buf), T), s = this.state; real.setColor(s.color); if (s.tone) real.setSkinTone(...s.tone); if (s.build) real.setBuild(s.build); real.setClub(s.club); if (s.stance) real.setStance(s.stance); real.set(s.u);
+      if (hd) try { this.head = new Head(real, hd.D, hd.tex); if (s.look) this.setLook(s.look); } catch (e) { console.warn('new head failed', e); }
       this.group.remove(this.impl.group); this.impl = real; this.group.add(real.group); real.group.position.set(0, 0, 0); this.real = true;
       if (s.pos) this.place(s.pos, s.aim); if (this.onSwap) this.onSwap(); console.log('realistic golfer in use');
-    }).catch(e => console.warn('golfer.bin unavailable, simple golfer stays', e));
+    })).catch(e => console.warn('golfer.bin unavailable, simple golfer stays', e));
   }
   get u() { return this.impl.u; } get reactKind() { return this.impl.reactKind; } get putt() { return this.impl.putt; } get club() { return this.impl.club; }
   setColor(c) { this.state.color = c; this.impl.setColor(c); }
+  setLook(l) { this.state.look = l || null; try { return this.head ? this.head.setLook(l) : Promise.resolve(false); } catch (e) { console.warn('look', e); return Promise.resolve(false); } } // {id, look, face url} or null = the default golfer (src/head.js)
+  hasLook(id) { return !!(this.head && this.head.cache.has(id)); }
+  preload(l) { if (this.head && l && l.look) this.head.load(l).catch(() => {}); }
   setClub(id) { this.state.club = id; this.impl.setClub(id); }
   place(pos, aim) { this.state.pos = pos.clone(); this.state.aim = aim; this.group.position.copy(pos); this.group.rotation.y = Math.PI - aim; if (this.real) { this.group.updateMatrixWorld(true); this.impl.mesh.skeleton.update(); } } // world-space bone matrices follow the move (raycasts on unrendered frames)
   setStance(o) { this.state.stance = o; this.impl.setStance(o); }
