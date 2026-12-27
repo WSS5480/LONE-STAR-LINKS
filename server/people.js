@@ -7,7 +7,7 @@
 'use strict';
 const ACCT = 'golf-acct', INBOX = 'app:golf-inv', HOUR = 3600e3;
 function createPeople(cfg) {
-  const { db, store } = cfg, now = cfg.now || Date.now, sent = new Map(); // sent: inviter id -> times in the last hour
+  const { db, store, looks } = cfg, now = cfg.now || Date.now, sent = new Map(); // sent: inviter id -> times in the last hour
   const goodSub = s => s && typeof s.endpoint === 'string' && /^https:\/\//.test(s.endpoint) && s.endpoint.length <= 1000 && s.keys && typeof s.keys.p256dh === 'string' && typeof s.keys.auth === 'string';
   const me = t => typeof t === 'string' && t && t.length < 200 ? db.get(t) : null;
   // may this account invite that person? -> {ok, id, games} or {ok:false, msg}
@@ -25,7 +25,7 @@ function createPeople(cfg) {
       if (req.method !== 'POST') return out(405, { error: 'post' });
       const raw = await new Promise(r => { let s = ''; req.on('data', d => { s += d; if (s.length > 8000) req.destroy(); }); req.on('end', () => r(s)); req.on('error', () => r('')); }); let b = {}; try { b = JSON.parse(raw || '{}') || {}; } catch (e) {}
       const p = await me(b.t); if (!p) return out(404, { error: 'Sign in first' });
-      if (u === '/golf/people') return out(200, { people: (await db.golfPeople(300)).filter(x => Number(x.id) !== Number(p.id) && !x.noInv && x.name) .map(x => ({ id: Number(x.id), name: String(x.name).slice(0, 14), color: /^#[0-9a-f]{3,8}$/i.test(x.color || '') ? x.color : '#ffffff', at: x.at || 0 })) });
+      if (u === '/golf/people') { const L = (await db.golfPeople(300)).filter(x => Number(x.id) !== Number(p.id) && !x.noInv && x.name); if (looks) await looks.load(L.map(x => x.id)).catch(() => {}); return out(200, { people: L.map(x => ({ id: Number(x.id), name: String(x.name).slice(0, 14), color: /^#[0-9a-f]{3,8}$/i.test(x.color || '') ? x.color : '#ffffff', at: x.at || 0, ...(looks ? { look: looks.of(x.id) } : {}) })) }); }
       if (u === '/golf/invites') { const inv = []; for (const x of ((await db.getGst(p.id, INBOX)) || []).slice(-5)) { const r = await cfg.peek(x.code).catch(() => null); if (r && r.phase === 'lobby' && r.seats.length < 8) inv.push({ code: x.code, title: r.title, by: x.by }); } return out(200, { inv: inv.reverse() }); }
       if (u === '/golf/alerts') { if (typeof b.off === 'string') { await dropSub(p.id, b.off); return out(200, { ok: true }); } if (!goodSub(b.sub)) return out(400, { error: 'sub' });
         await store.putPush(ACCT, String(p.id), 0, { endpoint: b.sub.endpoint, keys: { p256dh: b.sub.keys.p256dh.slice(0, 200), auth: b.sub.keys.auth.slice(0, 100) } }); return out(200, { ok: true }); }

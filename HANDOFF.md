@@ -3,6 +3,13 @@
 This block is the newest and wins over anything older in this file. Read it fully before touching code.
 The same block sits at the top of HANDOFF.md in both repos: RIO-SHOWDOWN (site) and LONE-STAR-LINKS (games server).
 
+## 2026-12-27 — Golfer looks: server side (Steve: "Upload photo and play resembles player", "Photos we can add to the app for each persons profile", "They can be there on the leaders board and certainly while playing a game")
+- `server/looks.js` (contract at the top of the file), table `golf_looks`, `games_board.pid`. The original photo never leaves the phone: the server keeps the golfer's face texture, a small picture and a few numbers, one per account.
+- Seats and board rows carry the ACCOUNT (`pid`, private, never sent); the room view / status / board / people list carry that account's current look id. Client sends `pt` (sign-in) with create/join/resume/reclaim/rematch, never a look id, so nobody can wear someone else's face, and a new or removed photo changes running games.
+- Saving a photo also claims that account's old online rounds on the boards (proved by the seat token in the profile's games). REMOVE deletes it everywhere. Owner takedown: `POST /golf/look/remove {id}` with `x-casino-key`.
+- Tests: `node server/looks.test.js` (30; `TEST_DB=postgres://…` runs it on Postgres).
+- For David Solis: players uploading face photos (consent, 18+, removal, what the leaderboard shows).
+
 ## A. Who and how
 - Steve (Walter Steven Smith) dictates by voice on his phone; terse. Replies phone-length, answer first, numbered items he can answer by number.
 - The session holder is the manager AND coder for: Frontier Casino slots, Rio Fireball roulette, Buzz Bites, Golf (Lone Star Links), Hold the Fort, Rio Showdown. Only spawn agents for big jobs (credit burn); all agents on Opus 5.5.

@@ -9,7 +9,7 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   const signup = async (name, prof) => { const j = await post('/casino/join', { name }); if (prof) await post('/casino/profile', { t: j.t, app: 'golf', profile: Object.assign({ v: 1, name, color: '#ff0000', games: [], history: [], at: Date.now() }, prof) }); return j.t; };
   const st = await signup('Steve', {}), rt = await signup('Rick', {}), ot = await signup('Offie', { noInv: true }), ct = await signup('CasinoOnly');
   ok((await post('/golf/people', { t: 'nope' })).status === 404, 'must be signed in'); const P = (await post('/golf/people', { t: st })).people;
-  ok(P.length === 1 && P[0].name === 'Rick', 'golf profiles only, not me, not opted out: ' + JSON.stringify(P)); ok(Object.keys(P[0]).sort().join() === 'at,color,id,name', 'names only, nothing private'); const rid = P[0].id;
+  ok(P.length === 1 && P[0].name === 'Rick', 'golf profiles only, not me, not opted out: ' + JSON.stringify(P)); ok(Object.keys(P[0]).sort().join() === 'at,color,id,look,name', 'names only, nothing private'); const rid = P[0].id;
   const a = mk(), j = await a.create({ name: 'Steve' }, { mode: 'anytime', title: 'Night' });
   let m = await a.inviteTo(rid, st); ok(m.ok && m.n === 0, 'no alerts on: still waits for him'); ok((await post('/golf/invites', { t: rt })).inv.some(x => x.code === j.code && x.by === 'Steve'), 'waiting in his account'); ok(!(await post('/golf/invites', { t: st })).inv.length, 'and in nobody else\'s');
   const sub = e => ({ endpoint: 'https://p.example/' + e, keys: { p256dh: 'a', auth: 'b' } }); await post('/golf/alerts', { t: rt, sub: sub('phone') }); await post('/golf/alerts', { t: rt, sub: sub('dead') });

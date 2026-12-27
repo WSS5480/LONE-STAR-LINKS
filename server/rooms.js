@@ -104,16 +104,22 @@ function createRooms(cfg) {
   // GAME TYPE mid-game: someone asked to go live while others were away; it holds for an hour or until everyone has the game open
   const asking = r => !!(r.liveAsk && r.mode !== 'live' && now() - r.liveAsk.at < ASK_MS);
   const missing = r => r.seats.filter(s => !s.left && !s.conn);
+  // GOLFER LOOKS (Dec 27 2026, looks.js): a signed-in phone's seat remembers its account (never sent to anyone); everyone in the game gets that
+  // account's current look id, so a new or removed photo shows in running games too. Never holds up joining: it arrives in a 'room' message.
+  let looks = null; const lookOf = s => (looks && s.pid != null ? looks.of(s.pid) : null);
+  function setLooks(l) { looks = l; l.onChange(pid => { live.forEach(r => { if (r.seats.some(s => s.pid === pid)) presence(r); }); }); }
+  async function bind(room, token, pt) { if (!looks || typeof pt !== 'string' || !pt) return; const pid = await looks.who(pt), s = pid != null && room.seats.find(x => x.token === token); if (!s || s.pid === pid) return; s.pid = pid; await looks.load([pid]); if (looks.of(pid)) presence(room); await persist(room); }
+  const bindMe = (conn, pt) => { const at = pt && seatOf(conn); if (at) bind(at.room, at.room.seats[at.seat].token, pt).catch(e => console.error('looks', e && e.message)); };
   function view(room) {
     const t = room.phase === 'play' && room.state && room.state.turn >= 0 ? { seat: room.state.turn, left: room.deadline ? Math.max(0, room.deadline - now()) : null } : null;
     return { code: room.code, title: room.title, mode: room.mode, phase: room.phase, host: room.host, max: MAX_PLAYERS,
-      players: room.seats.map((s, i) => ({ seat: i, name: s.name, color: s.color, online: !!s.conn, left: !!s.left })), turn: t, wagers: room.wagers || [], cancelledBy: room.cancelledBy || null, modeBy: room.modeBy || null, liveAsk: asking(room) ? room.liveAsk.by : null };
+      players: room.seats.map((s, i) => ({ seat: i, name: s.name, color: s.color, online: !!s.conn, left: !!s.left, look: lookOf(s) })), turn: t, wagers: room.wagers || [], cancelledBy: room.cancelledBy || null, modeBy: room.modeBy || null, liveAsk: asking(room) ? room.liveAsk.by : null };
   }
   function broadcast(room, m) { room.seats.forEach(s => send(s.conn, m)); }
   function presence(room) { broadcast(room, { t: 'room', room: view(room) }); }
   function persistable(room) {
     return { game: room.game, code: room.code, title: room.title, mode: room.mode, phase: room.phase, host: room.host, o: room.o, state: room.state, deadline: room.deadline, createdAt: room.createdAt, touchedAt: room.touchedAt, wagers: room.wagers || [], wid: room.wid || 0, cancelledBy: room.cancelledBy || null, modeBy: room.modeBy || null, liveAsk: room.liveAsk || null, inv: room.inv || [], turnAt: room.turnAt || null, pOpen: room.pOpen || 0, pDrops: room.pDrops || 0, next: room.next || null, nextTok: room.nextTok || null, nextBy: room.nextBy || null, prevOpts: room.prevOpts || null, prev: room.prev || null,
-      seats: room.seats.map(s => ({ name: s.name, color: s.color, token: s.token, lastSeen: s.lastSeen, left: !!s.left })) };
+      seats: room.seats.map(s => ({ name: s.name, color: s.color, token: s.token, lastSeen: s.lastSeen, left: !!s.left, ...(s.pid != null ? { pid: s.pid } : {}) })) };
   }
   function persist(room) { room.updatedAt = now(); room.touchedAt = now(); const data = persistable(room); return later(() => store.putRoom(GAME, room.code, data)); }
   async function newCode() {
@@ -133,7 +139,7 @@ function createRooms(cfg) {
       loading.delete(code); if (!d || expired(d)) return null; if (live.has(code)) return live.get(code);
       const room = Object.assign({ mode: 'live', title: 'Game ' + code }, d, { seats: d.seats.map(s => Object.assign({}, s, { conn: null })), updatedAt: now() });
       if (room.phase === 'play') { room.deadline = null; } // the clock starts when somebody comes in (wake)
-      live.set(code, room); return room;
+      live.set(code, room); if (looks) looks.load(room.seats.map(x => x.pid)).then(got => { if (got) presence(room); }, () => {}); return room;
     }, e => { loading.delete(code); throw e; });
     loading.set(code, p); return p;
   }
@@ -235,7 +241,7 @@ function createRooms(cfg) {
     const code = await newCode(), keep = room.seats.map((s0, i) => i).filter(i => !room.seats[i].left), tok = {};
     const nr = { game: GAME, code, title: room.title, mode: room.mode, phase: 'lobby', host: 0, seats: [], o: null, state: null, deadline: null, createdAt: now(), updatedAt: now(), touchedAt: now(),
       prev: room.code, prevOpts: room.o && room.o.opts ? room.o.opts : null };
-    keep.forEach(i => { const s0 = room.seats[i]; const t = newToken(); tok[i] = t; nr.seats.push({ name: s0.name, color: s0.color, token: t, conn: null, lastSeen: 0 }); });
+    keep.forEach(i => { const s0 = room.seats[i]; const t = newToken(); tok[i] = t; nr.seats.push({ name: s0.name, color: s0.color, token: t, conn: null, lastSeen: 0, ...(s0.pid != null ? { pid: s0.pid } : {}) }); });
     nr.host = keep.indexOf(seat); room.next = code; room.nextTok = tok; room.nextBy = room.seats[seat].name;
     live.set(code, nr); await persist(nr); await persist(room);
     room.seats.forEach((s0, i) => { if (i !== seat && s0.conn && tok[i]) send(s0.conn, { t: 'rematch', code, token: tok[i], by: room.seats[seat].name, title: room.title }); });
@@ -416,9 +422,10 @@ function createRooms(cfg) {
       const seat = d ? d.seats.findIndex(s => s.token && s.token === g.token) : -1;
       if (!d || seat < 0) { out.push({ code: normCode(g.code), ok: false }); continue; }
       const inv = []; for (const x of (d.inv || []).filter(x => x.seat === seat).slice(-3)) { const t = await peekRoom(x.code).catch(() => null); if (t && t.phase === 'lobby' && t.seats.length < MAX_PLAYERS) inv.push({ code: x.code, title: t.title, by: x.by }); }
+      if (looks) await looks.load(d.seats.map(s => s.pid)).catch(() => {});
       const st = d.state, standings = d.phase === 'over' && st ? E.standings(st) : null;
       out.push({ code: d.code, ok: true, title: d.title || 'Game ' + d.code, mode: d.mode || 'live', liveAsk: d.phase === 'play' && asking(d) ? d.liveAsk.by : null, phase: d.phase, host: d.host, you: seat,
-        players: d.seats.map((s, i) => ({ seat: i, name: s.name, color: s.color, left: !!s.left })), turn: d.phase === 'play' && st ? st.turn : null,
+        players: d.seats.map((s, i) => ({ seat: i, name: s.name, color: s.color, left: !!s.left, look: lookOf(s) })), turn: d.phase === 'play' && st ? st.turn : null,
         next: d.next && d.nextTok && d.nextTok[seat] ? { code: d.next, token: d.nextTok[seat] } : null,
         inv, ...E.card(st), winner: standings ? standings[0].p : null });
     }
@@ -453,17 +460,17 @@ function createRooms(cfg) {
     conn.busy = (conn.busy || 0) + 1;
     try {
       switch (m.t) {
-        case 'create': return await create(conn, m);
-        case 'join': return await join(conn, m);
-        case 'resume': return await resume(conn, m);
-        case 'reclaim': return await reclaim(conn, m);
+        case 'create': { const r = await create(conn, m); bindMe(conn, m.pt); return r; }
+        case 'join': { const r = await join(conn, m); bindMe(conn, m.pt); return r; }
+        case 'resume': { const r = await resume(conn, m); bindMe(conn, m.pt); return r; }
+        case 'reclaim': { const r = await reclaim(conn, m); bindMe(conn, m.pt); return r; }
         case 'wager': return await wager(conn, m);
         case 'mode': return await mode(conn, m);
         case 'cancel': return await cancel(conn);
         case 'start': return await start(conn, m);
         case 'shot': return await shot(conn, m);
         case 'leave': return await leave(conn);
-        case 'rematch': return await rematch(conn);
+        case 'rematch': { const r = await rematch(conn); bindMe(conn, m.pt); return r; }
         case 'invite': return await invite(conn, m);
         case 'status': return await status(conn, m);
         case 'peek': return await peek(conn, m);
@@ -476,6 +483,6 @@ function createRooms(cfg) {
     } catch (e) { console.error('room error', e); err(conn, 'server', 'Server error.'); }
     finally { conn.busy--; }
   }
-  return { game: GAME, setPeople: p => { people = p; }, peekRoom, handle, create, join, resume, reclaim, wager, mode, cancel, start, shot, leave, disconnect, status, peek, tick, flush: () => Promise.all([chain, pushes]), live, T, view, getRoom, stats: () => ({ rooms: live.size, players: Array.from(live.values()).reduce((a, r) => a + r.seats.filter(s => s.conn).length, 0) }) };
+  return { game: GAME, setPeople: p => { people = p; }, setLooks, peekRoom, handle, create, join, resume, reclaim, wager, mode, cancel, start, shot, leave, disconnect, status, peek, tick, flush: () => Promise.all([chain, pushes]), live, T, view, getRoom, stats: () => ({ rooms: live.size, players: Array.from(live.values()).reduce((a, r) => a + r.seats.filter(s => s.conn).length, 0) }) };
 }
 module.exports = { createRooms, GAME, MAX_PLAYERS, cleanGolf, autoGolf };
