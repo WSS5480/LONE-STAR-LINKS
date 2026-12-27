@@ -65,10 +65,10 @@
     var info = { code: null, seat: null, token: null, room: null }, lastRx = Date.now(), probe = null;
     // a phone that was in the background (or lost signal) can hold a socket that looks open but is dead: nothing arrives and nothing it sends
     // gets through. Drop it ourselves and reconnect + resume (the server answers with a full sync) instead of waiting for TCP to give up.
-    function stale() { var s = sock; if (!s) return; sock = null; clearInterval(pingT); try { s.close(); } catch (e) {} if (!closed && info.token) { emit('status', 'reconnecting'); tries = 0; reconnect(); } }
-    function check(ms) { if (!sock || probe) return; var at = Date.now(); tx({ t: 'ping' }); probe = setTimeout(function () { probe = null; if (lastRx < at) stale(); }, ms || 4000); }
-    if (root && root.document && root.document.addEventListener) root.document.addEventListener('visibilitychange', function () { if (!root.document.hidden) check(4000); });
-    if (root && root.addEventListener) root.addEventListener('online', function () { check(3000); });
+    function stale() { var s = sock; if (!s) return; sock = null; clearInterval(pingT); try { s.close(); } catch (e) {} tries = 0; lost(); }
+    function check(ms) { if (!sock || probe) return; var at = Date.now(), half = (ms || 4000); tx({ t: 'ping' }); probe = setTimeout(function () { if (lastRx >= at || !sock) { probe = null; return; } tx({ t: 'ping' }); probe = setTimeout(function () { probe = null; if (lastRx < at) stale(); }, half * 0.75); }, half); } // a slow answer isn't a dead line: ask twice
+    if (root && root.document && root.document.addEventListener) root.document.addEventListener('visibilitychange', function () { if (!root.document.hidden) { check(3000); hurry(); } });
+    if (root && root.addEventListener) root.addEventListener('online', function () { check(3000); hurry(); });
     // MY LAST SHOT (Dec 25 2026, Steve: "having to shot same shots after Rick goes"): kept until the next one, on the phone too, so it can go
     // again if it never reached the server (dead signal, app closed, server restart). The server takes shot n once, so a repeat is harmless.
     var OUT = 'lsl-out-' + (o.game || 'golf'), outs = [], outT = null, seed = null, seated = false; // unsent shots, every game, oldest first
@@ -84,25 +84,44 @@
     // Dec 25 2026 (Rick, "glitching": the turn alert opened his game twice in a second): one line at a time. gen = closed since; a line that opens
     // after close() is dropped (it used to come back to life and fight for the seat), two asks share one, and an old line's messages are ignored.
     var gen = 0, opening = null;
-    function open() {
+    // Dec 26 2026 (Steve: "Reconnecting a lot"): on a weak signal one try at a time, 8 s each with growing waits, turned a short drop into 44 s away.
+    // Now several tries overlap (a new one every 2.5 s, the slow ones keep going), the first to get through wins and the rest are closed.
+    var kick = null, offAt = 0, offN = 0;
+    function open(ms) {
       if (opening) return opening; var g = gen;
       var p = opening = new Promise(function (ok, bad) {
-        var s, done = false, to = setTimeout(function () { if (done) return; done = true; try { s.close(); } catch (e) {} bad(new Error('timeout')); }, o.timeout || 8000);
-        try { s = new WS(url); } catch (e) { clearTimeout(to); return bad(e); }
-        s.onopen = function () { if (done) return; done = true; clearTimeout(to); if (g !== gen) { try { s.close(); } catch (e) {} return bad(new Error('closed')); } sock = s; seated = false; tries = 0; lastRx = Date.now(); clearInterval(pingT); pingT = setInterval(function () { if (Date.now() - lastRx > 55000) return stale(); tx({ t: 'ping' }); }, 25000); ok(); };
-        s.onerror = function () { if (done) return; done = true; clearTimeout(to); bad(new Error('unreachable')); };
-        s.onmessage = function (e) { if (sock !== s) return; lastRx = Date.now(); var m; try { m = JSON.parse(e.data); } catch (x) { return; } rx(m); };
-        s.onclose = function () { if (sock === s) { sock = null; clearInterval(pingT); if (!closed && info.token) { emit('status', 'reconnecting'); setTimeout(reconnect, Math.min(10000, 800 * Math.pow(2, tries++))); } } };
+        var done = false, set = [], every = null, to = null;
+        function drop(x) { x.onopen = x.onclose = x.onerror = x.onmessage = null; try { if (x.on && x.readyState === 0) x.on('error', function () {}); x.close(); } catch (e) {} }
+        function end(win, err) { if (done) return; done = true; clearTimeout(to); clearInterval(every); kick = null; set.forEach(function (x) { if (x !== win) drop(x); }); set = []; if (win) ok(); else bad(err); }
+        function live(s) {
+          sock = s; seated = false; tries = 0; lastRx = Date.now(); clearInterval(pingT); pingT = setInterval(function () { if (Date.now() - lastRx > 55000) return stale(); tx({ t: 'ping' }); }, 25000);
+          s.onmessage = function (e) { if (sock !== s) return; lastRx = Date.now(); var m; try { m = JSON.parse(e.data); } catch (x) { return; } rx(m); };
+          s.onclose = function () { if (sock === s) { sock = null; clearInterval(pingT); lost(); } };
+        }
+        function attempt() {
+          if (done) return; if (g !== gen) return end(null, new Error('closed')); offN++; if (set.length >= 4) { var x0 = set.shift(); drop(x0); } // the oldest (10 s) makes room
+          var s; try { s = new WS(url); } catch (e) { return end(null, e); } set.push(s);
+          s.onopen = function () { if (done) return; if (g !== gen) return end(null, new Error('closed')); live(s); end(s); };
+          s.onerror = s.onclose = function () { if (done) return; s.onerror = s.onclose = null; set = set.filter(function (x) { return x !== s; }); if (!ms && !set.length) end(null, new Error('unreachable')); };
+        }
+        to = setTimeout(function () { end(null, new Error('timeout')); }, ms || o.timeout || 8000);
+        every = setInterval(attempt, 2500); kick = attempt; attempt();
       });
-      var end = function () { if (opening === p) opening = null; }; p.then(end, end); return p;
+      var fin = function () { if (opening === p) opening = null; }; p.then(fin, fin); return p;
     }
-    function reconnect() { if (closed || sock) return; open().then(function () { tx({ t: 'resume', code: info.code, token: info.token }); }, function () { if (!closed) setTimeout(reconnect, Math.min(10000, 800 * Math.pow(2, tries++))); }); }
+    function lost() { if (closed || !info.token) return; if (!offAt) { offAt = Date.now(); offN = 0; } emit('status', 'reconnecting'); reconnect(); }
+    function reconnect() {
+      if (closed || sock || opening) return;
+      open(25000).then(function () { var s = sock; tx({ t: 'resume', code: info.code, token: info.token }); setTimeout(function () { if (sock === s && s && !seated && !closed) stale(); }, 7000); }, // through, but no answer: try again
+        function () { if (!closed) setTimeout(reconnect, Math.min(4000, 500 * Math.pow(2, tries++))); });
+    }
+    function hurry() { if (closed || sock || !info.token) return; tries = 0; if (kick) kick(); else reconnect(); } // signal back, app back, or a tap on "Reconnecting"
     function tx(m) { if (sock && sock.readyState === 1) { sock.send(JSON.stringify(m)); return true; } return false; }
     function rx(m) {
       if (m.room) { info.room = m.room; }
       if (m.state) seed = m.state.seed || null;
       if (m.t === 'shot') settle(m.n + 1, m.state);
-      if (m.t === 'joined') seated = true;
+      if (m.t === 'joined') { seated = true; if (offAt) { var sec = Math.round((Date.now() - offAt) / 1000), k = offN; offAt = 0; offN = 0; if (sec >= 2) setTimeout(function () { tx({ t: 'note', k: 'back online after ' + sec + 's, ' + k + ' tries' }); }, 50); } }
       if (m.t === 'error' && m.code === 'bad' && m.msg === 'Bad shot.') settle(1e9);
       if (m.t === 'error' && !seated && !wait && !closed && info.token && info.code && (m.code === 'server' || m.code === 'nope')) { var sk = sock; setTimeout(function () { if (sock === sk && !seated && !closed) tx({ t: 'resume', code: info.code, token: info.token }); }, 1500); }
       if (m.t === 'joined') { info.code = m.code; info.seat = m.seat; info.token = m.token; emit('status', 'online'); if (wait) { var w = wait; wait = null; w.ok(m); } emit('room', m.room); emit('presence', m.room.players); return; }
@@ -151,7 +170,7 @@
       leave: function () { closed = true; gen++; opening = null; clearTimeout(outT); tx({ t: 'leave' }); info.token = null; clearInterval(pingT); var s = sock; sock = null; if (s) try { s.close(); } catch (e) {} },
       onShot: function (f) { H.shot.push(f); }, onPresence: function (f) { H.presence.push(f); }, onRoom: function (f) { H.room.push(f); }, onStart: function (f) { H.start.push(f); },
       onSync: function (f) { H.sync.push(f); }, onError: function (f) { H.error.push(f); }, onStatus: function (f) { H.status.push(f); },
-      get online() { return !!sock; }
+      hurry: hurry, get online() { return !!sock; }
     };
     return api;
   }

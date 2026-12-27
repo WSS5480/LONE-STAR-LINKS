@@ -447,7 +447,8 @@ export function createLobby(o) {
     net.onStart(m => { remember(); setSeen(m.room.code, 0); L.room = m.room; L.inMatch = true; L.stage = 'match'; o.start(m, net, false, null); });
     net.onSync(m => { remember(); if (m.room.phase === 'lobby') return; const was = L.inMatch, cu = was ? null : catchup(m); setSeen(m.room.code, m.state.shotNo); L.room = m.room; L.inMatch = true; L.stage = 'match'; o.start(m, net, was, cu); });
     net.onError(e => { if (e.code === 'replaced' && L.inMatch) { exit(); o.home(); myGames('This game was opened on another screen'); } });
-    net.onStatus(s => status(s === 'reconnecting' && L.inMatch ? 'Reconnecting…' : null));
+    net.onStatus(s => { clearTimeout(L.offT); const off = s === 'reconnecting' && L.inMatch; status(off ? 'Reconnecting…' : null);
+      if (off) L.offT = setTimeout(() => { if (L.inMatch && !net.online) { status('Weak signal · tap to retry'); if (pill) { pill.style.pointerEvents = 'auto'; pill.onclick = () => { pill.textContent = 'Trying…'; net.hurry(); setTimeout(() => { if (pill && !net.online) pill.textContent = 'Weak signal · tap to retry'; }, 3000); }; } } }, 9000); });
     net.onShot(m => { if (net.info.code) setSeen(net.info.code, m.n + 1); });
     // PLAY AGAIN (Dec 19 2026, Steve: "Play again is not recreating"): this lobby is a rematch (same course), or another player started one
     net.onRematch(m => { if (m.t === 'rematchInfo') { if (m.opts && m.opts.course) setCourse(net.info.code, m.opts.course); return; }
@@ -495,7 +496,7 @@ export function createLobby(o) {
   }
   function status(t) { if (!t) { if (pill) pill.remove(); pill = null; return; } if (!pill) { pill = $('<div id="netPill" class="panel"></div>'); U.root.appendChild(pill); } pill.textContent = t; }
   // leave the match view but keep the seat (the game stays in My Games)
-  function exit() { L.entering = null; if (L.net) { L.net.close(); L.net = null; } L.room = L.last = null; L.inMatch = false; hideMatchBits(); }
+  function exit() { clearTimeout(L.offT); L.entering = null; if (L.net) { L.net.close(); L.net = null; } L.room = L.last = null; L.inMatch = false; hideMatchBits(); }
   function exitToGames() { exit(); o.home(); myGames(); }
   // title-screen ONLINE button: how many games are waiting on you
   function setBadge(rows) {
