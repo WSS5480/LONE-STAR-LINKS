@@ -362,6 +362,7 @@ export function createLobby(o) {
       }));
   }
   function lobbyScreen() {
+    if (L.inMatch && L.stage === 'match') return; // the host started while this phone was still checking its alerts: never draw the lobby over the game (Dec 27 2026)
     L.stage = 'lobby'; const r = L.room; if (!r) return;
     const seat = mySeat(), host = r.players[r.host], amHost = seat === r.host, n = r.players.length;
     const instr = amHost ? (n < 2 ? 'Send the invite — waiting for players' : 'Tap START when everyone is in') : 'Waiting for ' + (host ? host.name : 'the host') + ' to start';
@@ -407,7 +408,7 @@ export function createLobby(o) {
       if (Notification.permission === 'granted') { autoPush(); return null; }
       if (Notification.permission === 'default' && !asked(ASKED)) return 'ask';
       return null;
-    }).then(kind => { if (!kind) return lobbyScreen(); promptScreen(kind); }, () => lobbyScreen());
+    }).then(kind => { if (!kind || (L.inMatch && L.stage === 'match')) return lobbyScreen(); promptScreen(kind); }, () => lobbyScreen());
   }
   function promptScreen(kind) {
     L.stage = 'prompt';

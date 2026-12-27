@@ -3,6 +3,12 @@
 This block is the newest and wins over anything older in this file. Read it fully before touching code.
 The same block sits at the top of HANDOFF.md in both repos: RIO-SHOWDOWN (site) and LONE-STAR-LINKS (games server).
 
+## 2026-12-27 evening — Players' own golfers live on phones (branch golfer-face merged), and a lobby-over-the-game bug fixed
+- MY GOLFER in YOUR PROFILE. `node server/photo-e2e.js` (15) drives it through the real screens and real server: 18+ box, dark/blurry photos refused, save, in a game, REMOVE. Its test faces (tools/golfer/testfaces) are rendered, not real people.
+- **Bug (old, not from photos):** a phone that had just joined checks its alerts first, then drew the lobby; if the host tapped START in that moment the lobby came back over the running match ("Waiting for Rick to start"). `lobbyScreen()` now does nothing once the match is on.
+- golf_site copy: `cp -a dist/. golf_site/` then `git add -f golf_site` (that repo ignores .png and other files; the icons were lost once today for a minute).
+- Not tried yet: a real iPhone, a real person's photo, a HEIC file, frame rate on a real phone.
+
 ## 2026-12-27 4:50 PM — Shipped: the new golfer body (branch golfer-body) to phones, and the looks server. The photo/face client (branch golfer-face) follows.
 - 789 golf tests, 104 online, 30 looks. The server went out with nobody playing.
 
