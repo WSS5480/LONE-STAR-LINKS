@@ -98,9 +98,9 @@ def cap(h, off=.0065):
     NB_, MB = 20, 5; up, dn = [], []
     for side, tab in ((0, up), (1, dn)):
         for i in range(NB_ + 1):
-            t = i / NB_ * 2 - 1; a = t * 1.12; rb = np.interp(a % (2 * np.pi), np.r_[A, 2 * np.pi], np.r_[Rb, Rb[0]]); b0 = np.array([np.sin(a) * (rb - .003), band(a) + .004, cz + np.cos(a) * (rb - .003)]); L = .074 * max(0, 1 - abs(t) ** 2.6) ** .5; row = []
+            t = i / NB_ * 2 - 1; a = t * 1.06; rb = np.interp(a % (2 * np.pi), np.r_[A, 2 * np.pi], np.r_[Rb, Rb[0]]); b0 = np.array([np.sin(a) * (rb - .003), band(a) + .004, cz + np.cos(a) * (rb - .003)]); L = .074 * max(0, 1 - abs(t) ** 2.6) ** .5; row = []
             for m in range(MB):
-                q = m / (MB - 1); x = b0[0] * (1 + .10 * q); z = b0[2] + L * q; y = b0[1] - .006 * q - 5.2 * q * x * x * (1 - .25 * q) - .004 * q * q - (.0030 if side else 0) * (1 - .4 * q); row.append(add([x, y, z], [.5 + .46 * t, .02 + .44 * q], .42 if side else 1.0))
+                q = m / (MB - 1); x = b0[0] * (1 + .10 * q); z = b0[2] + L * q; y = b0[1] - (.006 * q + 5.2 * q * x * x * (1 - .25 * q) + .004 * q * q) * (L / .074) - (.0030 if side else 0) * (1 - .4 * q); row.append(add([x, y, z], [.5 + .46 * t, .02 + .44 * q], .42 if side else 1.0))
             tab.append(row)
     for i in range(NB_):
         for m in range(MB - 1):

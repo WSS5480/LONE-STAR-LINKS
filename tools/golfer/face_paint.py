@@ -75,7 +75,7 @@ def eye_gap(uv, T, isEye, L, S=S):
 def beard_zone(L, M, S=S):
     """where a full beard grows: below a line from the sideburns to the mouth corners, round the lips, along the jaw, fading out under it and toward the ears"""
     lm = lambda i: L[i]
-    pts = [lm(132) * .35 + lm(58) * .65 + [-90, -10], lm(132) * .5 + lm(58) * .5, lm(213), lm(207) * .55 + lm(216) * .45, lm(206) * .6 + lm(92) * .4, lm(98) * .5 + lm(97) * .5 + [0, 3], lm(2) + [0, 5], lm(327) * .5 + lm(326) * .5 + [0, 3], lm(426) * .6 + lm(322) * .4, lm(427) * .55 + lm(436) * .45, lm(433), lm(361) * .5 + lm(288) * .5, lm(361) * .35 + lm(288) * .65 + [90, -10], [S * .8, S], [S * .2, S]]
+    pts = [[S * .06, lm(132)[1] * .5 + lm(58)[1] * .5 - 26], lm(132) * .5 + lm(58) * .5, lm(213), lm(207) * .55 + lm(216) * .45, lm(206) * .6 + lm(92) * .4, lm(98) * .5 + lm(97) * .5 + [0, 3], lm(2) + [0, 5], lm(327) * .5 + lm(326) * .5 + [0, 3], lm(426) * .6 + lm(322) * .4, lm(427) * .55 + lm(436) * .45, lm(433), lm(361) * .5 + lm(288) * .5, [S * .94, lm(361)[1] * .5 + lm(288)[1] * .5 - 26], [S * .94, S], [S * .06, S]]
     up = nd.gaussian_filter(poly(pts), 7); p = M['pos']; yc = M['chin']; low = sm(-.036, -.006, p[..., 1] - yc + .10 * np.clip(.095 - p[..., 2], 0, .05)); side = sm(.020, .078, p[..., 2] + .004 * noise(np.random.RandomState(9), 5)); z = nd.gaussian_filter(up * low * side, 5)
     return z * (1 - poly([L[i] for i in LIPS_O], 1.5)) * (1 - .55 * poly([lm(84) + [0, 5], lm(314) + [0, 5], lm(18) + [10, 8], lm(18) + [-10, 8]], 4))
 

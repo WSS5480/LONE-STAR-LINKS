@@ -118,7 +118,7 @@ export function createLobby(o) {
   const httpBase = () => String(Net.serverUrl()).replace(/^ws/, 'http').replace(/\/+$/, '');
   // MY GOLFER (Dec 27 2026, Steve: "Photos we can add to the app for each persons profile"): src/myface.js. Looks and pictures come by account.
   addCss(); Net.pt = ptok; Looks.init({ base: httpBase, token: ptok, onMine: () => { const b = document.getElementById('profBtn'); if (b) { b.remove(); profButton(); } o.looks && o.looks(); } });
-  const lookOf = p => (p && p.look) || (p && L.room && L.room.players.includes(p) && p.seat === mySeat() && Looks.mine ? Looks.mine.id : null);
+  const lookOf = p => (p && p.look) || null; // the server says which seat has which golfer
   function newLooks(r) { const k = r.code + r.players.map(p => p.look || '-').join(); if (k !== L.lookKey) { L.lookKey = k; setTimeout(() => o.looks && o.looks()); } } // someone's golfer changed (also mid-game)
   const myGolfer = createMyGolfer({ sheet, color: () => me.color, back: () => profScreen() });
 
