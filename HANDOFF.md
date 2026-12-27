@@ -3,6 +3,9 @@
 This block is the newest and wins over anything older in this file. Read it fully before touching code.
 The same block sits at the top of HANDOFF.md in both repos: RIO-SHOWDOWN (site) and LONE-STAR-LINKS (games server).
 
+## 2026-12-27 4:50 PM — Shipped: the new golfer body (branch golfer-body) to phones, and the looks server. The photo/face client (branch golfer-face) follows.
+- 789 golf tests, 104 online, 30 looks. The server went out with nobody playing.
+
 ## 2026-12-27 — Golfer looks: server side (Steve: "Upload photo and play resembles player", "Photos we can add to the app for each persons profile", "They can be there on the leaders board and certainly while playing a game")
 - `server/looks.js` (contract at the top of the file), table `golf_looks`, `games_board.pid`. The original photo never leaves the phone: the server keeps the golfer's face texture, a small picture and a few numbers, one per account.
 - Seats and board rows carry the ACCOUNT (`pid`, private, never sent); the room view / status / board / people list carry that account's current look id. Client sends `pt` (sign-in) with create/join/resume/reclaim/rematch, never a look id, so nobody can wear someone else's face, and a new or removed photo changes running games.
