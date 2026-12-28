@@ -14,6 +14,7 @@ const crypto = require('crypto');
 const E = require('./casino-engine');
 const BJ = require('./casino-blackjack'); const CR = require('./casino-craps'); const CRT = require('./casino-crapstable'); // Frontier 21 blackjack (Dec 14 2026)
 const HDT = require('./casino-holdem-tables'); // Frontier Hold'em, up to 6 players (Dec 14 2026)
+const SXT = require('./sx-tables'), SXF = require('./sx-feed'); // Gameday Cards: five card games on real game lines (Dec 27 2026)
 const BJT = require('./casino-bjtable'); // Frontier 21 multiplayer tables, up to 6 players (Dec 14 2026)
 const UI_VER = 3; // Dec 19 2026: bump when the slot page must reload to match the server (an old open page reloads itself after the round)
 const RL = require('./casino-roulette'); // Rio Fireball roulette; Rio Blaze Fireball is the slot (games.blaze) (Dec 11 2026)
@@ -195,6 +196,8 @@ function createCasino(o) {
     async delete(t) { const had = pendMap.delete(t); if (db.pendDel && (had || !known.has(t))) await db.pendDel(t); known.add(t); } }; let settings = { rtp: 0.94, cash: false };
   const env = o.env || {}, minAge = +(env.CASINO_MIN_AGE || 21);
   const holdem = HDT.makeHoldem({ db, rand });
+  // Gameday Cards (Dec 27 2026), play money only. Tests hand in o.now (clock), o.fetch or a whole o.sxFeed
+  const sxNow = o.now || Date.now, sx = SXT.makeSx({ db, rand, now: sxNow, feed: o.sxFeed || SXF.createFeed({ fetch: o.fetch, now: sxNow, oddsUrl: env.ODDABLE_URL }) });
   // multiplayer blackjack tables; each player's result goes to their own books, log and stats like the solo table
   // live craps tables (Dec 21 2026), play money only
   const crapsTables = CRT.makeCrapsTables({ db, rand, pub: p => pub(p) });
@@ -244,7 +247,7 @@ function createCasino(o) {
   const bad = (res, code, msg) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify({ error: msg })); };
   const body = req => new Promise(r => { let s = ''; req.on('data', d => { s += d; if (s.length > 4096) req.destroy(); }); req.on('end', () => { try { r(JSON.parse(s || '{}')); } catch (e) { r({}); } }); });
   const admin = req => key && crypto.timingSafeEqual(Buffer.from(String(req.headers['x-casino-key'] || '').padEnd(64).slice(0, 64)), Buffer.from(key.padEnd(64).slice(0, 64)));
-  return { people: { get: t => db.get(t), getGst: (id, g) => db.getGst(id, g), setGst: (id, g, st) => db.setGst(id, g, st), golfPeople: n => db.golfPeople(n) },
+  return { sx, people: { get: t => db.get(t), getGst: (id, g) => db.getGst(id, g), setGst: (id, g, st) => db.setGst(id, g, st), golfPeople: n => db.golfPeople(n) },
     async init() { await db.init(); const c = await db.cfg(); if (c && c.rtp) settings = c; jp = seedPools(c && c.jp); jpc = seedPools(c && c.jpc); },
     // returns true when it handled the request
     async handle(req, res, u) {
@@ -425,6 +428,8 @@ function createCasino(o) {
         // The shoe is dealt in order and never touched by bets; the "never go negative" redraw for slots does NOT apply here (it would rig the deal).
         if (u === '/casino/hdt') { if (b.a !== 'state') { const n = Date.now(); if (n - (last.get('hdt' + t) || 0) < 100) return bad(res, 429, 'slow down'), true; last.set('hdt' + t, n); }
           const r = await holdem.handle(p0, b); if (r.code) { res.writeHead(r.code, { 'content-type': 'application/json' }); res.end(JSON.stringify(r.body)); return true; } ok(res, r.body); return true; }
+        if (u === '/casino/sx') { if (b.a && b.a !== 'state') { const n = Date.now(); if (n - (last.get('sx' + t) || 0) < 100) return bad(res, 429, 'slow down'), true; last.set('sx' + t, n); }
+          const r = await sx.handle(p0, b); if (r.code) { res.writeHead(r.code, { 'content-type': 'application/json' }); res.end(JSON.stringify(r.body)); return true; } ok(res, r.body); return true; }
         if (u === '/casino/crt') { if (isCash) return bad(res, 403, 'Frontier Craps is play money only for now.'), true;
           if (b.a && b.a !== 'state') { const n = Date.now(); if (n - (last.get('crt' + t) || 0) < 150) return bad(res, 429, 'slow down'), true; last.set('crt' + t, n); }
           const r = await crapsTables.handle(p0, b); if (r.code) { res.writeHead(r.code, { 'content-type': 'application/json' }); res.end(JSON.stringify(r.body)); return true; } ok(res, r.body); return true; }
@@ -563,4 +568,4 @@ function createCasino(o) {
     }
   };
 }
-module.exports = { JP_SEED, JP_RATE, createCasino, BETS, BUYINS, SKILLED_RTP, KTAB, KTABS, GAMES, lerpTab };
+module.exports = { memoryDb, JP_SEED, JP_RATE, createCasino, BETS, BUYINS, SKILLED_RTP, KTAB, KTABS, GAMES, lerpTab };
