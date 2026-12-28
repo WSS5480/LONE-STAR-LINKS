@@ -3,6 +3,12 @@
 This block is the newest and wins over anything older in this file. Read it fully before touching code.
 The same block sits at the top of HANDOFF.md in both repos: RIO-SHOWDOWN (site) and LONE-STAR-LINKS (games server).
 
+## 2026-12-27 6:45 PM — His second photo (no cap, shaved head, white beard, dark mustache, window behind him) had gone wrong; fixed
+- Saw it from his saved look: shaded eye sockets were taken for sunglasses (stock eyes went in), a shiny bald head for a cap / full hair, and the white beard was lost.
+- `face.js`: skin is told by COLOUR (`notSkin`), brightness only when nearly black; sunglasses need the whole eye area non-skin or dark; bald = skin-coloured and smooth above the forehead; the beard is also read from the photo along the jaw line, inside and just outside the face points (`jawK/jawC`), evened between the sides, with odd colours (chair, shirt, sky) thrown out, and only if some beard is on the face itself (`onFace`); where window light washed it out near the edge the beard is drawn. Skin redness capped.
+- `head.js`: a long beard hangs as strands from the jaw line (`full > 0.0185`); light beards are shaded less. To check: run the test people AND his two real pictures side by side (his are not in the repo; the look id is on /golf/records).
+- `node --check` does not catch a doubled `const` in dist/*.js (read as CommonJS): copy to .mjs first.
+
 ## 2026-12-27 evening — The golfer looks more like the photo (Steve: "Avatar needs to be more like the photo")
 - Looked at his real saved golfer (his own look from /golf/records, opened in Chrome): navy cap, mirrored blue wraparounds, gray stubble, full face. The code had called him BALD, painted the sunglasses on his skin with thin wire glasses on top, and read his skin from the shade of the cap.
 - `face.js`: first skin guess from cheeks / nose / mouth corners only (`firstSkin`), shaded spots dropped; sunglasses (`shades` = tint) when the whole eye area is not skin: photo is left out there, stock eyes and brows go underneath; cap (`hat`, `capCol`) by a colour hair never has or a smooth surface; the face is sized by its HEIGHT (by width, wide faces came out short); wider shape limits; the photo's tone runs on past its edge (no line on the cheek); the beard needs a covered chin; BUILD starts a little up for a full jaw.
