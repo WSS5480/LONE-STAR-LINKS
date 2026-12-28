@@ -99,11 +99,11 @@ class RealGolfer {
   // swing point holds the change from it (position, normal and shade), so the folds are blended on the GPU; two more widen or slim the build.
   buildCloth(C, A, skel) {
     const n = A.c_pos.length / 3, nm = C.nmorph, K = C.keys.length - 1, g = new THREE.BufferGeometry(), lin = i => { const c = i / 255; return c < 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
-    const P = new Float32Array(n * 3), N = new Float32Array(n * 3), Cl = new Float32Array(n * 3), M = new Uint8Array(n * 4), si = new Uint8Array(n * 4), sw = new Uint8Array(n * 4), b = new Float32Array(n * 3);
+    const P = new Float32Array(n * 3), N = new Float32Array(n * 3), Cl = new Float32Array(n * 3), M = new Uint8Array(n * 4), Pt = new Uint8Array(n * 3), si = new Uint8Array(n * 4), sw = new Uint8Array(n * 4), b = new Float32Array(n * 3);
     const oct = (a, o, out, i) => { let x = a[o] / 127, y = a[o + 1] / 127, z = 1 - Math.abs(x) - Math.abs(y); if (z < 0) { const t = x; x = (1 - Math.abs(y)) * (x >= 0 ? 1 : -1); y = (1 - Math.abs(t)) * (y >= 0 ? 1 : -1); } const l = Math.hypot(x, y, z) || 1; out[i] = x / l; out[i + 1] = y / l; out[i + 2] = z / l; };
     const shade = a => { const t = Math.min(1, Math.max(0, (a / 255 - 0.12) / 0.66)); return 0.36 + 0.64 * t; };
-    for (let i = 0; i < n; i++) { const s = shade(A.c_ao0[i]), m = C.pal[A.c_mask[i]]; oct(A.c_nrm0, i * 2, N, i * 3); for (let k = 0; k < 3; k++) { P[i * 3 + k] = C.lo[k] + (C.hi[k] - C.lo[k]) * A.c_pos[i * 3 + k] / 65535; b[i * 3 + k] = lin(C.cpal[A.c_col[i]][k]); Cl[i * 3 + k] = b[i * 3 + k] * s; } for (let k = 0; k < 4; k++) M[i * 4 + k] = m[k]; const w0 = A.c_swt[i * 2], w1 = A.c_swt[i * 2 + 1]; for (let k = 0; k < 3; k++) si[i * 4 + k] = A.c_sidx[i * 3 + k]; sw[i * 4] = w0; sw[i * 4 + 1] = w1; sw[i * 4 + 2] = 255 - w0 - w1; }
-    g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.BufferAttribute(N, 3)); g.setAttribute('color', new THREE.BufferAttribute(Cl, 3)); g.setAttribute('mask', new THREE.BufferAttribute(M, 4, true));
+    for (let i = 0; i < n; i++) { const s = shade(A.c_ao0[i]), m = C.pal[A.c_mask[i]]; oct(A.c_nrm0, i * 2, N, i * 3); for (let k = 0; k < 3; k++) { P[i * 3 + k] = C.lo[k] + (C.hi[k] - C.lo[k]) * A.c_pos[i * 3 + k] / 65535; b[i * 3 + k] = lin(C.cpal[A.c_col[i]][k]); Cl[i * 3 + k] = b[i * 3 + k] * s; } for (let k = 0; k < 4; k++) M[i * 4 + k] = m[k]; { const c = C.cpal[A.c_col[i]], y = P[i * 3 + 1]; if (m[2] === 255) Pt[i * 3] = 255; else if (m[1] === 105 && y > 0) Pt[i * 3 + 1] = 255; else if (y < -0.6 && c[0] > 185 && c[1] > 185 && !(c[0] === 214 && c[2] === 212)) Pt[i * 3 + 2] = 255; } /* outfit parts: slacks / belt / shoe uppers */ const w0 = A.c_swt[i * 2], w1 = A.c_swt[i * 2 + 1]; for (let k = 0; k < 3; k++) si[i * 4 + k] = A.c_sidx[i * 3 + k]; sw[i * 4] = w0; sw[i * 4 + 1] = w1; sw[i * 4 + 2] = 255 - w0 - w1; }
+    g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.BufferAttribute(N, 3)); g.setAttribute('color', new THREE.BufferAttribute(Cl, 3)); g.setAttribute('mask', new THREE.BufferAttribute(M, 4, true)); g.setAttribute('part', new THREE.BufferAttribute(Pt, 3, true));
     g.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4)); g.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4, true)); g.setIndex(new THREE.BufferAttribute(A.c_idx, 1));
     const mp = [], mn = [], mc = [], t = [0, 0, 0];
     for (let k = 0; k < K; k++) { const p = new Float32Array(n * 3), q = new Float32Array(n * 3), c = new Float32Array(n * 3);
@@ -111,13 +111,13 @@ class RealGolfer {
       mp.push(new THREE.BufferAttribute(p, 3)); mn.push(new THREE.BufferAttribute(q, 3)); mc.push(new THREE.BufferAttribute(c, 3)); }
     const zero = new THREE.BufferAttribute(new Float32Array(n * 3), 3); for (const a of [A.c_heavy, A.c_slim]) { const p = new Float32Array(n * 3); for (let i = 0; i < a.length; i++) p[i] = a[i] * C.bscale; mp.push(new THREE.BufferAttribute(p, 3)); mn.push(zero); mc.push(zero); }
     g.morphAttributes = { position: mp, normal: mn, color: mc }; g.morphTargetsRelative = true;
-    this.dye = { value: new THREE.Color(1, 1, 1) }; const weave = weaveTexture(), mt = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 1, side: THREE.DoubleSide }); mt.name = 'cloth';
+    this.dye = { value: new THREE.Color(1, 1, 1) }; this.fitU = { uDye2: { value: new THREE.Color(1, 1, 1) }, uPat: { value: 0 }, uT1: { value: new THREE.Color(1, 1, 1) }, uT2: { value: new THREE.Color(1, 1, 1) }, uT3: { value: new THREE.Color(1, 1, 1) } }; const weave = weaveTexture(), mt = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 1, side: THREE.DoubleSide }); mt.name = 'cloth';
     // mask: x = takes the player's colour, y = roughness, z = weave (0 none, 0.5 pique knit, 1 twill), w = metal. The weave is laid on in the rest pose along
     // the axis the cloth faces, so it needs no texture coordinates; far away its mip levels are flat and it vanishes
-    mt.onBeforeCompile = sh => { sh.uniforms.uDye = this.dye; sh.uniforms.uWeave = { value: weave };
-      sh.vertexShader = 'attribute vec4 mask; varying vec4 vMask; varying vec3 vRP; varying vec3 vRN;\n' + sh.vertexShader.replace('#include <color_vertex>', '#include <color_vertex>\n vMask = mask; vRP = position; vRN = normal;');
-      sh.fragmentShader = 'uniform vec3 uDye; uniform sampler2D uWeave; varying vec4 vMask; varying vec3 vRP; varying vec3 vRN;\n' + sh.fragmentShader
-        .replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb *= mix(vec3(1.0), uDye, vMask.x);')
+    mt.onBeforeCompile = sh => { Object.assign(sh.uniforms, this.fitU); sh.uniforms.uDye = this.dye; sh.uniforms.uWeave = { value: weave };
+      sh.vertexShader = 'attribute vec4 mask; attribute vec3 part; varying vec4 vMask; varying vec3 vPart; varying vec3 vRP; varying vec3 vRN;\n' + sh.vertexShader.replace('#include <color_vertex>', '#include <color_vertex>\n vMask = mask; vPart = part; vRP = position; vRN = normal;');
+      sh.fragmentShader = 'uniform vec3 uDye; uniform vec3 uDye2; uniform float uPat; uniform vec3 uT1; uniform vec3 uT2; uniform vec3 uT3; uniform sampler2D uWeave; varying vec4 vMask; varying vec3 vPart; varying vec3 vRP; varying vec3 vRN;\n' + sh.fragmentShader
+        .replace('#include <color_fragment>', '#include <color_fragment>\n { vec3 dy = uDye; if (uPat > 0.5) { float aa = max(fwidth(vRP.y), 1e-5), k = uPat < 1.5 ? smoothstep(0.5 - aa * 9.0, 0.5 + aa * 9.0, abs(fract(vRP.y * 18.0) - 0.5) * 2.0) : smoothstep(BAND0 - aa, BAND0 + aa, vRP.y) * (1.0 - smoothstep(BAND1 - aa, BAND1 + aa, vRP.y)); dy = mix(uDye, uDye2, k); }\n diffuseColor.rgb *= mix(vec3(1.0), dy, vMask.x) * mix(vec3(1.0), uT1, vPart.x) * mix(vec3(1.0), uT2, vPart.y) * mix(vec3(1.0), uT3, vPart.z); }'.replace(/BAND0/g, '0.455').replace(/BAND1/g, '0.535'))
         .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vMask.y;').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vMask.w;')
         .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
           { vec3 an = abs(vRN); vec2 wuv = (an.x > an.z ? vRP.zy : vRP.xy) * 64.0; vec4 wv = texture2D(uWeave, wuv) * 2.0 - 1.0; vec2 wn = (vMask.z < 0.75 ? wv.xy : wv.zw) * step(0.25, vMask.z) * 0.26;
@@ -143,9 +143,12 @@ class RealGolfer {
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(n, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3)); g.setIndex(ix); this.shaft.geometry.dispose(); this.shaft.geometry = g;
   }
   // ------------------------------------------------------------------ API (same as the simple golfer)
+  // the player's own outfit (Dec 27 2026, Steve: "Need clothing for each golfer to build their outfits"): {shirt, shirt2, pat 0 plain / 1 stripes / 2 chest band, pants, shoes, belt}, colours r,g,b 0-255; a part left out keeps the standard one (shirt = ball colour)
+  setOutfit(f) { this.wear = f && typeof f === 'object' ? f : null; if (!this.fitU) return; const F = this.wear || {}, U = this.fitU, col = (a, ref, out) => { if (!Array.isArray(a)) { out.setRGB(1, 1, 1); return; } const r = new THREE.Color().setRGB(ref[0] / 255, ref[1] / 255, ref[2] / 255, THREE.SRGBColorSpace); out.setRGB(a[0] / 255, a[1] / 255, a[2] / 255, THREE.SRGBColorSpace); out.r /= r.r; out.g /= r.g; out.b /= r.b; };
+    col(F.pants, [197, 184, 156], U.uT1.value); col(F.belt, [70, 52, 40], U.uT2.value); col(F.shoes, [240, 240, 236], U.uT3.value); U.uPat.value = F.pat === 1 || F.pat === 2 ? F.pat : 0; if (Array.isArray(F.shirt2)) U.uDye2.value.setRGB(F.shirt2[0] / 255, F.shirt2[1] / 255, F.shirt2[2] / 255, THREE.SRGBColorSpace); else U.uDye2.value.setRGB(1, 1, 1); if (this.ballCol) this.setColor(this.ballCol); }
   setColor(c) {
-    const k = new THREE.Color(c), lum = k.r * 0.3 + k.g * 0.59 + k.b * 0.11;
-    if (this.dye) this.dye.value.copy(k); this.mats.forEach(m => { if (m.name === 'shirt') m.color.copy(k); if (m.name === 'cap') { m.userData.ball = lum > 0.75 ? new THREE.Color(0x1d2733) : k.clone().multiplyScalar(0.85); m.color.copy(m.userData.own || m.userData.ball); } });
+    this.ballCol = c; const k = new THREE.Color(c), lum = k.r * 0.3 + k.g * 0.59 + k.b * 0.11, own = this.wear && Array.isArray(this.wear.shirt) ? new THREE.Color().setRGB(this.wear.shirt[0] / 255, this.wear.shirt[1] / 255, this.wear.shirt[2] / 255, THREE.SRGBColorSpace) : null;
+    if (this.dye) this.dye.value.copy(own || k); this.mats.forEach(m => { if (m.name === 'shirt') m.color.copy(own || k); if (m.name === 'cap') { m.userData.ball = lum > 0.75 ? new THREE.Color(0x1d2733) : k.clone().multiplyScalar(0.85); m.color.copy(m.userData.own || m.userData.ball); } });
   }
   setClub(id) {
     this.club = id; const C = window.Golf && window.Golf.CLUB[id]; this.len = C ? C.len : 0.95; this.putt = id === 'PT';
@@ -401,7 +404,7 @@ export class Golfer {
     this.group = new THREE.Group(); this.T = T; this.impl = new SimpleGolfer(T); this.group.add(this.impl.group); this.state = { color: '#ffffff', club: '7I', pos: null, aim: 0, u: 0, stance: null };
     const head = loadHead().catch(e => { console.warn('head.bin unavailable, plain head stays', e); return null; });
     this.ready = fetch('art/golfer.bin').then(r => { if (!r.ok) throw new Error('golfer.bin ' + r.status); return r.arrayBuffer(); }).then(buf => head.then(hd => {
-      const real = new RealGolfer(parse(buf), T), s = this.state; real.setColor(s.color); if (s.tone) real.setSkinTone(...s.tone); if (s.build) real.setBuild(s.build); real.setClub(s.club); if (s.stance) real.setStance(s.stance); real.set(s.u);
+      const real = new RealGolfer(parse(buf), T), s = this.state; real.setColor(s.color); if (s.tone) real.setSkinTone(...s.tone); if (s.build) real.setBuild(s.build); if (s.fit) real.setOutfit(s.fit); real.setClub(s.club); if (s.stance) real.setStance(s.stance); real.set(s.u);
       if (hd) try { this.head = new Head(real, hd.D, hd.tex); if (s.look) this.setLook(s.look); } catch (e) { console.warn('new head failed', e); }
       this.group.remove(this.impl.group); this.impl = real; this.group.add(real.group); real.group.position.set(0, 0, 0); this.real = true;
       if (s.pos) this.place(s.pos, s.aim); if (this.onSwap) this.onSwap(); console.log('realistic golfer in use');
@@ -409,7 +412,8 @@ export class Golfer {
   }
   get u() { return this.impl.u; } get reactKind() { return this.impl.reactKind; } get putt() { return this.impl.putt; } get club() { return this.impl.club; }
   setColor(c) { this.state.color = c; this.impl.setColor(c); }
-  setLook(l) { this.state.look = l || null; try { return this.head ? this.head.setLook(l) : Promise.resolve(false); } catch (e) { console.warn('look', e); return Promise.resolve(false); } } // {id, look, face url} or null = the default golfer (src/head.js)
+  setOutfit(f) { this.state.fit = f || null; if (this.impl.setOutfit) this.impl.setOutfit(f || null); }
+  setLook(l) { this.state.look = l || null; if (!l || !(this.head && l.id && this.head.cache.has(l.id))) this.setOutfit(null); /* never the last player's clothes on the next player */ try { return this.head ? this.head.setLook(l).then(ok => { if (this.state.look === l && l) this.setOutfit(l.look && l.look.fit); return ok; }) : Promise.resolve(false); } catch (e) { console.warn('look', e); return Promise.resolve(false); } } // {id, look, face url} or null = the default golfer (src/head.js)
   hasLook(id) { return !!(this.head && this.head.cache.has(id)); }
   preload(l) { if (this.head && l && l.look) this.head.load(l).catch(() => {}); }
   setClub(id) { this.state.club = id; this.impl.setClub(id); }
