@@ -13,7 +13,7 @@ const shuffle = (a, rand) => { for (let i = a.length - 1; i > 0; i--) { const j 
 const imp = v => v < 0 ? -v / (100 - v) : 100 / (v + 100);
 // the game's expected home margin and total, or null when it has no usable lines
 function model(g) { const o = g && g.odds, S = g && SIG[g.lg]; if (!o || !S || !o.ou || !(o.ou.line > 0)) return null;
-  let mu = null; if (o.sp && Number.isFinite(o.sp.home)) mu = -o.sp.home; else if (o.ml && o.ml.home && o.ml.away) { const h = imp(o.ml.home), a = imp(o.ml.away); mu = S[0] * inv(h / (h + a)); }
+  let mu = null; const ml = () => { if (o.ml && o.ml.home && o.ml.away) { const h = imp(o.ml.home), a = imp(o.ml.away); mu = S[0] * inv(h / (h + a)); } }; if (g.lg === 'nhl' || g.lg === 'mlb') ml(); /* puck line and run line are nearly always 1.5, so the moneyline says more there */ if (mu == null && o.sp && Number.isFinite(o.sp.home)) mu = -o.sp.home; if (mu == null) ml();
   return mu == null ? null : { mu, ou: o.ou.line, SM: S[0], ST: S[1] }; }
 const usable = (g, now) => !!g && g.state === 'pre' && !g.off && g.start > now + LEAD(g.lg) && !!model(g);
 const price = p => { const v = p > 0.5 ? -100 * p / (1 - p) : 100 * (1 - p) / p; return Math.round(v / 5) * 5 || 100; };
