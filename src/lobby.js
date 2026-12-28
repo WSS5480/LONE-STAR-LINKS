@@ -524,7 +524,7 @@ export function createLobby(o) {
     if (!document.getElementById('bgPulseCss')) { const st = document.createElement('style'); st.id = 'bgPulseCss'; st.textContent = '@keyframes bgPulse{to{box-shadow:0 0 0 3px #fff3b0,0 0 22px #ffcf3f,0 5px 0 #8a5d00}}'; document.head.appendChild(st); }
   }
   let pulled = false;
-  function badge() { profButton(); if (!pulled && ptok()) { pulled = true; Looks.pull(); profPull().then(j => { if (j) { const b = document.getElementById('profBtn'); if (b) { b.remove(); profButton(); } badge(); } }); }
+  function badge() { profButton(); if (!pulled && ptok()) { pulled = true; Looks.pull().then(() => setTimeout(() => myGolfer.upgrade(() => !L.inMatch && !document.querySelector('#lobby') && !!document.getElementById('profBtn')), 2500)); profPull().then(j => { if (j) { const b = document.getElementById('profBtn'); if (b) { b.remove(); profButton(); } badge(); } }); }
     if (!Net.serverUrl()) return; if (ptok() && !L.acctSub) { L.acctSub = true; autoPush(); }
     const list = games(), inv = pullInv(); if (!list.length) return void inv.then(() => { if ((L.acctInv || []).length) setBadge([]); });
     inv.then(() => ensureNet().connect()).then(() => L.net.status(list.map(g => ({ code: g.code, token: g.token })))).then(setBadge, () => {});
