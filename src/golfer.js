@@ -145,7 +145,7 @@ class RealGolfer {
   // ------------------------------------------------------------------ API (same as the simple golfer)
   setColor(c) {
     const k = new THREE.Color(c), lum = k.r * 0.3 + k.g * 0.59 + k.b * 0.11;
-    if (this.dye) this.dye.value.copy(k); this.mats.forEach(m => { if (m.name === 'shirt') m.color.copy(k); if (m.name === 'cap') m.color.copy(lum > 0.75 ? new THREE.Color(0x1d2733) : k.clone().multiplyScalar(0.85)); });
+    if (this.dye) this.dye.value.copy(k); this.mats.forEach(m => { if (m.name === 'shirt') m.color.copy(k); if (m.name === 'cap') { m.userData.ball = lum > 0.75 ? new THREE.Color(0x1d2733) : k.clone().multiplyScalar(0.85); m.color.copy(m.userData.own || m.userData.ball); } });
   }
   setClub(id) {
     this.club = id; const C = window.Golf && window.Golf.CLUB[id]; this.len = C ? C.len : 0.95; this.putt = id === 'PT';

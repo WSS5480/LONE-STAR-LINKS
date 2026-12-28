@@ -3,6 +3,13 @@
 This block is the newest and wins over anything older in this file. Read it fully before touching code.
 The same block sits at the top of HANDOFF.md in both repos: RIO-SHOWDOWN (site) and LONE-STAR-LINKS (games server).
 
+## 2026-12-27 evening — The golfer looks more like the photo (Steve: "Avatar needs to be more like the photo")
+- Looked at his real saved golfer (his own look from /golf/records, opened in Chrome): navy cap, mirrored blue wraparounds, gray stubble, full face. The code had called him BALD, painted the sunglasses on his skin with thin wire glasses on top, and read his skin from the shade of the cap.
+- `face.js`: first skin guess from cheeks / nose / mouth corners only (`firstSkin`), shaded spots dropped; sunglasses (`shades` = tint) when the whole eye area is not skin: photo is left out there, stock eyes and brows go underneath; cap (`hat`, `capCol`) by a colour hair never has or a smooth surface; the face is sized by its HEIGHT (by width, wide faces came out short); wider shape limits; the photo's tone runs on past its edge (no line on the cheek); the beard needs a covered chin; BUILD starts a little up for a full jaw.
+- `head.js`: `shades()` builds wraparound mirror sunglasses, `tint()` = own cap colour over the ball colour, own cap sits lower, a full jaw gets round cheeks, a fuller neck and under-chin.
+- MY GOLFER: CAP COLOR, GLASSES none / clear / sun. The cap is on only if the photo has one.
+- Server `looks.js` keeps `shades`, `capCol`. His photo is NOT in this repo (made-up test man: testfaces/capshades.jpg).
+
 ## 2026-12-27 5:15 PM — Whole beards, words that fit, a SAVE that's always there (Steve: "Whole beard did not come over", "Make sure all words fit boxes", "Save button to save the photo?")
 - **Beard**: three causes. (1) the neck skin was painted over the chin and jaw (aTag.x); it now stops where the beard is. (2) only DARK beards were seen; `hairAt` in face.js also takes another colour (gray, white). (3) it was flat; `Head.beard()` grows layers off the jaw in the hair mesh (no extra draw call), pattern read from the face picture, so a goatee stays a goatee. `look.beardLen` 0..1 (measured under the chin), `look.beardAdd` = a beard chosen without one in the photo. Outline: `beard_shape` in face_paint.py -> maps.png green + head.bin `bmask`.
 - MY GOLFER: BEARD, HAIR COLOR swatches, SAVE MY GOLFER sticks to the bottom. The preview's hair must not write alpha (page showed through as green): CustomBlending there only, NOT in the game (golferFade needs normal blending).
