@@ -1011,7 +1011,7 @@ window.addEventListener('pointermove', e => { if (drag && A.practice) A.pAimed +
 
 // ------------------------------------------------------------------ online (lobby.js + Net.ws). The server runs golf.js and is the authority:
 // every shot comes back with the server's state, which replaces ours after the animation (snap to its resting spots).
-const lobby = createLobby({ U, G, Net: window.Net, state: () => A.s, mode: () => A.mode, home: () => { A.online = null; title(); }, go: (k) => go(k), card: () => U.card(A.s, { final: true, hole: A.s.holes.length - 1, board: BOARD.last }), start: (m, net, resync, cu) => onlineStart(m, net, resync, cu), looks: () => looksChanged() });
+const lobby = createLobby({ U, G, Net: window.Net, state: () => A.s, mode: () => A.mode, home: () => { A.online = null; title(); }, go: (k) => go(k), card: () => U.card(A.s, { final: true, hole: A.s.holes.length - 1, board: BOARD.last }), start: (m, net, resync, cu) => onlineStart(m, net, resync, cu), looks: () => looksChanged(), fresh: why => freshen(why) });
 // cu (anytime games): {start, msgs} = the state before the shots this phone hasn't seen, and those shots to replay first
 // every shot so far, replayed from the match options + the shared shot list (identical on every phone): hole, player, club, what happened
 function gameLog() {
@@ -1046,7 +1046,7 @@ function onlineStart(m, net, resync, cu) {
 function onlineTurn() {
   const O = A.online; if (takeSync() && A.s.over) return final(); drawnHole();
   const s = A.s;
-  if (s.turn === O.seat) { lobby.wait(null); aimStart(); pumpNet(); if (A.mode === 'aim') { const ms = HL.w0 ? performance.now() - HL.w0 : 0; HL.w0 = 0; tell('ready to hit' + (HL.said ? '' : ' [' + String(window.LSL_BUILD || '').replace(/^\D*?build\s*/i, '').slice(0, 24) + ' ' + (navigator.standalone ? 'app' : 'browser') + ']') + (ms > 500 && ms < 120e3 ? ' after ' + (ms / 1000).toFixed(1) + 's, ' + Math.round(HL.wf * 1000 / ms) + ' fps q' + (A.q || 0) : '')); } HL.said = 1; return; }
+  if (s.turn === O.seat) { lobby.wait(null); aimStart(); pumpNet(); if (A.mode === 'aim') { const ms = HL.w0 ? performance.now() - HL.w0 : 0; HL.w0 = 0; tell('ready to hit' + (HL.said ? '' : ' [' + String(window.LSL_BUILD || '').replace(/^\D*?build\s*/i, '').slice(0, 24) + ' ' + (navigator.standalone ? 'app' : 'browser') + (HL.why ? ', fresh start: ' + HL.why : '') + ']') + (ms > 500 && ms < 120e3 ? ' after ' + (ms / 1000).toFixed(1) + 's, ' + Math.round(HL.wf * 1000 / ms) + ' fps q' + (A.q || 0) : '')); } HL.said = 1; return; }
   A.mode = 'wait'; U.hud.classList.add('hide'); U.tip(null); U.show(null); placeForTurn(); watchCam(); camera.position.copy(cam.pos); camera.lookAt(cam.look); { const b = ballPos(); world.setBall(b.x, b.y, b.z, camera); } lobby.wait(s.turn);
   pumpNet();
 }
@@ -1139,12 +1139,21 @@ function stepDown() { A.q++; DPR = A.q === 1 ? Math.min(DPR, 1.5) : A.q === 2 ? 
 // THE GAME LOOKS AFTER ITSELF (Dec 25 2026, Rick: "glitching"; his game went quiet ~30 s after a shot three times). Before, one error in a frame stopped
 // the picture for good. Now: the loop always goes on; an online game that keeps failing, sticks on a shot for 45 s or loses the graphics reopens
 // itself on the same game (net.js holds the last shot); the phone stays awake while you play; and it all goes to the server's pace log.
-const HL = { err: 0, stuck: 0, md: '', touch: Date.now(), wl: null };
+const HL = { err: 0, stuck: 0, md: '', touch: Date.now(), wl: null, why: '' }; try { HL.why = sessionStorage.getItem('lsl-why') || ''; sessionStorage.removeItem('lsl-why'); } catch (e) {}
 function tell(k) { try { if (A.online && A.online.net.note) A.online.net.note(k); } catch (e) {} }
 function reopen(why) { tell('REOPENING: ' + why); const r = lobby.room; if (!A.online || !r || r.phase !== 'play') return; let at = 0; try { at = +sessionStorage.getItem('lsl-reopen') || 0; sessionStorage.setItem('lsl-reopen', String(Date.now())); } catch (e) { return; }
   if (Date.now() - at < 60e3) return; const q = new URLSearchParams(location.search); q.set('game', r.code); setTimeout(() => location.replace(location.pathname + '?' + q), 300); }
 canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); tell('graphics lost'); if (!document.hidden) reopen('graphics lost'); else HL.gl = true; });
-document.addEventListener('visibilitychange', () => { if (document.hidden) { tell('left the app, ' + A.mode); return; } HL.touch = Date.now(); HL.stuck = 0; tell('back in the app, ' + A.mode); if (HL.gl) { HL.gl = false; reopen('graphics lost while away'); } });
+// Dec 27 2026 (Steve, 11:35 PM: "When I select the notification. Nothing works", "I ask for flyby and it takes me to the menus"): the installed app came back from
+// sleep with every button dead until he closed and reopened it (server log: 5 times from 11:09 PM, same build as the hours before). So a wake-up from an alert,
+// or after 40 s away, does that for him: a fresh start straight into the same game. Never while a shot is moving or still on its way to the server.
+function freshen(why) { const r = lobby.room, n = A.online && A.online.net; if (!n || !r || r.phase !== 'play' || !['wait', 'aim', 'holecard', 'flyover', 'flyby', 'title'].includes(A.mode) || (n.unsent && n.unsent())) return false;
+  let at = 0; try { at = +sessionStorage.getItem('lsl-fresh') || 0; if (Date.now() - at < 12e3) return false; sessionStorage.setItem('lsl-fresh', String(Date.now())); sessionStorage.setItem('lsl-why', why); } catch (e) { return false; }
+  const q = new URLSearchParams(location.search); q.set('game', r.code); location.replace(location.pathname + '?' + q); return true; }
+// where the first touches after a start or a wake-up land, and the screen sizes: goes to the server log, to prove (or not) that iOS puts them in the wrong place
+const vp = () => { const v = window.visualViewport; return 'in ' + innerWidth + 'x' + innerHeight + ' scr ' + screen.height + (v ? ' vv ' + Math.round(v.height) + '@' + Math.round(v.offsetTop) : '') + ' sy ' + Math.round(scrollY); };
+window.addEventListener('pointerdown', e => { if (!A.online || (HL.taps = (HL.taps || 0) + 1) > 8) return; const t = e.target, n = t && t.closest && t.closest('button,[id]'); tell('tap ' + Math.round(e.clientX) + ',' + Math.round(e.clientY) + ' on ' + ((n && (n.id || String(n.textContent).trim().slice(0, 14))) || (t && t.tagName)) + ' in ' + A.mode + ' | ' + vp()); }, true);
+document.addEventListener('visibilitychange', () => { if (document.hidden) { HL.away = Date.now(); tell('left the app, ' + A.mode); return; } const gone = HL.away ? Date.now() - HL.away : 0; HL.away = 0; HL.taps = 0; if (gone > 40e3 && freshen('away ' + Math.round(gone / 1000) + 's')) return; try { window.scrollTo(0, 0); resize(); } catch (e) {} HL.touch = Date.now(); HL.stuck = 0; tell('back in the app, ' + A.mode); if (HL.gl) { HL.gl = false; reopen('graphics lost while away'); } });
 window.addEventListener('pointerdown', () => { HL.touch = Date.now(); awake(); }, true);
 function awake() { // keep the screen on in an online game, until 4 minutes without a touch
   const want = !!A.online && !!A.s && !A.s.over && !document.hidden && Date.now() - HL.touch < 240e3; if (!('wakeLock' in navigator)) return;

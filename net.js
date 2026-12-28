@@ -167,6 +167,7 @@
       start: function (opts) { return tx({ t: 'start', opts: opts || {} }) ? Promise.resolve() : Promise.reject(new Error('offline')); },
       sendShot: function (input) { var inp = Object.assign({}, input), n = inp.n; delete inp.n; outs.push({ code: info.code, seed: seed, n: n, input: inp }); saveOuts(); arm(); return tx({ t: 'shot', n: n, input: inp }) ? Promise.resolve() : Promise.reject(new Error('offline')); },
       // close the socket but KEEP the seat (the game stays in My Games; resume with the token later)
+      unsent: function () { return mine().length > 0; }, // a shot of mine the server has not confirmed yet
       note: function (k) { return tx({ t: 'note', k: String(k).slice(0, 200) }); }, // to the pace log: left the app, came back, froze
       close: function () { closed = true; gen++; opening = null; clearTimeout(outT); clearInterval(pingT); var s = sock; sock = null; info.code = null; info.seat = null; if (s) try { s.close(); } catch (e) {} },
       leave: function () { closed = true; gen++; opening = null; clearTimeout(outT); tx({ t: 'leave' }); info.token = null; clearInterval(pingT); var s = sock; sock = null; if (s) try { s.close(); } catch (e) {} },

@@ -535,14 +535,14 @@ export function createLobby(o) {
     if (booted) return false; booted = true;
     let q; try { q = new URLSearchParams(location.search); } catch (e) { return false; }
     const join = q.get('join'), game = q.get('game'), yes = q.get('yes') === '1';
-    if (!join && !game) { checkPending(); return false; }
+    if (!join && !game) { checkPending(); return false; } if (game) takePending(); // this start already opens it
     try { q.delete('join'); q.delete('game'); q.delete('yes'); history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q : '') + location.hash); } catch (e) {}
     if (!Net.serverUrl()) { offScreen('The game server address has not been set yet. Pass & Play works now.'); return true; }
     if (game && entry(game.toUpperCase())) enterGame(game.toUpperCase()); else inviteScreen(join || game, yes);
     return true;
   }
   // one tap from an alert straight into that game (also when the app was asleep: the service worker leaves the code in 'lsl-pending')
-  function openCode(code) { if (!code) return; code = String(code).toUpperCase(); if (L.room && L.room.code === code && L.inMatch) return; if (L.entering && L.entering.code === code && Date.now() - L.entering.at < 9000 && L.net) return; /* the alert and the wake-up both ask for it */ exit(); o.home(); if (entry(code)) enterGame(code); else inviteScreen(code, true); }
+  function openCode(code) { if (!code) return; code = String(code).toUpperCase(); if (L.room && L.room.code === code && L.inMatch) { if (o.fresh) o.fresh('alert'); return; } if (L.entering && L.entering.code === code && Date.now() - L.entering.at < 9000 && L.net) return; /* the alert and the wake-up both ask for it */ exit(); o.home(); if (entry(code)) enterGame(code); else inviteScreen(code, true); }
   function takePending() { if (!('caches' in window)) return Promise.resolve(null);
     return caches.open('lsl-pending').then(c => c.match('/__lsl_open').then(r => r ? r.json().then(j => c.delete('/__lsl_open').then(() => Date.now() - (j.at || 0) < 10 * 60e3 ? j.code : null)) : null)).catch(() => null); }
   function checkPending() { return takePending().then(code => { if (code) { openCode(code); return true; } return false; }); }
