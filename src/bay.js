@@ -6,7 +6,6 @@ import * as THREE from './three.module.min.js';
 const LEVEL = -1.25, RI = 1700, RL = 2300, EVERY = 70, FIRST = 4, BIG = 1.6; // BIG: the launch site is drawn larger than life so it reads on a phone
 const rng = seed => () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 const canvas = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
-const texOf = c => { const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; };
 function haze(x, w, h, a) { x.globalCompositeOperation = 'source-atop'; const g = x.createLinearGradient(0, 0, 0, h); g.addColorStop(0, `rgba(176,204,228,${a})`); g.addColorStop(1, `rgba(196,214,226,${a + 0.12})`); x.fillStyle = g; x.fillRect(0, 0, w, h); x.globalCompositeOperation = 'source-over'; }
 function tower(x, R, cx, w, h, G, col, style) { // a beach condo: slabs, balconies in shadow, a sunny and a shaded side, a roof house
   const l = Math.round(cx - w / 2), top = Math.round(G - h), fl = 7; x.fillStyle = col; x.fillRect(l, top, w, h);
@@ -44,7 +43,10 @@ const puffArt = (() => { let c; return () => { if (c) return c; c = canvas(128, 
 function flameArt() { const c = canvas(64, 256), x = c.getContext('2d'), g = x.createLinearGradient(0, 0, 0, 256); g.addColorStop(0, 'rgba(255,255,240,1)'); g.addColorStop(0.18, 'rgba(255,214,120,1)'); g.addColorStop(0.55, 'rgba(255,130,50,.7)'); g.addColorStop(1, 'rgba(255,90,30,0)'); x.fillStyle = g; x.beginPath(); x.moveTo(18, 0); x.quadraticCurveTo(2, 90, 32, 256); x.quadraticCurveTo(62, 90, 46, 0); x.fill(); return c; }
 // the outer fire, painted solid (not added light) so it shows orange against a bright sky
 function fireArt() { const c = canvas(96, 256), x = c.getContext('2d'), R = rng(31); for (let i = 0; i < 90; i++) { const u = i / 90, y = 6 + u * 236, w = 30 * Math.pow(1 - u, 0.7) + 5, px = 48 + (R() - 0.5) * w * 0.9, q = w * (0.55 + R() * 0.5), g = x.createRadialGradient(px, y, 0, px, y, q), a = 0.75 * (1 - u * 0.75), col = u < 0.3 ? '255,196,70' : u < 0.62 ? '255,132,34' : '226,74,22'; g.addColorStop(0, `rgba(${col},${a})`); g.addColorStop(1, `rgba(${col},0)`); x.fillStyle = g; x.fillRect(0, 0, 96, 256); } return c; }
-let ART = null; const art = () => ART || (ART = { island: texOf(islandArt()), site: texOf(siteArt()), rocket: texOf(rocketArt()), booster: texOf(boosterArt()), puff: texOf(puffArt()), flame: texOf(flameArt()), fire: texOf(fireArt()) }); // painted once, kept
+// Dec 29 2026: iPhones add colored specks to a picture drawn on a canvas when it goes to the graphics chip (his screenshot: specks round the fire), so the
+// drawings are baked once into files (node tools/bake-bay.js -> art/bay/*.webp) and loaded like photos. Drawn on the spot only if a file is missing.
+export const DRAW = { island: islandArt, site: siteArt, rocket: rocketArt, booster: boosterArt, puff: puffArt, flame: flameArt, fire: fireArt };
+let ART = null; const art = () => { if (ART) return ART; ART = {}; const L = new THREE.TextureLoader(); Object.keys(DRAW).forEach(k => { const t = ART[k] = L.load('art/bay/' + k + '.webp', undefined, undefined, () => { t.image = DRAW[k](); t.needsUpdate = true; }); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; }); return ART; }; // loaded once, kept
 const sees = seed => seed >= 6101 && seed <= 6109;
 const lands = seed => [3, 4, 7, 8].includes(seed - 6100); // Dec 29 2026, Steve: "Add landing on different hole": here the booster comes back instead
 export function bayFor(H, D, seaX) {

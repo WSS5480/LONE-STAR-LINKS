@@ -71,7 +71,7 @@ export function createUI(app) {
   let screen = null;
   U.show = (el) => { if (screen) screen.remove(); screen = el; if (el) root.appendChild(el); };
   U.title = () => {
-    const el = $(`<div id="title" class="screen"><div class="logo"><div class="star"></div><div class="w1">LONE STAR<br>LINKS</div><div class="w2">ARCADE GOLF · SOUTH TEXAS</div></div>
+    const el = $(`<div id="title" class="screen"><div class="logo"><div class="star"></div><div class="w1">LONE STAR <br>LINKS</div><div class="w2">ARCADE GOLF · SOUTH TEXAS</div></div>
       <div id="titleBtns"><div class="trow"><button class="btn tbig" data-a="solo">PLAY<small>6 courses · 54 holes</small></button><button class="btn tbig putt" data-a="putt">PUTTING<br>COURSE<small>4 nines · 36 holes</small></button></div>
         <div class="trow"><button class="btn alt thalf" data-a="pass">PASS &amp; PLAY<small>1–8, one phone</small></button><button class="btn alt thalf" data-a="online">ONLINE<small>2–8, own phones</small></button></div>
         <div class="trow"><button class="btn alt" data-a="history" style="flex:1;height:44px;font-size:15px">GAMES PLAYED</button><button class="btn alt" data-a="boards" style="flex:1;height:44px;font-size:15px">TOP 10s</button></div></div></div>`);

@@ -13,6 +13,7 @@ if (fs.existsSync('art/tex')) for (const f of fs.readdirSync('art/tex')) {
 }
 if (fs.existsSync('art/trees')) for (const f of fs.readdirSync('art/trees')) { const m = f.match(/^([a-z_]+)\.(webp|png)$/i); if (!m) continue; cp('art/trees/' + f, 'art/trees/' + f); art.trees[m[1].toLowerCase()] = 'art/trees/' + f; }
 if (fs.existsSync('art/golfer.bin')) cp('art/golfer.bin', 'art/golfer.bin'); // the realistic golfer (tools/golfer/make.py)
+if (fs.existsSync('art/bay')) for (const f of fs.readdirSync('art/bay')) cp('art/bay/' + f, 'art/bay/' + f); // Laguna's skyline and rocket (tools/bake-bay.js)
 for (const f of ['head.bin', 'face.jpg']) if (fs.existsSync('art/' + f)) cp('art/' + f, 'art/' + f); // his head and default face (tools/golfer/face_build.py)
 // the face finder + maps for ADD PHOTO (~16 MB): copied to face/, loaded only when someone adds a photo, never in the offline list below
 const FM = 'src/vendor/facemesh'; if (fs.existsSync(FM)) for (const f of fs.readdirSync(FM)) cp(FM + '/' + f, 'face/' + f);
