@@ -89,5 +89,7 @@ export function bayFor(H, D, seaX) {
   update(0); t0 = null; return { group: g, update, skip: v => { t0 = (t0 || 0) - v; }, land,
     show: () => now > -3 && now < (land ? DOWN + 8 : 32), // something is going up or coming down: the button on the course (main.js)
     offer: () => now > -3 && now < (land ? DOWN - 3 : 20),
+    clock: () => now, boom: land ? 11 : -1, // seconds into the return when the double sonic boom is heard
+    roar: () => land ? (now < 0.4 || now > DOWN + 0.7 ? 0 : 0.3 * Math.min(1, now / 3) + 0.7 * Math.pow(Math.min(1, now / DOWN), 3)) : now < 0.2 || now > UP + HOLD ? 0 : Math.min(1, (now - 0.2) / 1.6) * Math.pow(1 - Math.max(0, now - 11) / (UP + HOLD - 11), 1.4), // how loud the engines are, 0..1 (main.js: sound, shake, rumble)
     focus: v => v.copy(land ? lDown(Math.max(0, now)) : pos(Math.max(0, Math.min(UP, now - HOLD)))).multiplyScalar(BIG).add(lg.position) };
 }

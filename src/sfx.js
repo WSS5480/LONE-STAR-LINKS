@@ -1,7 +1,7 @@
 // Lone Star Links — sound. WebAudio only, no files: crowd, strikes and cup are pre-rendered once from physical-ish models: club impacts by club, whoosh, landings, splash, leaves, trunk,
 // cup rattle, gallery applause / groan, birds + wind ambience. Nothing plays until unlock() runs from a tap.
 (function () {
-  var AC = null, master = null, comp = null, verb = null, amb = null, muted = false, last = {};
+  var AC = null, master = null, comp = null, verb = null, amb = null, muted = false, last = {}, rkt = null;
   function now() { return AC ? AC.currentTime : 0; }
   var nbuf = null;
   function noiseBuf() { if (nbuf) return nbuf; var n = AC.sampleRate * 2; nbuf = AC.createBuffer(1, n, AC.sampleRate); var d = nbuf.getChannelData(0); for (var i = 0; i < n; i++) d[i] = Math.random() * 2 - 1; return nbuf; }
@@ -192,6 +192,17 @@
     groan: function () { if (!AC) return; if (play(BUF.aww, 0.5, { rate: rnd(0.96, 1.04), wet: 0.35 })) return; for (var v = 0; v < 6; v++) { var f = 150 + Math.random() * 90; tone(f, f * 0.72, 1.1, 0.04, 'sawtooth', { bp: 600 + Math.random() * 300, q: 3, at: Math.random() * 0.12, atk: 0.12, wet: 0.5 }); } noise(1, 600, 0.05, 'bandpass', { atk: 0.15 }); },
     ooh: function () { if (!AC) return; if (play(BUF.ooh, 0.5, { rate: rnd(0.96, 1.04), wet: 0.35 })) return; for (var v = 0; v < 6; v++) { var f = 180 + Math.random() * 120; tone(f, f * 1.25, 0.9, 0.035, 'sawtooth', { bp: 500 + Math.random() * 250, q: 3, at: Math.random() * 0.1, atk: 0.15, wet: 0.5 }); } },
     stinger: function (big) { if (!AC) return; var n = big ? [523, 659, 784, 1046] : [659, 988]; n.forEach(function (f, i) { tone(f, f, 0.5, 0.07, 'triangle', { at: i * 0.07, wet: 0.6 }); }); },
+    // the returning booster's double sonic boom: two sharp cracks with a deep thud under each, rolling away over the water
+    boom: function (lv) { if (!AC || !gate('boom', 4000)) return; [0, 0.24].forEach(function (at, i) { var k = lv * (i ? 0.66 : 0.78); noise(0.09, 2600, 0.9 * k, 'lowpass', { at: at, f1: 500, wet: 0.7, atk: 0.002 }); noise(0.5, 420, 1.1 * k, 'lowpass', { at: at, f1: 120, wet: 0.8, atk: 0.004 }); tone(120, 38, 0.45, 0.9 * k, 'sine', { at: at, atk: 0.004 }); tone(260, 90, 0.2, 0.4 * k, 'triangle', { at: at, atk: 0.003 }); }); noise(2.6, 260, 0.3 * lv, 'lowpass', { at: 0.35, f1: 90, atk: 0.2, wet: 0.9 }); },
+    // the rocket at Laguna Madre: call every frame with 0..1. A deep roar, a mid layer a phone speaker can play, and crackle. If the calls stop (app put away) it dies out by itself.
+    rocket: function (lv) {
+      if (!AC || (!rkt && !(lv > 0.003))) return; var t = now();
+      if (!rkt) { rkt = AC.createGain(); rkt.gain.value = 0.0001; rkt.connect(master); var w = AC.createGain(); w.gain.value = 0.35; rkt.connect(w); w.connect(verb);
+        [['lowpass', 110, 0.7, 1.5, 0], ['bandpass', 330, 0.6, 0.85, 0], ['bandpass', 1500, 0.7, 0.3, 1]].forEach(function (d) { var s = AC.createBufferSource(), f = AC.createBiquadFilter(), g = AC.createGain(); s.buffer = noiseBuf(); s.loop = true; s.playbackRate.value = 0.8 + Math.random() * 0.3; f.type = d[0]; f.frequency.value = d[1]; f.Q.value = d[2]; g.gain.value = d[3]; s.connect(f); f.connect(g);
+          if (d[4]) { var m = AC.createBufferSource(), mb = AC.createBuffer(1, AC.sampleRate * 3, AC.sampleRate), x = mb.getChannelData(0), v = 0; for (var i = 0; i < x.length; i++) { if (Math.random() < 38 / AC.sampleRate) v = 0.4 + Math.random() * 1.6; v *= 0.9994; x[i] = v; } m.buffer = mb; m.loop = true; var c = AC.createGain(); c.gain.value = 0.12; m.connect(c.gain); g.connect(c); c.connect(rkt); m.start(); } else g.connect(rkt); // the crackle: random pops on the top layer
+          s.start(0, Math.random()); }); }
+      var p = rkt.gain; p.cancelScheduledValues(t); p.setTargetAtTime(Math.max(0.0001, lv * 0.75), t, 0.12); p.setTargetAtTime(0.0001, t + 0.7, 0.25);
+    },
     click: function () { if (!AC) return; tone(900, 1300, 0.04, 0.06, 'triangle'); },
     tick: function () { if (!AC || !gate('tick', 40)) return; tone(1600, 1600, 0.02, 0.03, 'square', { bp: 1600 }); },
     ready: function () { return ['driver', 'iron', 'wedge', 'putter', 'cupB', 'ap1', 'ap2', 'ap3', 'aww', 'ooh'].filter(function (k) { return !!BUF[k]; }).length; },
