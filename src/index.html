@@ -31,17 +31,17 @@
   #holeMeta .l3 { font-size: 11.5px; color: #cfe3c7; margin-top: 2px; font-weight: 600; }
   .dot { width: 12px; height: 12px; border-radius: 50%; box-shadow: 0 0 0 2px rgba(0,0,0,0.5), inset -2px -2px 3px rgba(0,0,0,0.25); display: inline-block; flex: none; }
   #holeMeta .l2 .ava { margin:-2px 0; pointer-events:auto; }
-  #wind { position: absolute; right: 10px; top: 10px; width: 74px; padding: 6px 0 7px; text-align: center; }
+  #wind { position: absolute; right: 10px; top: calc(10px + var(--sc, 0px)); width: 74px; padding: 6px 0 7px; text-align: center; }
   #windDial { width: 46px; height: 46px; margin: 0 auto; border-radius: 50%; border: 2px solid rgba(255,255,255,0.25); position: relative; background: radial-gradient(circle, rgba(255,255,255,0.08), rgba(0,0,0,0.2)); }
   #windArrow { position: absolute; left: 50%; top: 50%; width: 0; height: 0; transform-origin: 0 0; }
   #windArrow:before { content: ''; position: absolute; left: -4px; top: -17px; width: 8px; height: 26px; background: linear-gradient(var(--gold), #fff); clip-path: polygon(50% 0, 100% 38%, 66% 38%, 66% 100%, 34% 100%, 34% 38%, 0 38%); }
   #windTxt { font-size: 13px; font-weight: 900; font-style: italic; margin-top: 3px; }
   #windTxt small { font-size: 9px; color: #cfe3c7; display: block; font-style: normal; letter-spacing: 1px; }
-  #clubBox { position: absolute; right: 10px; top: 112px; width: 92px; padding: 4px 0; text-align: center; }
+  #clubBox { position: absolute; right: 10px; top: calc(112px + var(--sc, 0px)); width: 92px; padding: 4px 0; text-align: center; }
   #clubBox button { width: 100%; height: 34px; background: none; border: 0; color: var(--gold); font-size: 20px; font-weight: 900; }
   #clubName { font-size: 18px; font-weight: 900; font-style: italic; line-height: 1; }
   #clubYds { font-size: 11px; color: #cfe3c7; font-weight: 700; margin-top: 3px; }
-  #typeBtn { position: absolute; right: 10px; top: 230px; width: 92px; height: 32px; border-radius: 16px; font-size: 12px; font-weight: 900; font-style: italic; letter-spacing: 0.6px; color: #fff; }
+  #typeBtn { position: absolute; right: 10px; top: calc(230px + var(--sc, 0px)); width: 92px; height: 32px; border-radius: 16px; font-size: 12px; font-weight: 900; font-style: italic; letter-spacing: 0.6px; color: #fff; }
   #lieTag { position: absolute; left: 10px; top: 80px; padding: 5px 9px; font-size: 12px; font-weight: 800; display: flex; gap: 8px; align-items: center; }
   #lieTag b { color: var(--gold); font-style: italic; }
   #scoreBtn, #readBtn, #muteBtn { position: absolute; bottom: calc(26px + env(safe-area-inset-bottom)); width: 64px; height: 50px; border-radius: 12px; font-size: 11px; font-weight: 900; font-style: italic; color: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; }
@@ -49,6 +49,19 @@
   #scoreBtn { left: 12px; } #readBtn { right: 12px; } #muteBtn { left: 12px; bottom: calc(86px + env(safe-area-inset-bottom)); height: 34px; width: 44px; }
   #infoBtn { position: absolute; left: 62px; bottom: calc(86px + env(safe-area-inset-bottom)); width: 34px; height: 34px; border-radius: 17px; padding: 0; color: #ffcf3f; font: italic 900 19px Georgia, serif; display: flex; align-items: center; justify-content: center; }
   #scoreBtn big, #readBtn big { font-size: 18px; font-style: normal; }
+  /* ---------- scorecard, top right */
+  #miniCard { position: absolute; z-index: 5; padding: 3px 4px 5px 7px; box-sizing: border-box; pointer-events: auto; cursor: pointer; font-weight: 800; }
+  #miniCard table { border-collapse: collapse; } #miniCard th, #miniCard td { width: 22px; min-width: 22px; padding: 0; height: 21px; text-align: center; font-size: 13px; line-height: 1; box-sizing: border-box; }
+  #miniCard .hd th { font-size: 10.5px; color: #cfe3c7; height: 24px; } #miniCard .pr td { font-size: 10.5px; color: #9fb596; height: 14px; }
+  #miniCard .nm { width: 52px; min-width: 52px; max-width: 52px; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; } #miniCard .hd .nm, #miniCard .pr .nm { font-size: 9.5px; letter-spacing: .5px; }
+  #miniCard .nm .dot { width: 8px; height: 8px; margin-right: 5px; box-shadow: 0 0 0 1px rgba(0,0,0,.5); vertical-align: 0; }
+  #miniCard .tot { width: 29px; min-width: 29px; color: var(--gold); font-weight: 900; } #miniCard .now { background: rgba(255,207,63,.17); } #miniCard .part { color: #9fb596; }
+  #miniCard i { font-style: normal; display: inline-flex; width: 17px; height: 17px; align-items: center; justify-content: center; box-sizing: border-box; border: 1.5px solid transparent; }
+  #miniCard .bir, #miniCard .eag { border-color: #7cf27c; border-radius: 50%; color: #b6ffb0; } #miniCard .eag { background: #2f8f3a; color: #fff; } #miniCard .bog, #miniCard .dbl { border-color: #ff9d7a; border-radius: 3px; color: #ffc9b4; } #miniCard .dbl { background: #8d3a22; color: #fff; }
+  #miniCard.tiny .nm { width: 38px; min-width: 38px; max-width: 38px; } #miniCard.tiny .nm .dot { display: none; }
+  #miniCard small { display: block; text-align: center; font-size: 10px; color: #cfe3c7; }
+  #miniHide { position: relative; width: 26px; height: 22px; padding: 0; border: 0; background: none; color: #fff; font-size: 14px !important; font-weight: 900; } #miniHide::after { content: ''; position: absolute; inset: -10px -10px -8px -10px; }
+  #miniCard.off { padding: 0; } #miniOpen { display: block; height: 34px; padding: 0 9px; border: 0; background: none; color: var(--gold); font: italic 900 11.5px system-ui, sans-serif; letter-spacing: .4px; }
   /* ---------- the trackball */
   #pad { position: absolute; left: 50%; bottom: calc(var(--padB, 96px) + env(safe-area-inset-bottom)); width: 168px; height: 168px; margin-left: -84px; border-radius: 50%; touch-action: none; }
   #padRing { position: absolute; inset: 0; }

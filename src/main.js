@@ -310,6 +310,27 @@ function scoreShow() {
   scoreEl.innerHTML = two.map(p => { const t = st.find(x => x.p === p), b = s.balls[p], n = b ? b.strokes : 0;
     return `<span data-p="${p}" style="flex:0 0 auto;text-align:center"><span style="display:flex;align-items:center;gap:5px;font-size:14px;justify-content:center">${ava(lookOf(p), s.players[p].color, 22, 9)}<span style="white-space:nowrap">${esc(first(p))}</span><b style="color:#ffcf3f;font-size:18px;flex:none">${tp(t.toPar)}</b></span><small style="display:block;font-size:10px;color:#cfe3c7;font-weight:700;white-space:nowrap">${b && b.done ? 'in with ' + n : n + ' this hole'}</small></span>`; }).join('') + (s.players.length > 2 ? `<small style="flex:none;font-size:11px;color:#cfe3c7">+${s.players.length - 2}</small>` : '');
 }
+// SCORECARD in the top right corner (Dec 28 2026, Steve: "Add score card to right top. Make it hidable"): hole by hole, everyone, as many holes as fit. The x hides it
+// (kept on this phone), the small SCORES tab brings it back, a touch on the card opens the full one. Beside the wind on wide screens, above it on phones, under the wait bar while waiting.
+const mini = document.createElement('div'); mini.id = 'miniCard'; mini.className = 'panel tap'; mini.style.display = 'none'; U.root.appendChild(mini);
+let miniKey = '', miniS = null, miniOff = false; try { miniOff = localStorage.getItem('lsl-mini') === '0'; } catch (e) {}
+mini.addEventListener('click', e => { e.stopPropagation(); SFX.click(); const hide = !!e.target.closest('#miniHide'); if (hide || miniOff) { miniOff = hide; try { localStorage.setItem('lsl-mini', hide ? '0' : '1'); } catch (er) {} miniKey = ''; miniShow(); return; }
+  if (A.mode === 'swing' && !sw) resetSwing(); if (A.mode === 'aim') U.el.scoreBtn.onclick(); else if (A.mode === 'wait' && A.online) U.card(A.s); });
+function miniShow() {
+  const s = A.s, on = !!s && !A.practice && !s.over && ['aim', 'swing', 'downswing', 'flight', 'settle', 'drop', 'wait'].includes(A.mode), hud = on && !U.hud.classList.contains('hide'), W = innerWidth, key = on ? [A.mode === 'wait', hud, W, innerHeight, miniOff].join() : '';
+  if (key === miniKey && (s === miniS || !on)) return; miniKey = key; miniS = s; const root = document.documentElement.style;
+  if (!on) { mini.style.display = 'none'; root.setProperty('--sc', '0px'); return; }
+  const box = id => { const e = document.getElementById(id), r = e && e.offsetParent !== null ? e.getBoundingClientRect() : null; return r && r.width ? r : null; }, hc = hud ? box('holeCard') : null, wind = hud && s.cid !== 'putt' ? 84 : 0, wide = W >= 700, wb = A.mode === 'wait' ? box('waitBar') : null;
+  const tight = miniOff && hud && wind && W - 94 - (hc ? hc.right : 0) < 72, right = hud && wind && !tight && (wide || miniOff) ? 10 + wind + (miniOff ? 0 : 16) : 10, top = wb && wb.right > W - (miniOff ? 90 : 320) ? Math.round(wb.bottom + 8) : 10, room = W - right - (hc ? hc.right + 8 : 10);
+  mini.style.right = right + 'px'; mini.style.top = top + 'px'; mini.style.display = 'block'; mini.classList.toggle('off', miniOff);
+  if (miniOff) { mini.innerHTML = '<button id="miniOpen">SCORES</button>'; root.setProperty('--sc', tight ? '42px' : '0px'); return; }
+  const n = s.holes.length, cols = Math.max(1, Math.min(9, n, Math.floor((room - 92) / 22))), h = s.h, a = cols === 9 ? Math.min(Math.floor(h / 9) * 9, n - 9) : Math.max(0, Math.min(n - cols, h - cols + 1)), hs = Array.from({ length: cols }, (_, k) => a + k), par = k => G.hole(s.holes[k], s.cid).par;
+  const st = G.standings(s), me = A.online ? A.online.seat : s.turn, all = s.players.map((_, p) => p), max = hud && !wide && innerHeight < 640 ? 2 : 4, who = all.length <= max ? all : [me, ...st.map(t => t.p).filter(p => p !== me)].slice(0, max), esc = t => String(t).replace(/[<>&"]/g, ''), tp = v => v === 0 ? 'E' : v > 0 ? '+' + v : '\u2212' + -v;
+  const cell = (p, k) => { const v = s.scores[p][k], c = k === h ? ' now' : ''; if (v == null) { const b = s.balls[p]; return `<td class="part${c}">${k === h && b && b.strokes ? b.strokes : '\u00b7'}</td>`; } const d = v - par(k); return `<td class="${c}"><i class="${d < -1 ? 'eag' : d < 0 ? 'bir' : d > 1 ? 'dbl' : d > 0 ? 'bog' : ''}">${v}</i></td>`; };
+  mini.innerHTML = `<table><tr class="hd"><th class="nm">HOLE</th>${hs.map(k => `<th class="${k === h ? 'now' : ''}">${k + 1}</th>`).join('')}<th class="tot"><button id="miniHide" aria-label="Hide the scorecard">&#10005;</button></th></tr>` + (cols > 4 ? `<tr class="pr"><td class="nm">PAR</td>${hs.map(k => `<td class="${k === h ? 'now' : ''}">${par(k)}</td>`).join('')}<td></td></tr>` : '') +
+    who.map(p => `<tr data-p="${p}"><td class="nm"><span class="dot" style="background:${s.players[p].color}"></span>${esc(String(s.players[p].name).trim().split(/\s+/)[0])}</td>${hs.map(k => cell(p, k)).join('')}<td class="tot">${tp(st.find(t => t.p === p).toPar)}</td></tr>`).join('') + '</table>' + (all.length > max ? `<small>+${all.length - max} more</small>` : ''); mini.classList.toggle('tiny', cols < 2);
+  root.setProperty('--sc', hud && !wide && wind ? Math.ceil(mini.getBoundingClientRect().height) + 8 + 'px' : '0px');
+}
 function resume() { if (A.online && A.mode === 'wait') return; // the card was opened while waiting: just close it
   U.hud.classList.remove('hide'); A.mode = 'aim'; }
 // prediction: aim marker + arc for the current club at full power (or the putt line)
@@ -1131,7 +1152,7 @@ function step(dt, noRender) {
   if (A.mode === 'flight' || A.mode === 'settle' || A.mode === 'replay') world.updTrail(camera, A.mode === 'settle' ? Math.max(0, 1 - A.settleT) : 1); else world.updTrail(camera, 0);
   if (['aim', 'swing', 'handoff', 'title', 'downswing'].includes(A.mode) && A.s) { const b = ballPos(A.mode === 'title' ? 0 : null); world.setBall(b.x, b.y, b.z, camera); }
   { const onTop = !!A.s && H().kind !== 'putt' && ['aim', 'swing', 'downswing', 'handoff', 'wait'].includes(A.mode); world.ball.material.depthTest = !onTop; world.ball.renderOrder = onTop ? 3 : 0; } // round 12b: at address the ball is drawn over the soled club (from behind, a club head covers a 3 px ball); in play it hides normally
-  golferFade(dt); flagFade(dt); flyBtnShow(); scoreShow();
+  golferFade(dt); flagFade(dt); flyBtnShow(); scoreShow(); miniShow();
   if (A.checkOn) { ballCheck(); canopyCheck(); }
   if (!noRender && !Looks.stage) renderFrame(); // (the MY GOLFER screen draws its own golfer over a still picture of the course)
 }
@@ -1156,12 +1177,15 @@ function freshen(why) { const r = lobby.room, n = A.online && A.online.net; if (
   let at = 0; try { at = +sessionStorage.getItem('lsl-fresh') || 0; if (Date.now() - at < 12e3) return false; sessionStorage.setItem('lsl-fresh', String(Date.now())); sessionStorage.setItem('lsl-why', why); } catch (e) { return false; }
   const q = new URLSearchParams(location.search); q.set('game', r.code); location.replace(location.pathname + '?' + q); return true; }
 // where the first touches after a start or a wake-up land, and the screen sizes: goes to the server log, to prove (or not) that iOS puts them in the wrong place
-// iOS sometimes gives the woken app a shorter window with an empty strip on top (his picture, 1:37 AM: 867x669 became 867x587). Asking for the full screen again may bring it back.
-const TALL = {}; function refit() { const w = innerWidth, h = innerHeight; if (h >= (TALL[w] || 0) - 30) { TALL[w] = Math.max(h, TALL[w] || 0); return; } const m = document.querySelector('meta[name=viewport]'); if (!m) return; const c = m.content; m.content = c.replace('viewport-fit=cover', 'viewport-fit=auto'); setTimeout(() => { m.content = c; setTimeout(() => { resize(); tell('refit: ' + vp()); }, 400); }, 60); }
-TALL[innerWidth] = innerHeight; window.addEventListener('resize', () => { TALL[innerWidth] = Math.max(innerHeight, TALL[innerWidth] || 0); });
+// Dec 29 2026: his log showed the cause of the dead buttons: iOS can bring the app back with the page pushed 82 px down (scrollY -82), so every touch misses by 82 px
+// (asking for the full screen again, tried Dec 28, did just that: removed). When the page is off its place: put it back; if it will not go, start fresh into the same shot.
+const shifted = () => { const v = window.visualViewport; return Math.abs(window.scrollY) > 2 || (!!v && Math.abs(v.scale - 1) < 0.02 && Math.abs(v.offsetTop) > 2); }; let shiftN = 0;
+setInterval(() => { const f = document.activeElement; if (document.hidden || A.manual === 'hold' || (f && /INPUT|TEXTAREA/.test(f.tagName)) || !shifted()) { shiftN = 0; return; }
+  shiftN++; if (shiftN === 1) tell('page shifted: ' + vp()); try { window.scrollTo(0, 0); document.documentElement.scrollTop = 0; document.body.scrollTop = 0; } catch (e) {} if (shiftN === 1) resize(); if (shiftN < 3 || sw) return;
+  let at = 0; try { at = +sessionStorage.getItem('lsl-shift') || 0; if (Date.now() - at < 60e3) return; } catch (e) { return; } if (freshen('page shifted')) try { sessionStorage.setItem('lsl-shift', String(Date.now())); } catch (e) {} }, 500);
 const vp = () => { const v = window.visualViewport; return 'in ' + innerWidth + 'x' + innerHeight + ' scr ' + screen.height + (v ? ' vv ' + Math.round(v.height) + '@' + Math.round(v.offsetTop) : '') + ' sy ' + Math.round(scrollY); };
 window.addEventListener('pointerdown', e => { if (!A.online || (HL.taps = (HL.taps || 0) + 1) > 8) return; const t = e.target, n = t && t.closest && t.closest('button,[id]'); tell('tap ' + Math.round(e.clientX) + ',' + Math.round(e.clientY) + ' on ' + ((n && (n.id || String(n.textContent).trim().slice(0, 14))) || (t && t.tagName)) + ' in ' + A.mode + ' | ' + vp() + ' late ' + Math.round(performance.now() - e.timeStamp)); }, true);
-document.addEventListener('visibilitychange', () => { if (document.hidden) { HL.away = Date.now(); tell('left the app, ' + A.mode); return; } const gone = HL.away ? Date.now() - HL.away : 0; HL.away = 0; HL.taps = 0; if (A.mode === 'swing') resetSwing(); /* never come back to a half-made swing */ if (gone > 40e3 && freshen('away ' + Math.round(gone / 1000) + 's')) return; try { window.scrollTo(0, 0); refit(); resize(); } catch (e) {} HL.touch = Date.now(); HL.stuck = 0; tell('back in the app, ' + A.mode); if (HL.gl) { HL.gl = false; reopen('graphics lost while away'); } });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { HL.away = Date.now(); tell('left the app, ' + A.mode); return; } const gone = HL.away ? Date.now() - HL.away : 0; HL.away = 0; HL.taps = 0; if (A.mode === 'swing') resetSwing(); /* never come back to a half-made swing */ if (gone > 40e3 && freshen('away ' + Math.round(gone / 1000) + 's')) return; try { window.scrollTo(0, 0); resize(); } catch (e) {} HL.touch = Date.now(); HL.stuck = 0; tell('back in the app, ' + A.mode); if (HL.gl) { HL.gl = false; reopen('graphics lost while away'); } });
 window.addEventListener('pointerdown', () => { HL.touch = Date.now(); awake(); }, true);
 function awake() { // keep the screen on in an online game, until 4 minutes without a touch
   const want = !!A.online && !!A.s && !A.s.over && !document.hidden && Date.now() - HL.touch < 240e3; if (!('wakeLock' in navigator)) return;
