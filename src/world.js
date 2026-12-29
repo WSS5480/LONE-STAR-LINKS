@@ -5,6 +5,7 @@
 // Engine frame (x right, y forward, z up) maps to Three as (x, z, -y).
 import * as THREE from './three.module.min.js';
 import { venueLayout, buildVenue } from './venue.js';
+import { bayFor } from './bay.js';
 
 const G = window.Golf;
 export const V3 = (x, y, z) => new THREE.Vector3(x, z, -y);
@@ -581,6 +582,7 @@ export function createWorld(renderer, T) {
             #include <colorspace_fragment>
           }` });
       const sea = new THREE.Mesh(sg, sm); sea.renderOrder = 0; holeGroup.add(sea); W.sea = sea; } else W.sea = null;
+    W.bay = bayFor(H, D, seaX); if (W.bay) holeGroup.add(W.bay.group); // Laguna Madre: the island skyline, the causeway and the launch site (src/bay.js)
     // -- water: sky reflection from the same photo, murky resaca colour, dark wet edge
     W.water = null;
     if (D.water) {
@@ -807,6 +809,7 @@ export function createWorld(renderer, T) {
   };
   // ---------------------------------------------------------------- per frame
   W.update = (dt, cam, wind) => {
+    if (W.bay) W.bay.update(W.t);
     W.t += dt; bbU.time.value = W.t; if (wind) { const wl = Math.hypot(wind.x, wind.y) || 1; bbU.wind.value.set(wind.x / wl, -wind.y / wl, wind.mph != null ? wind.mph : (wind.speed || 0) * 2.237); } // trees sway with the hole's wind if (W.fan) W.fan.rotation.z -= dt * 2.2; if (W.jack) W.jack.rotation.z = Math.sin(W.t * 1.3) * 0.26; if (W.water) W.water.material.uniforms.time.value = W.t; if (W.sea) W.sea.material.uniforms.time.value = W.t;
     sky.position.copy(cam.position);
     // shadow box follows the camera's focus
