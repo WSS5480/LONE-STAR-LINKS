@@ -216,13 +216,13 @@ mapBtn.onclick = () => { if (A.mode !== 'aim' && A.mode !== 'swing') return; SFX
    ball. On your shot: tap LOOK (or pinch) and drag; the swing, the turn buttons and the club all still work in the view you picked, tap BACK
    for the normal one. While waiting: just drag. Pinch or mouse wheel = closer / further. The view goes back by itself when the ball is hit.
    cam (the game's own camera) is never touched: the turn of the view is added on top in lookCam(). */
-const LK = { on: false, yaw: 0, pit: 0, zoom: 1, w: 0, pts: new Map(), pinch: 0 };
+const LK = { watch: false, vw: 0, on: false, yaw: 0, pit: 0, zoom: 1, w: 0, pts: new Map(), pinch: 0 };
 const lookBtn = document.createElement('button'); lookBtn.id = 'lookBtn'; lookBtn.className = 'panel tap'; lookBtn.style.cssText = 'position:absolute;left:10px;top:calc(164px + env(safe-area-inset-top));width:64px;height:46px;border-radius:12px;color:#fff;font-weight:900;font-style:italic;font-size:11px;display:none;line-height:1;z-index:5;padding:0;';
 const LK_EYE = '<svg width="22" height="14" viewBox="0 0 22 14" style="display:block;margin:0 auto 2px"><path d="M1 7 Q11 -4 21 7 Q11 18 1 7z" fill="#fff"/><circle cx="11" cy="7" r="3.6" fill="#16351a"/></svg>';
 function lookLabel() { lookBtn.innerHTML = LK.on ? '<span style="display:block;font-size:16px;margin-bottom:1px">&#8634;</span>BACK' : LK_EYE + 'LOOK'; lookBtn.style.borderColor = LK.on ? '#ffcf3f' : ''; lookBtn.style.color = LK.on ? '#ffcf3f' : '#fff'; }
 const lookable = () => !!A.s && (A.mode === 'aim' || (A.mode === 'wait' && !!A.online));
-function lookOn(tip) { if (LK.on) return; LK.on = true; LK.yaw = 0; LK.pit = 0; LK.zoom = 1; LK.w = 1; lookLabel(); if (tip) U.tip('Drag to look around · pinch to zoom'); }
-function lookReset() { LK.on = false; LK.pts.clear(); LK.pinch = 0; lookLabel(); }
+function lookOn(tip) { if (LK.on) return; LK.on = true; LK.watch = false; LK.vw = 0; LK.yaw = 0; LK.pit = 0; LK.zoom = 1; LK.w = 1; lookLabel(); if (tip) U.tip('Drag to look around · pinch to zoom'); }
+function lookReset() { LK.on = false; LK.watch = false; LK.pts.clear(); LK.pinch = 0; lookLabel(); }
 lookBtn.onclick = e => { e.stopPropagation(); if (!lookable()) return; SFX.click(); if (LK.on) { lookReset(); U.tip(null); } else lookOn(true); }; U.root.appendChild(lookBtn); lookLabel();
 function lookGap() { const p = Array.from(LK.pts.values()); return p.length > 1 ? Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y) : 0; }
 function lookDown(e) { // true = this finger moves the view (not the aim)
@@ -230,8 +230,20 @@ function lookDown(e) { // true = this finger moves the view (not the aim)
 function lookMove(e) { const p = LK.pts.get(e.pointerId); if (!p) return; const dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY; if (!lookable()) return;
   if (LK.pts.size > 1) { const g = lookGap(); if (LK.pinch > 10 && g > 10) LK.zoom = clamp(LK.zoom * LK.pinch / g, 0.3, 12); LK.pinch = g; return; }
   if (!LK.on) { if (A.mode !== 'wait') return; lookOn(false); }
-  const k = 3.4 / Math.min(window.innerWidth, window.innerHeight); LK.yaw -= dx * k; LK.pit = clamp(LK.pit + dy * k * 0.7, -1.5, 1.5); }
+  const k = 3.4 / Math.min(window.innerWidth, window.innerHeight); LK.watch = false; LK.yaw -= dx * k; LK.pit = clamp(LK.pit + dy * k * 0.7, -1.5, 1.5); }
 function lookUp(e) { LK.pts.delete(e.pointerId); LK.pinch = 0; }
+/* LAUNCH / LANDING (Dec 29 2026, Steve: "Add landing on different hole", "Both"): while the rocket on Laguna Madre goes up or comes down (bay.js) a button
+   shows under LOOK; one touch turns the view to it and follows it, then the view comes back by itself. A drag takes over (plain LOOK), BACK or the swing ends it. */
+const rkBtn = document.createElement('button'); rkBtn.id = 'rkBtn'; rkBtn.className = 'panel tap'; rkBtn.style.cssText = 'position:absolute;left:10px;top:calc(216px + env(safe-area-inset-top));width:64px;height:46px;border-radius:12px;color:#ffcf3f;border-color:#ffcf3f;font-weight:900;font-style:italic;font-size:10.5px;display:none;line-height:1;z-index:5;padding:0;';
+rkBtn.onclick = e => { e.stopPropagation(); if (!lookable() || !world.bay || !world.bay.show()) return; SFX.click(); lookReset(); lookOn(false); LK.watch = true; U.tip(null); rkShow(0); }; U.root.appendChild(rkBtn);
+function rkShow(dt) { const b = world.bay, on = !!b && lookable() && !LK.on && b.offer(); if ((rkBtn.style.display !== 'none') !== on) { if (on) rkBtn.innerHTML = '<svg width="16" height="18" viewBox="0 0 16 18" style="display:block;margin:0 auto 1px"><path d="M8 0 Q12 4 12 9 L12 12 L15 15 L11 14 L5 14 L1 15 L4 12 L4 9 Q4 4 8 0z" fill="#ffcf3f"/><path d="M6 15 L8 18 L10 15z" fill="#ff8a3a"/></svg>' + (b.land ? 'LANDING' : 'LAUNCH'); rkBtn.style.display = on ? 'block' : 'none'; }
+  if (LK.watch && (!b || !b.show() || !lookable())) lookReset();
+  LK.vw = clamp(LK.vw + (LK.watch ? dt * 1.2 : -dt * 3), 0, 1); const k = LK.vw * LK.vw * (3 - 2 * LK.vw), z = 1 + 1.3 * k; if (camera.zoom !== z) { camera.zoom = z; camera.updateProjectionMatrix(); } } // closer while you watch
+const _lf = new THREE.Vector3();
+function lookWatch(dt) { // called with the camera already placed: LK.yaw eases round to the rocket, and the look point follows it
+  if (!(LK.vw > 0) || !world.bay) return; world.bay.focus(_lf).sub(camera.position); const flat = Math.hypot(_lf.x, _lf.z);
+  if (LK.watch) { const x = cam.look.x - _lp.x, z = cam.look.z - _lp.z; let want = Math.atan2(-_lf.z, _lf.x) - Math.atan2(-z, x); want = Math.atan2(Math.sin(want), Math.cos(want)); LK.yaw += (want - LK.yaw) * Math.min(1, dt * 5); LK.pit += (0.12 - LK.pit) * Math.min(1, dt * 4); }
+  const el = Math.atan2(_lf.y, flat) - (world.bay.land ? 0.085 : 0.055), k = LK.vw * LK.vw * (3 - 2 * LK.vw), d = _ll.distanceTo(camera.position), a = Math.atan2(_lf.z, _lf.x) + 0.006; _lf.set(Math.cos(a) * Math.cos(el), Math.sin(el), Math.sin(a) * Math.cos(el)).multiplyScalar(d).add(camera.position); _ll.lerp(_lf, k); }
 const _lp = new THREE.Vector3(), _lv = new THREE.Vector3(), _ll = new THREE.Vector3();
 function lookCam(dt) { // the view to draw: cam, turned round the ball
   const live = LK.on && (A.mode === 'aim' || A.mode === 'swing' || A.mode === 'wait'); LK.w = live ? 1 : Math.max(0, LK.w - dt * 3.5); if (!live && LK.on && ['downswing', 'flight'].includes(A.mode)) lookReset();
@@ -241,7 +253,7 @@ function lookCam(dt) { // the view to draw: cam, turned round the ball
   LK.pit = clamp(LK.pit, 0.04 - e0, 1.5 - e0);
   camera.position.set(_lp.x + Math.cos(a) * Math.cos(el) * d, _lp.y + Math.sin(el) * d, _lp.z + Math.sin(a) * Math.cos(el) * d);
   if (world.hAt) { const g = world.hAt(camera.position.x, -camera.position.z) + 0.6; if (camera.position.y < g) camera.position.y = g; }
-  _lv.copy(cam.look).sub(_lp).applyAxisAngle(UP, LK.yaw * w); const pull = clamp(Math.abs(el - e0) / 0.6 + Math.max(0, d / d0 - 1) * 0.15, 0, 1); _ll.copy(_lp).addScaledVector(_lv, 1 - pull); return _ll;
+  _lv.copy(cam.look).sub(_lp).applyAxisAngle(UP, LK.yaw * w); const pull = clamp(Math.abs(el - e0) / 0.6 + Math.max(0, d / d0 - 1) * 0.15, 0, 1); _ll.copy(_lp).addScaledVector(_lv, 1 - pull); lookWatch(dt); return _ll;
 }
 // trees on the line to the ball, or just in front of it, are drawn see-through (world.js bbMat)
 function seeTrees(dt) { const u = world.bbMat && world.bbMat.uniforms; if (!u || !u.seeK) return; if (!seeTrees.ms) seeTrees.ms = 1 + (renderer.getContext().getParameter(renderer.getContext().SAMPLES) >= 4 ? 1 : 0); u.seeMS.value = seeTrees.ms - 1; const on = !!A.s && ['aim', 'swing', 'wait', 'downswing', 'flight', 'settle', 'handoff'].includes(A.mode); u.seeK.value = clamp(u.seeK.value + (on ? 1 : -1) * dt * 4, 0, 1); if (!on) return;
@@ -1152,7 +1164,7 @@ function step(dt, noRender) {
   if (A.mode === 'flight' || A.mode === 'settle' || A.mode === 'replay') world.updTrail(camera, A.mode === 'settle' ? Math.max(0, 1 - A.settleT) : 1); else world.updTrail(camera, 0);
   if (['aim', 'swing', 'handoff', 'title', 'downswing'].includes(A.mode) && A.s) { const b = ballPos(A.mode === 'title' ? 0 : null); world.setBall(b.x, b.y, b.z, camera); }
   { const onTop = !!A.s && H().kind !== 'putt' && ['aim', 'swing', 'downswing', 'handoff', 'wait'].includes(A.mode); world.ball.material.depthTest = !onTop; world.ball.renderOrder = onTop ? 3 : 0; } // round 12b: at address the ball is drawn over the soled club (from behind, a club head covers a 3 px ball); in play it hides normally
-  golferFade(dt); flagFade(dt); flyBtnShow(); scoreShow(); miniShow();
+  golferFade(dt); flagFade(dt); flyBtnShow(); rkShow(dt); scoreShow(); miniShow();
   if (A.checkOn) { ballCheck(); canopyCheck(); }
   if (!noRender && !Looks.stage) renderFrame(); // (the MY GOLFER screen draws its own golfer over a still picture of the course)
 }

@@ -47,7 +47,7 @@ const css = `
 #typeNote { position:absolute; left:50%; transform:translateX(-50%); top:calc(234px + env(safe-area-inset-top)); width:max-content; max-width:min(330px,84vw); padding:10px 16px; text-align:center; font-size:15px; font-weight:900; color:#ffcf3f; z-index:30; pointer-events:none; box-sizing:border-box; }
 #shotClock { position:absolute; left:10px; top:calc(218px + env(safe-area-inset-top)); padding:5px 12px; font-size:14px; font-weight:900; z-index:7; pointer-events:none; white-space:nowrap; } #shotClock.low { color:#ffb199; }
 #ui #shotClock.onCard { left:50%; transform:translateX(-50%); top:calc(8px + env(safe-area-inset-top)); z-index:60; visibility:visible !important; background:#10261a; } /* the clock runs while you read the hole card: show it there */
-#ui:has(.screen.dim) #waitBar, #ui:has(.screen.dim) #gamesBtn, #ui:has(.screen.dim) #gameTypeBtn, #ui:has(.screen.dim) #shotClock, body:has(#ui .screen.dim) #flyBtn, body:has(#ui .screen.dim) #lookBtn, body:has(#ui .screen.dim) #liveScore, body:has(#ui .screen.dim) #miniCard { visibility:hidden; } /* a menu sheet (scorecard, game log, wagers) is up: the in-match strips stay out of its way */
+#ui:has(.screen.dim) #waitBar, #ui:has(.screen.dim) #gamesBtn, #ui:has(.screen.dim) #gameTypeBtn, #ui:has(.screen.dim) #shotClock, body:has(#ui .screen.dim) #flyBtn, body:has(#ui .screen.dim) #lookBtn, body:has(#ui .screen.dim) #rkBtn, body:has(#ui .screen.dim) #liveScore, body:has(#ui .screen.dim) #miniCard { visibility:hidden; } /* a menu sheet (scorecard, game log, wagers) is up: the in-match strips stay out of its way */
 #netPill { position:absolute; right:12px; top:calc(84px + env(safe-area-inset-top)); padding:6px 10px; font-size:12px; font-weight:900; z-index:7; color:#ffcf3f; }
 `;
 
