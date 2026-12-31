@@ -6,6 +6,7 @@
 import * as THREE from './three.module.min.js';
 import { venueLayout, buildVenue } from './venue.js';
 import { bayFor } from './bay.js';
+import { createTrees3D, is3D } from './trees3d.js';
 
 const G = window.Golf;
 export const V3 = (x, y, z) => new THREE.Vector3(x, z, -y);
@@ -128,31 +129,33 @@ export function createWorld(renderer, T) {
       }` });
   const sky = new THREE.Mesh(new THREE.SphereGeometry(4000, 48, 24), skyMat); sky.renderOrder = -10; sky.frustumCulled = false; scene.add(sky); W.sky = sky; W.skyU = skyU;
   // ---------------------------------------------------------------- light: warm low sun, cool sky fill
-  const hemi = new THREE.HemisphereLight(0xbcd3f0, 0x5f7a40, 1.25); scene.add(hemi);
-  const sun = new THREE.DirectionalLight(0xffdcb0, 3.2); sun.position.copy(SUN3).multiplyScalar(150); scene.add(sun); scene.add(sun.target);
+  const hemi = new THREE.HemisphereLight(0xc4d6ea, 0x9aa66c, 2.3); scene.add(hemi);
+  const sun = new THREE.DirectionalLight(0xffdfb8, 2.95); sun.position.copy(SUN3).multiplyScalar(150); scene.add(sun); scene.add(sun.target);
+  const fill = new THREE.DirectionalLight(0xc6d8ea, 0.85); fill.position.set(-SUN3.x * 100, 60, -SUN3.z * 100); scene.add(fill); // soft light from the far side, so banks that face away from the sun are shaded, not black
   sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); const sc = sun.shadow.camera; sc.left = -18; sc.right = 18; sc.top = 18; sc.bottom = -18; sc.near = 1; sc.far = 400; sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.04; sun.shadow.radius = 4; if ('intensity' in sun.shadow) sun.shadow.intensity = 0.72;
   W.sun = sun; W.hemi = hemi; W.SUN = SUN; W.SUN3 = SUN3;
   // ---------------------------------------------------------------- billboard atlas: photo tree cut-outs (oak, tidy mesquite, palm)
-  const atlasC = document.createElement('canvas'); atlasC.width = 2048; atlasC.height = 2048;
+  const atlasC = document.createElement('canvas'); atlasC.width = 2048; const ATH = 3072; atlasC.height = ATH;
   const atlas = new THREE.CanvasTexture(atlasC); atlas.colorSpace = THREE.SRGBColorSpace; atlas.anisotropy = 4; atlas.minFilter = THREE.LinearMipmapLinearFilter;
   const SLOT = {};
   function pack(imgs) {
-    const x = atlasC.getContext('2d', { willReadFrequently: true }); x.clearRect(0, 0, 2048, 2048);
+    const x = atlasC.getContext('2d', { willReadFrequently: true }); x.clearRect(0, 0, 2048, ATH);
     let cx = 4, cy = 4, rowH = 0;
-    Object.keys(imgs).forEach(k => { const im = imgs[k]; let w = im.width, h = im.height; const sc2 = Math.min(1, 512 / h); w = Math.round(w * sc2); h = Math.round(h * sc2);
+    const lim = k => /^top|young/.test(k) ? 320 : 512; // crowns from above and the young tree need less
+    Object.keys(imgs).sort((p, q) => Math.min(lim(q), imgs[q].height) - Math.min(lim(p), imgs[p].height)).forEach(k => { const im = imgs[k]; let w = im.width, h = im.height; const sc2 = Math.min(1, lim(k) / h); w = Math.round(w * sc2); h = Math.round(h * sc2);
       if (cx + w > 2044) { cx = 4; cy += rowH + 8; rowH = 0; }
       x.drawImage(im, cx, cy, w, h);
       // trim to the drawn alpha so trunks sit on the ground: find the lowest opaque row
       const d = x.getImageData(cx, cy, w, h).data; let bot = h - 1; outer: for (let yy = h - 1; yy >= 0; yy--) for (let xx = 0; xx < w; xx += 2) if (d[(yy * w + xx) * 4 + 3] > 128) { bot = yy; break outer; }
       let base = 0.5, cnt = 0, sum = 0; for (let xx = 0; xx < w; xx++) if (d[(bot * w + xx) * 4 + 3] > 128) { sum += xx; cnt++; } if (cnt) base = sum / cnt / w;
-      SLOT[k] = { u: cx / 2048, v: 1 - (cy + bot + 1) / 2048, w: w / 2048, h: (bot + 1) / 2048, aspect: w / (bot + 1), base };
-      cx += w + 8; rowH = Math.max(rowH, h); });
-    atlas.needsUpdate = true;
+      SLOT[k] = { u: cx / 2048, v: 1 - (cy + bot + 1) / ATH, w: w / 2048, h: (bot + 1) / ATH, aspect: w / (bot + 1), base };
+      if (cy + h > ATH) console.error('tree atlas is full:', k); cx += w + 8; rowH = Math.max(rowH, h); });
+    W.atlasUsed = cy + rowH; atlas.needsUpdate = true;
   }
-  const bbU = THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { atlas: { value: atlas }, time: { value: 0 }, wind: { value: new THREE.Vector3(1, 0, 3) }, seeA: { value: new THREE.Vector3() }, seeB: { value: new THREE.Vector3() }, seeK: { value: 0 }, seeMS: { value: 0 }, lit: { value: new THREE.Color(1.05, 1.0, 0.94) } }]); bbU.atlas.value = atlas;
+  const bbU = THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { atlas: { value: atlas }, time: { value: 0 }, wind: { value: new THREE.Vector3(1, 0, 3) }, seeA: { value: new THREE.Vector3() }, seeB: { value: new THREE.Vector3() }, seeK: { value: 0 }, seeMS: { value: 0 }, lodR: { value: 0 }, lit: { value: new THREE.Color(1.05, 1.0, 0.94) } }]); bbU.atlas.value = atlas;
   const bbMat = new THREE.ShaderMaterial({ uniforms: bbU, fog: true, side: THREE.DoubleSide,
     vertexShader: `attribute vec3 iPos; attribute vec2 iSize; attribute vec4 iUv; attribute vec3 iTint; attribute float iPhase; attribute vec4 iTop;
-      uniform float time, seeK; uniform vec3 wind, seeA, seeB; varying vec2 vUv, vUvT; varying vec3 vTint; varying float vH, vNear, vS, vSee;
+      attribute float iLod; uniform float time, seeK, lodR; uniform vec3 wind, seeA, seeB; varying vec2 vUv, vUvT; varying vec3 vTint; varying float vH, vNear, vS, vSee, vLod;
       #include <fog_pars_vertex>
       void main(){
         vec3 camR = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]); vec3 right = normalize(vec3(camR.x, 0.0, camR.z) + vec3(1e-5, 0., 0.));
@@ -174,12 +177,13 @@ export function createWorld(renderer, T) {
         // ball on the way it is aimed, goes see-through (about a fifth stays, so you still know it is there and can hit it). seeA = camera, seeB = past the ball
         vSee = 1.0; if (seeK > 0.0) { vec2 sa = seeA.xz, sb = seeB.xz - sa; float su = clamp(dot(iPos.xz - sa, sb) / max(dot(sb, sb), 1e-3), 0.0, 1.0), sd = distance(iPos.xz, sa + sb * su), sr = abs(iSize.x) * 0.5;
           vSee = mix(1.0, mix(0.26, 1.0, smoothstep(sr * 0.9, sr * 1.15 + 0.5, sd)), seeK); }
-        vec4 mvPosition = viewMatrix * vec4(wp, 1.0); gl_Position = projectionMatrix * mvPosition;
+        vLod = iLod > 0.5 && lodR > 0.0 ? smoothstep(lodR - 6.0, lodR, distance(cameraPosition, iPos + vec3(0.0, iSize.y * 0.5, 0.0))) : 1.0; // near ones are solid trees (trees3d.js)
+        vec4 mvPosition = viewMatrix * vec4(wp, 1.0); gl_Position = projectionMatrix * mvPosition; if (vLod <= 0.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
         #include <fog_vertex>
       }`,
-    fragmentShader: `uniform sampler2D atlas; uniform float seeMS; uniform vec3 lit; varying vec2 vUv, vUvT; varying vec3 vTint; varying float vH, vNear, vS, vSee;
+    fragmentShader: `varying float vLod; uniform sampler2D atlas; uniform float seeMS; uniform vec3 lit; varying vec2 vUv, vUvT; varying vec3 vTint; varying float vH, vNear, vS, vSee;
       #include <fog_pars_fragment>
-      void main(){ float nr = seeMS > 0.5 ? vNear : min(vNear, vSee); if (nr < 0.999 && nr < fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))))) discard; vec4 t = vS > 0.001 ? mix(texture2D(atlas, vUv), texture2D(atlas, vUvT), vS) : texture2D(atlas, vUv);
+      void main(){ if (vLod < 0.999 && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) < 1.0 - vLod) discard; float nr = seeMS > 0.5 ? vNear : min(vNear, vSee); if (nr < 0.999 && nr < fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))))) discard; vec4 t = vS > 0.001 ? mix(texture2D(atlas, vUv), texture2D(atlas, vUvT), vS) : texture2D(atlas, vUv);
         // clean silhouettes: alpha sharpened to ~1 px around 0.5 so alpha-to-coverage antialiases the cut-out edge (no ragged fringe)
         float a = clamp((t.a - 0.5) / max(fwidth(t.a), 1e-3) + 0.5, 0.0, 1.0); if (a < 0.02) discard; if (seeMS > 0.5) a *= vSee; // 4x antialiasing: one sample in four = a smooth ghost; without it the dither above
         vec3 c = t.rgb * vTint * lit * mix(mix(0.62, 1.0, smoothstep(0.0, 0.3, vH)), 0.8, vS); c = max(mix(vec3(dot(c, vec3(0.3, 0.59, 0.11))), c, 1.25), 0.0) * 1.12; // brighter, leafier canopies
@@ -188,7 +192,7 @@ export function createWorld(renderer, T) {
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }` });
-  bbMat.alphaToCoverage = true; W.bbMat = bbMat;
+  bbMat.alphaToCoverage = true; W.bbMat = bbMat; const T3 = W.trees3d = createTrees3D(bbU, SUN3);
   // ---------------------------------------------------------------- assets: sky photo + tree cut-outs (await before the first hole)
   W.load = async () => {
     const A = window.ART || {}, tex = A.tex || {}, trees = A.trees || {};
@@ -379,12 +383,12 @@ export function createWorld(renderer, T) {
     tu.pMud = { value: H.kind === 'putt' ? new THREE.Color('#2f5c5a') : new THREE.Color('#4c9a2e').multiplyScalar(0.86) }; // putting holes: the one-cell bank under the water edge is painted water, so the edge is the smooth painted line, not the mesh grid
     tu.bladeK = { value: W.q >= 2 ? 0 : 1 }; W.bladeU = tu.bladeK; tu.farRough = { value: H.kind === 'putt' ? 1 : 0 }; // venue lawn carries on past the hole's own texture with the same grain, no seam
     tu.bkOn = { value: H.kind === 'putt' ? 0 : 1 }; tu.pSandB = { value: new THREE.Color('#f3dcac') }; // round 12: main-course bunkers drawn from the mesh's bunker field (bright warm sand)
-    tu.farCol = { value: new THREE.Color(H.kind === 'putt' ? '#5e9640' : links ? '#a7a765' : TH === 'desert' ? '#c2966a' : TH === 'hills' ? '#39802c' : TH === 'pines' ? '#2d6624' : '#3c8628') }; // putting holes: the ground round them is light mown grass, not dark deep rough; links: dune grass
+    tu.farCol = { value: new THREE.Color(H.kind === 'putt' ? '#5e9640' : links ? '#a7a765' : TH === 'desert' ? '#c2966a' : TH === 'hills' ? '#4c9438' : TH === 'pines' ? '#3f7c32' : '#529a40') }; // putting holes: the ground round them is light mown grass, not dark deep rough; links: dune grass
     tu.rockOn = { value: TH && TH !== 'pines' ? 1 : 0 }; tu.rockA = { value: new THREE.Color(TH === 'hills' ? '#e0dac8' : '#b0603c') }; tu.rockB = { value: new THREE.Color(TH === 'hills' ? '#cbc4ae' : '#d38a5c') }; // steep ground is bare rock: red sandstone / pale limestone, in level bands
     tu.ovMode = { value: TH === 'hills' && !D.quarry ? 1 : TH === 'desert' ? 2 : 0 }; tu.ovCol = { value: new THREE.Color(TH === 'hills' ? '#4353c9' : '#75804a') }; tu.ovCol2 = { value: new THREE.Color('#857fe8') }; tu.ovBias = { value: D.flowers ? 0.09 : 0.03 }; // long grass: drifts of bluebonnets / desert floor: clumps of scrub
     if (TH) tu.pSandB.value.set(TH === 'hills' ? '#f4efe0' : TH === 'pines' ? '#fbfbf6' : '#f6e7c6');
     tu.seaOn = { value: links && D.sea ? D.sea : 0 }; tu.seaX = { value: seaX }; tu.pBeach = { value: new THREE.Color('#eadcb4') }; // links: the beach toward the Gulf
-    Object.entries(Object.assign({ pFairL: '#86c944', pFairD: '#6cb638', pCut: '#4f9a30', pRough: '#408a2a', pDeep: '#336f26', pGreenL: '#a9dc58', pGreenD: '#93cf4c', pCollar: '#68b33c', pSand: '#f6ebcc', pPath: '#cdc8bb' }, links ? { pFairL: '#9fd257', pFairD: '#8dc24b', pCut: '#86b84c', pRough: '#84b04b', pDeep: '#9aaa5c', pCollar: '#7cbf48', pSand: '#efe0b8', pPath: '#e8e2d2' } : {},
+    Object.entries(Object.assign({ pFairL: '#86c944', pFairD: '#6cb638', pCut: '#4f9a30', pRough: '#489232', pDeep: '#46873a', pGreenL: '#a9dc58', pGreenD: '#93cf4c', pCollar: '#68b33c', pSand: '#f6ebcc', pPath: '#cdc8bb' }, links ? { pFairL: '#9fd257', pFairD: '#8dc24b', pCut: '#86b84c', pRough: '#84b04b', pDeep: '#9aaa5c', pCollar: '#7cbf48', pSand: '#efe0b8', pPath: '#e8e2d2' } : {},
       TH === 'desert' ? { pFairL: '#86cf4a', pFairD: '#72bf3e', pCut: '#7fae45', pRough: '#a9a25c', pDeep: '#c79a6c', pCollar: '#74bd45', pSand: '#f4e6c4', pPath: '#dccdb2' } : TH === 'hills' ? { pFairL: '#8fc24c', pFairD: '#79ad40', pCut: '#629637', pRough: '#528530', pDeep: '#44742a', pSand: '#f5f2e8', pPath: '#e6e2d6' } : TH === 'pines' ? { pFairL: '#6fc23e', pFairD: '#59b032', pCut: '#4e9d2e', pRough: '#468e2a', pDeep: '#8c5f36', pGreenL: '#86cc4e', pGreenD: '#77c045', pCollar: '#5fb435', pSand: '#fbfbf6', pPath: '#d8cfbc' } : {}, H.kind === 'putt' ? { pDeep: '#cdc5b1', pPath: '#e6dfcf', pCollar: '#6fa848', pRough: '#5e9640', pFairL: '#8cbd50', pFairD: '#7aac44' } : {}, H.kind === 'putt' && D.site === 'texas' ? { pPath: '#f2ead7', pDeep: '#d8cdb3' } : {})).forEach(([k, v]) => { tu[k] = { value: new THREE.Color(v) }; });
     const tm = new THREE.MeshLambertMaterial({ map: sA });
     tm.onBeforeCompile = shd => {
@@ -483,10 +487,10 @@ export function createWorld(renderer, T) {
           col = mix(col, sd3, inS);
         }
         col *= mix(0.55, 1.0, sc.g);
-        col = max(mix(vec3(dot(col, vec3(0.3, 0.59, 0.11))), col, 1.3), 0.0); // saturated, sunny turf (ACES would otherwise grey it)
+        col = max(mix(vec3(dot(col, vec3(0.3, 0.59, 0.11))), col, 1.16), 0.0); // saturated, sunny turf (ACES would otherwise grey it)
         float lu = dot(col, vec3(0.299, 0.587, 0.114)); if (farRough > 0.5) col = mix(vec3(lu), col, 0.9) * vec3(0.96, 1.0, 0.9) * 0.95;
         else { // Dec 31 2026: clean, clear greens (was a slightly warm, greyed grass: it read olive)
-          float grn = clamp((col.g - max(col.r, col.b)) * 6.0, 0.0, 1.0); col = max(mix(vec3(lu), col, mix(0.96, 0.9, grn)), 0.0) * mix(vec3(1.02, 1.0, 0.96), vec3(0.9, 1.0, 0.86), grn);
+          float grn = clamp((col.g - max(col.r, col.b)) * 6.0, 0.0, 1.0); col = max(mix(vec3(lu), col, mix(0.96, 0.84, grn)), 0.0) * mix(vec3(1.02, 1.0, 0.96), vec3(0.95, 1.0, 0.86), grn);
           // blades of grass near the camera: fine streaks leaning the way they grow, gone where a pixel covers more than a blade
           float bf = (1.0 - smoothstep(0.006, 0.032, length(fwidth(wp)))) * grn * bladeK * mix(1.0, 0.22, clamp((sb.r + sb.g) / ws, 0.0, 1.0)); // greens stay mown short
           if (bf > 0.01) { vec2 q1 = vec2(wp.x * 78.0 + sin(wp.y * 5.0) * 1.3, wp.y * 15.0), q2 = vec2(wp.x * 47.0 - wp.y * 9.0, wp.y * 12.0 + wp.x * 6.0); float b1 = vn2(q1), b2 = vn2(q2 + 31.0), tip2 = smoothstep(0.58, 0.95, max(b1, b2)); col *= 1.0 + bf * ((b1 * b2 - 0.27) * 1.25 + tip2 * 0.16); col += vec3(0.05, 0.06, 0.0) * tip2 * bf * col.g; } }
@@ -495,8 +499,8 @@ export function createWorld(renderer, T) {
     W.terrainMat = tm;
     const terrain = new THREE.Mesh(tg, tm); terrain.receiveShadow = true; terrain.name = 'terrain'; holeGroup.add(terrain); W.terrain = terrain;
     // -- billboards (trees, brush, reeds, tufts, far ridges): one instanced draw from the atlas
-    const BB = { pos: [], size: [], uv: [], tint: [], ph: [], top: [], n: 0, groups: {} };
-    const addBB = (slot, x, y, z, h, tint, flip) => { const S = SLOT[slot]; if (!S) return; if (BB.clear && HOUSES.some(q => Math.hypot(x - q.x, y - q.y) < BB.clear)) return; const w = h * S.aspect; BB.pos.push(x, z, -y); BB.size.push(w, h); if (flip) BB.uv.push(S.u + S.w, S.v, -S.w, S.h); else BB.uv.push(S.u, S.v, S.w, S.h); BB.tint.push(tint[0], tint[1], tint[2]); BB.ph.push(x * 0.37 + y * 0.21); const tk = { oak: 'topa', oakb: flip ? 'topb' : 'topa', maple: 'topb', young: 'topb', poplar: 'topb', palm: 'toppalm', mesq: 'topmesq', shrubbox: 'shrubbox', shrubazalea: 'shrubazalea', shrubflower: 'shrubflower', shrubtexas: 'shrubtexas' }[slot], T2 = tk && SLOT[tk]; if (T2) BB.top.push(T2.u, T2.v, T2.w, T2.h); else BB.top.push(0, 0, 0, 0); BB.n++; };
+    const SOLID = []; const BB = { lod: [], pos: [], size: [], uv: [], tint: [], ph: [], top: [], n: 0, groups: {} };
+    const addBB = (slot, x, y, z, h, tint, flip) => { const S = SLOT[slot]; if (!S) return; if (BB.clear && HOUSES.some(q => Math.hypot(x - q.x, y - q.y) < BB.clear)) return; const w = h * S.aspect, so = is3D(slot) && !BB.far; BB.lod.push(so ? 1 : 0); if (so) SOLID.push({ k: slot, x, y: z, z: -y, w, h, c: tint, ph: x * 0.37 + y * 0.21 }); BB.pos.push(x, z, -y); BB.size.push(w, h); if (flip) BB.uv.push(S.u + S.w, S.v, -S.w, S.h); else BB.uv.push(S.u, S.v, S.w, S.h); BB.tint.push(tint[0], tint[1], tint[2]); BB.ph.push(x * 0.37 + y * 0.21); const tk = { oak: 'topa', oakb: flip ? 'topb' : 'topa', maple: 'topb', young: 'topb', poplar: 'topb', palm: 'toppalm', mesq: 'topmesq', shrubbox: 'shrubbox', shrubazalea: 'shrubazalea', shrubflower: 'shrubflower', shrubtexas: 'shrubtexas' }[slot], T2 = tk && SLOT[tk]; if (T2) BB.top.push(T2.u, T2.v, T2.w, T2.h); else BB.top.push(0, 0, 0, 0); BB.n++; };
     const group = (k, fn) => { const n0 = BB.n; fn(); BB.groups[k] = [n0, BB.n]; };
     const tintOf = (k) => { const v = 0.96 + r() * 0.18; return k === 'mesq' ? [v * 1.0, v * 1.04, v * 0.82] : k === 'palm' ? [v, v * 1.02, v * 0.9] : [v * 0.94, v * 1.06, v * 0.86]; };
     group('trees', () => H.trees.forEach(t => { const k = t.type === 'mesq' ? 'mesq' : t.type === 'oak' && SLOT.oakb && !links && TH !== 'desert' && ((t.x * 7.3 + t.y * 3.1) % 2 + 2) % 2 < 0.8 ? 'oakb' : t.type, ht = (t.cz + t.Rz) * (k === 'palm' ? 1.0 : 1.04); addBB(k, t.x, t.y, hAt(t.x, t.y) - 0.15, ht, tintOf(k), r() < 0.5); }));
@@ -555,11 +559,11 @@ export function createWorld(renderer, T) {
     const cxh = (b.x0 + b.x1) / 2, cyh = (b.y0 + b.y1) / 2, R0 = Math.max(Wd, Ld) * 0.5 + 330, rings = [R0, R0 + 420, R0 + 1100], hn = 160;
     const crest = TH === 'desert' ? (j, a) => (j === 0 ? 20 : j === 1 ? 50 : 100) * (0.2 + 0.8 * sstep(0.47, 0.53, 0.5 + 0.5 * G.fbm(Math.cos(a) * 2.6 + j * 9, Math.sin(a) * 2.6, 5, 3))) + 6 // flat-topped mesas
       : (j, a) => (j === 0 ? 14 : j === 1 ? 34 : 70) * (TH === 'hills' ? 1.8 : 1) * (0.45 + 0.55 * (0.5 + 0.5 * G.fbm(Math.cos(a) * 3 + j * 9, Math.sin(a) * 3, 5, 4))) + 6;
-    group('ridge', () => { if (links || TH === 'desert') return; for (let j = 0; j < 2; j++) for (let i = 0; i < (j ? 700 : 900); i++) { const a = r() * 6.283, rr2 = rings[j] - r() * 60, x = cxh + Math.cos(a) * rr2, y = cyh + Math.sin(a) * rr2, base = crest(j, a) * (0.4 + 0.6 * (1 - (rings[j] - rr2) / 60)) - 2; const tp = r() < 0.6 ? 'oak' : 'mesq'; addBB(tp, x, y, base, (j ? 16 : 11) * (0.8 + r() * 0.5), [0.8, 0.92, 0.76], r() < 0.5); } });
+    BB.far = true; group('ridge', () => { if (links || TH === 'desert') return; for (let j = 0; j < 2; j++) for (let i = 0; i < (j ? 700 : 900); i++) { const a = r() * 6.283, rr2 = rings[j] - r() * 60, x = cxh + Math.cos(a) * rr2, y = cyh + Math.sin(a) * rr2, base = crest(j, a) * (0.4 + 0.6 * (1 - (rings[j] - rr2) / 60)) - 2; const tp = r() < 0.6 ? 'oak' : 'mesq'; addBB(tp, x, y, base, (j ? 16 : 11) * (0.8 + r() * 0.5), [0.8, 0.92, 0.76], r() < 0.5); } });
     group('tuft', () => {});
     const ig = new THREE.InstancedBufferGeometry(); const pq = new THREE.PlaneGeometry(1, 1); pq.translate(0, 0.5, 0); ig.index = pq.index; ig.setAttribute('position', pq.attributes.position);
     ig.setAttribute('iPos', new THREE.InstancedBufferAttribute(new Float32Array(BB.pos), 3)); ig.setAttribute('iSize', new THREE.InstancedBufferAttribute(new Float32Array(BB.size), 2)); ig.setAttribute('iUv', new THREE.InstancedBufferAttribute(new Float32Array(BB.uv), 4)); ig.setAttribute('iTop', new THREE.InstancedBufferAttribute(new Float32Array(BB.top), 4)); ig.setAttribute('iTint', new THREE.InstancedBufferAttribute(new Float32Array(BB.tint), 3)); ig.setAttribute('iPhase', new THREE.InstancedBufferAttribute(new Float32Array(BB.ph), 1));
-    ig.instanceCount = BB.n; const bbm = new THREE.Mesh(ig, bbMat); bbm.frustumCulled = false; holeGroup.add(bbm); W.bb = { mesh: bbm, groups: BB.groups, n: BB.n };
+    ig.setAttribute('iLod', new THREE.InstancedBufferAttribute(new Float32Array(BB.lod), 1)); T3.setHole(SOLID, holeGroup); ig.instanceCount = BB.n; const bbm = new THREE.Mesh(ig, bbMat); bbm.frustumCulled = false; holeGroup.add(bbm); W.bb = { mesh: bbm, groups: BB.groups, n: BB.n };
     // ridge hills (behind their trees)
     const hr = [], hc = [], hcol = (TH === 'desert' ? ['#a85e3c', '#b98263', '#c5a99c'] : TH === 'pines' ? ['#1f4a1a', '#2c5a2a', '#6c90a4'] : ['#2f5f22', '#3f7040', '#78a0b4']).map(c => new THREE.Color(c));
     for (let j = 0; j < rings.length; j++) for (let i = 0; i <= hn; i++) { const a = i / hn * 6.283, hgt = crest(j, a), rr2 = rings[j]; hr.push(cxh + Math.cos(a) * rr2, hgt, -(cyh + Math.sin(a) * rr2), cxh + Math.cos(a) * (rr2 - 120), -10, -(cyh + Math.sin(a) * (rr2 - 120))); hc.push(hcol[j].r, hcol[j].g, hcol[j].b, hcol[j].r * 0.8, hcol[j].g * 0.8, hcol[j].b * 0.8); }
@@ -816,7 +820,7 @@ export function createWorld(renderer, T) {
   W.update = (dt, cam, wind) => {
     if (W.bay) W.bay.update(W.t);
     W.t += dt; bbU.time.value = W.t; if (wind) { const wl = Math.hypot(wind.x, wind.y) || 1; bbU.wind.value.set(wind.x / wl, -wind.y / wl, wind.mph != null ? wind.mph : (wind.speed || 0) * 2.237); } // trees sway with the hole's wind if (W.fan) W.fan.rotation.z -= dt * 2.2; if (W.jack) W.jack.rotation.z = Math.sin(W.t * 1.3) * 0.26; if (W.water) W.water.material.uniforms.time.value = W.t; if (W.sea) W.sea.material.uniforms.time.value = W.t;
-    sky.position.copy(cam.position);
+    sky.position.copy(cam.position); T3.update(cam);
     // shadow box follows the camera's focus
     if (W.focus) { sun.target.position.copy(W.focus); sun.position.copy(W.focus).addScaledVector(SUN3, 150); }
     if (W.flagPull != null && W.flagG && W.flagG.visible) { W.flagPull += dt; const u = Math.min(1, W.flagPull / 0.55), e = 1 - Math.pow(1 - u, 3), a = u < 0.45 ? 1 : 1 - (u - 0.45) / 0.55;
@@ -845,7 +849,7 @@ export function createWorld(renderer, T) {
   };
   // ---------------------------------------------------------------- auto quality hooks
   W.setQuality = (q, quiet) => {
-    W.q = q; if (W.bladeU) W.bladeU.value = q >= 2 ? 0 : 1;
+    W.q = q; T3.quality(q); if (W.bladeU) W.bladeU.value = q >= 2 ? 0 : 1;
     renderer.shadowMap.enabled = q < 3; sun.castShadow = q < 3;
     if (q >= 1 && sun.shadow.mapSize.x > 512) { sun.shadow.mapSize.set(512, 512); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
     if (W.bb) { const g = W.bb.groups; W.bb.mesh.geometry.instanceCount = q >= 3 ? g.frame[0] + Math.round((g.frame[1] - g.frame[0]) * 0.4) : q >= 2 ? g.tuft[0] : W.bb.n; }
