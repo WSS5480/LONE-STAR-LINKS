@@ -49,6 +49,18 @@
   #scoreBtn { left: 12px; } #readBtn { right: 12px; } #muteBtn { left: 12px; bottom: calc(86px + env(safe-area-inset-bottom)); height: 34px; width: 44px; }
   #infoBtn { position: absolute; left: 62px; bottom: calc(86px + env(safe-area-inset-bottom)); width: 34px; height: 34px; border-radius: 17px; padding: 0; color: #ffcf3f; font: italic 900 19px Georgia, serif; display: flex; align-items: center; justify-content: center; }
   #scoreBtn big, #readBtn big { font-size: 18px; font-style: normal; }
+  /* ---------- Dec 31 2026 (Steve's video: "Can you make it this clean and clear?"): no dark boxes on the course; white words with a dark edge sit straight on the picture */
+  #holeCard, #lieTag, #wind, #clubBox, #flyBtn, #lookBtn, #scoreBtn, #readBtn, #spinBtn, #gearBtn { background: none; border-color: transparent; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; text-shadow: 0 0 2px rgba(0,20,10,.95), 0 1px 2px rgba(0,20,10,.95), 0 2px 5px rgba(0,20,10,.65); }
+  #flyBtn svg, #lookBtn svg, #gearBtn svg, #windArrow, #holeNum { filter: drop-shadow(0 0 1px rgba(0,20,10,.95)) drop-shadow(0 1px 2px rgba(0,20,10,.8)); }
+  #holeNum { text-shadow: none; }
+  #holeMeta .l3, #windTxt small, #clubYds { color: #fff; } #lieTag { top: 74px; padding-left: 60px; } #lieTag span { opacity: .95; }
+  #windDial { background: rgba(0,30,20,.28); border-color: rgba(255,255,255,.75); } #clubName { font-size: 19px; }
+  #clubBox button { font-size: 24px; } .turnBtn { background: rgba(0,30,20,.34) !important; border: 2px solid rgba(255,255,255,.7) !important; box-shadow: none !important; }
+  #tip, #shotInfo { background: rgba(0,30,20,.5); border-color: transparent; box-shadow: none; }
+  #gearBtn { position: absolute; left: 12px; bottom: calc(82px + env(safe-area-inset-bottom)); width: 64px; height: 40px; padding: 0; display: flex; align-items: center; justify-content: center; }
+  #hud:not(.more) #muteBtn, #hud:not(.more) #infoBtn, #hud:not(.more) #ctlBtn { display: none; } #hud.more #gearBtn { opacity: .6; }
+  #hud #muteBtn { left: 72px; bottom: calc(84px + env(safe-area-inset-bottom)); } #hud #infoBtn { left: 122px; bottom: calc(84px + env(safe-area-inset-bottom)); } #hud #ctlBtn { bottom: calc(126px + env(safe-area-inset-bottom)); z-index: 6; }
+  #hud.more #muteBtn, #hud.more #infoBtn, #hud.more #ctlBtn { z-index: 6; background: rgba(10,30,18,.92); }
   /* ---------- scorecard, top right */
   #miniCard { position: absolute; z-index: 5; padding: 3px 4px 5px 7px; box-sizing: border-box; pointer-events: auto; cursor: pointer; font-weight: 800; }
   #miniCard table { border-collapse: collapse; } #miniCard th, #miniCard td { width: 22px; min-width: 22px; padding: 0; height: 21px; text-align: center; font-size: 13px; line-height: 1; box-sizing: border-box; }

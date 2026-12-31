@@ -111,7 +111,7 @@ export function createWorld(renderer, T) {
   const scene = new THREE.Scene();
   const W = { scene, hole: null, q: 0, t: 0, T };
   // ---------------------------------------------------------------- sky dome (photo) + fog tinted from it
-  scene.fog = new THREE.FogExp2(new THREE.Color('#b9d2e6'), 0.0007);
+  scene.fog = new THREE.FogExp2(new THREE.Color('#b9d2e6'), 0.00042);
   const skyU = { skyTex: { value: null }, az0: { value: SKY.az0 }, elTop: { value: SKY.elTop }, skyTop: { value: new THREE.Color('#2f5f9f') }, skyLow: { value: new THREE.Color('#d8c7a8') }, skyGnd: { value: new THREE.Color('#a59a78') }, sunDir: { value: SUN3 } };
   const skyMat = new THREE.ShaderMaterial({ uniforms: skyU, side: THREE.BackSide, depthWrite: false, fog: false,
     vertexShader: 'varying vec3 vDir; void main(){ vDir = normalize(position); vec4 p = modelViewMatrix * vec4(position,1.); gl_Position = projectionMatrix * p; gl_Position.z = gl_Position.w; }',
@@ -120,8 +120,8 @@ export function createWorld(renderer, T) {
       void main(){ vec3 d = normalize(vDir); vec3 ph = skyCol(d);
         // clear saturated blue sky: a clean gradient carries the photo's brightest clouds only, softly (photo kept below the horizon)
         float el = clamp(d.y, 0., 1.), cl = smoothstep(0.42, 0.85, dot(ph, vec3(.3, .59, .11)));
-        vec3 blue = mix(vec3(.36, .6, .92), vec3(.05, .2, .7), smoothstep(0.0, 0.55, el));
-        vec3 col = mix(mix(blue, ph, 0.18), ph * vec3(1.02, 1.03, 1.06), cl * 0.55); col = mix(ph, col, smoothstep(-0.01, 0.03, d.y)); float s = max(dot(d, sunDir), 0.); col += vec3(1., .82, .6) * pow(s, 24.) * .25;
+        vec3 blue = mix(vec3(.13, .42, .96), vec3(.012, .1, .62), smoothstep(-0.02, 0.42, el)); // Dec 31 2026 (Steve's video: "this clean and clear"): deeper, cleaner blue
+        vec3 col = mix(mix(blue, ph, 0.05), ph * vec3(1.12, 1.13, 1.16), cl * 0.72); col = mix(ph, col, smoothstep(-0.01, 0.03, d.y)); float s = max(dot(d, sunDir), 0.); col += vec3(1., .82, .6) * pow(s, 24.) * .25;
         gl_FragColor = vec4(col, 1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -377,14 +377,14 @@ export function createWorld(renderer, T) {
       tSize: { value: new THREE.Vector2(Wd, Ld) }, tOrig: { value: new THREE.Vector2(b.x0, b.y0) }, gDir: { value: new THREE.Vector2(Math.cos(gang), Math.sin(gang)) } };
     // surface palette (sRGB): bright, saturated, one clear tonal step per cut — fairway stripes > first cut > rough > deep
     tu.pMud = { value: H.kind === 'putt' ? new THREE.Color('#2f5c5a') : new THREE.Color('#4c9a2e').multiplyScalar(0.86) }; // putting holes: the one-cell bank under the water edge is painted water, so the edge is the smooth painted line, not the mesh grid
-    tu.farRough = { value: H.kind === 'putt' ? 1 : 0 }; // venue lawn carries on past the hole's own texture with the same grain, no seam
+    tu.bladeK = { value: W.q >= 2 ? 0 : 1 }; W.bladeU = tu.bladeK; tu.farRough = { value: H.kind === 'putt' ? 1 : 0 }; // venue lawn carries on past the hole's own texture with the same grain, no seam
     tu.bkOn = { value: H.kind === 'putt' ? 0 : 1 }; tu.pSandB = { value: new THREE.Color('#f3dcac') }; // round 12: main-course bunkers drawn from the mesh's bunker field (bright warm sand)
     tu.farCol = { value: new THREE.Color(H.kind === 'putt' ? '#5e9640' : links ? '#a7a765' : TH === 'desert' ? '#c2966a' : TH === 'hills' ? '#39802c' : TH === 'pines' ? '#2d6624' : '#3c8628') }; // putting holes: the ground round them is light mown grass, not dark deep rough; links: dune grass
     tu.rockOn = { value: TH && TH !== 'pines' ? 1 : 0 }; tu.rockA = { value: new THREE.Color(TH === 'hills' ? '#e0dac8' : '#b0603c') }; tu.rockB = { value: new THREE.Color(TH === 'hills' ? '#cbc4ae' : '#d38a5c') }; // steep ground is bare rock: red sandstone / pale limestone, in level bands
     tu.ovMode = { value: TH === 'hills' && !D.quarry ? 1 : TH === 'desert' ? 2 : 0 }; tu.ovCol = { value: new THREE.Color(TH === 'hills' ? '#4353c9' : '#75804a') }; tu.ovCol2 = { value: new THREE.Color('#857fe8') }; tu.ovBias = { value: D.flowers ? 0.09 : 0.03 }; // long grass: drifts of bluebonnets / desert floor: clumps of scrub
     if (TH) tu.pSandB.value.set(TH === 'hills' ? '#f4efe0' : TH === 'pines' ? '#fbfbf6' : '#f6e7c6');
     tu.seaOn = { value: links && D.sea ? D.sea : 0 }; tu.seaX = { value: seaX }; tu.pBeach = { value: new THREE.Color('#eadcb4') }; // links: the beach toward the Gulf
-    Object.entries(Object.assign({ pFairL: '#93c250', pFairD: '#7fae43', pCut: '#6a9a3a', pRough: '#5a8a33', pDeep: '#4a782c', pGreenL: '#a6cc5c', pGreenD: '#9ac355', pCollar: '#78ab46', pSand: '#f6ebcc', pPath: '#cdc8bb' }, links ? { pFairL: '#9fd257', pFairD: '#8dc24b', pCut: '#86b84c', pRough: '#84b04b', pDeep: '#9aaa5c', pCollar: '#7cbf48', pSand: '#efe0b8', pPath: '#e8e2d2' } : {},
+    Object.entries(Object.assign({ pFairL: '#86c944', pFairD: '#6cb638', pCut: '#4f9a30', pRough: '#408a2a', pDeep: '#336f26', pGreenL: '#a9dc58', pGreenD: '#93cf4c', pCollar: '#68b33c', pSand: '#f6ebcc', pPath: '#cdc8bb' }, links ? { pFairL: '#9fd257', pFairD: '#8dc24b', pCut: '#86b84c', pRough: '#84b04b', pDeep: '#9aaa5c', pCollar: '#7cbf48', pSand: '#efe0b8', pPath: '#e8e2d2' } : {},
       TH === 'desert' ? { pFairL: '#86cf4a', pFairD: '#72bf3e', pCut: '#7fae45', pRough: '#a9a25c', pDeep: '#c79a6c', pCollar: '#74bd45', pSand: '#f4e6c4', pPath: '#dccdb2' } : TH === 'hills' ? { pFairL: '#8fc24c', pFairD: '#79ad40', pCut: '#629637', pRough: '#528530', pDeep: '#44742a', pSand: '#f5f2e8', pPath: '#e6e2d6' } : TH === 'pines' ? { pFairL: '#6fc23e', pFairD: '#59b032', pCut: '#4e9d2e', pRough: '#468e2a', pDeep: '#8c5f36', pGreenL: '#86cc4e', pGreenD: '#77c045', pCollar: '#5fb435', pSand: '#fbfbf6', pPath: '#d8cfbc' } : {}, H.kind === 'putt' ? { pDeep: '#cdc5b1', pPath: '#e6dfcf', pCollar: '#6fa848', pRough: '#5e9640', pFairL: '#8cbd50', pFairD: '#7aac44' } : {}, H.kind === 'putt' && D.site === 'texas' ? { pPath: '#f2ead7', pDeep: '#d8cdb3' } : {})).forEach(([k, v]) => { tu[k] = { value: new THREE.Color(v) }; });
     const tm = new THREE.MeshLambertMaterial({ map: sA });
     tm.onBeforeCompile = shd => {
@@ -395,7 +395,7 @@ export function createWorld(renderer, T) {
         vec3 t2(sampler2D t, vec2 p, float a, float b) { return mix(texture2D(t, p / a).rgb, texture2D(t, p / b + 0.37).rgb, 0.4); }
         vec4 crisp(vec4 w) { vec4 f = max(fwidth(w) * 1.2, vec4(0.03)); return clamp((w - 0.5) / f * 0.5 + 0.5, 0.0, 1.0); }
         uniform vec3 pFairL, pFairD, pCut, pRough, pDeep, pGreenL, pGreenD, pCollar, pSand, pPath, farCol, pMud; uniform float farRough;
-        uniform float seaOn, seaX; uniform vec3 pBeach;
+        uniform float seaOn, seaX; uniform vec3 pBeach; uniform float bladeK;
         uniform float rockOn, ovMode, ovBias; uniform vec3 rockA, rockB, ovCol, ovCol2; varying float vWy;
         varying vec4 vBk; varying vec2 vRk; uniform float bkOn; uniform vec3 pSandB;
         // luminance grain of a photo tile around its own average (smallest mip), scaled by k: 1 = full photo contrast, 0 = flat
@@ -484,7 +484,12 @@ export function createWorld(renderer, T) {
         }
         col *= mix(0.55, 1.0, sc.g);
         col = max(mix(vec3(dot(col, vec3(0.3, 0.59, 0.11))), col, 1.3), 0.0); // saturated, sunny turf (ACES would otherwise grey it)
-        float lu = dot(col, vec3(0.299, 0.587, 0.114)); col = mix(vec3(lu), col, farRough > 0.5 ? 0.72 : 0.84) * vec3(1.03, 1.0, 0.9) * (farRough > 0.5 ? 0.93 : 1.0); // natural, slightly warm grass (Dec 8 2026 realism pass)
+        float lu = dot(col, vec3(0.299, 0.587, 0.114)); if (farRough > 0.5) col = mix(vec3(lu), col, 0.9) * vec3(0.96, 1.0, 0.9) * 0.95;
+        else { // Dec 31 2026: clean, clear greens (was a slightly warm, greyed grass: it read olive)
+          float grn = clamp((col.g - max(col.r, col.b)) * 6.0, 0.0, 1.0); col = max(mix(vec3(lu), col, mix(0.96, 0.9, grn)), 0.0) * mix(vec3(1.02, 1.0, 0.96), vec3(0.9, 1.0, 0.86), grn);
+          // blades of grass near the camera: fine streaks leaning the way they grow, gone where a pixel covers more than a blade
+          float bf = (1.0 - smoothstep(0.006, 0.032, length(fwidth(wp)))) * grn * bladeK * mix(1.0, 0.22, clamp((sb.r + sb.g) / ws, 0.0, 1.0)); // greens stay mown short
+          if (bf > 0.01) { vec2 q1 = vec2(wp.x * 78.0 + sin(wp.y * 5.0) * 1.3, wp.y * 15.0), q2 = vec2(wp.x * 47.0 - wp.y * 9.0, wp.y * 12.0 + wp.x * 6.0); float b1 = vn2(q1), b2 = vn2(q2 + 31.0), tip2 = smoothstep(0.58, 0.95, max(b1, b2)); col *= 1.0 + bf * ((b1 * b2 - 0.27) * 1.25 + tip2 * 0.16); col += vec3(0.05, 0.06, 0.0) * tip2 * bf * col.g; } }
         diffuseColor.rgb = col;`);
     };
     W.terrainMat = tm;
@@ -840,7 +845,7 @@ export function createWorld(renderer, T) {
   };
   // ---------------------------------------------------------------- auto quality hooks
   W.setQuality = (q, quiet) => {
-    W.q = q;
+    W.q = q; if (W.bladeU) W.bladeU.value = q >= 2 ? 0 : 1;
     renderer.shadowMap.enabled = q < 3; sun.castShadow = q < 3;
     if (q >= 1 && sun.shadow.mapSize.x > 512) { sun.shadow.mapSize.set(512, 512); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
     if (W.bb) { const g = W.bb.groups; W.bb.mesh.geometry.instanceCount = q >= 3 ? g.frame[0] + Math.round((g.frame[1] - g.frame[0]) * 0.4) : q >= 2 ? g.tuft[0] : W.bb.n; }

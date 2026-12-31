@@ -23,7 +23,12 @@ renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadow
 const camera = new THREE.PerspectiveCamera(58, 1, 0.05, 9000);
 // Dec 8 2026: a pixel budget. A computer window drew 2-6x the pixels of a phone and ran choppy (Steve: 'on the computer ... the mouse drags'),
 // so the drawing resolution is capped at about a phone's pixel count; the browser scales it up to the window.
-const PIX_BUDGET = 2.0e6;
+let PIX_BUDGET = 2.0e6;
+// SHARP (Dec 31 2026, Steve's video: "this clean and clear"): a 3x phone drew at 2x. A phone that keeps up easily at 2x moves to its full sharpness (up to 3.4
+// million pixels); one that then slows goes straight back and stays there (kept in 'lsl-hi').
+const HI = { can: (window.devicePixelRatio || 1) > 2.2 && matchMedia('(pointer: coarse)').matches, on: false, good: 0 }; try { if (localStorage.getItem('lsl-hi') === '0' || /[?&]nohi/.test(location.search)) HI.can = false; } catch (e) {}
+function sharp(on) { HI.on = on; HI.good = 0; PIX_BUDGET = on ? 3.4e6 : 2.0e6; DPR = Math.min(window.devicePixelRatio || 1, on ? 3 : 2); resize(); if (!on) { HI.can = false; try { localStorage.setItem('lsl-hi', '0'); } catch (e) {} } console.log('sharp', on, renderer.getPixelRatio()); }
+
 function resize() { const w = window.innerWidth, h = window.innerHeight; renderer.setPixelRatio(Math.max(0.5, Math.min(DPR, Math.sqrt(PIX_BUDGET / Math.max(1, w * h))))); renderer.setSize(w, h, false); if (typeof post !== 'undefined' && post) { post.rt.dispose(); post = null; } camera.aspect = w / h; camera.fov = w / h < 0.7 ? 60 : 48; camera.updateProjectionMatrix(); }
 window.addEventListener('resize', resize); resize();
 // post: scene -> HDR target (MSAA) -> bloom from its mips + vignette + ACES on the way to the screen
@@ -32,11 +37,11 @@ function makePost() {
   if (post) post.rt.dispose();
   const s = renderer.getDrawingBufferSize(new THREE.Vector2());
   const rt = new THREE.WebGLRenderTarget(s.x, s.y, { type: THREE.HalfFloatType, samples: 4 }); rt.texture.generateMipmaps = true; rt.texture.minFilter = THREE.LinearMipmapLinearFilter;
-  const mat = new THREE.ShaderMaterial({ uniforms: { tex: { value: rt.texture } }, depthTest: false, depthWrite: false,
+  const mat = new THREE.ShaderMaterial({ uniforms: { tex: { value: rt.texture }, px: { value: new THREE.Vector2(1 / s.x, 1 / s.y) } }, depthTest: false, depthWrite: false,
     vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }',
-    fragmentShader: `uniform sampler2D tex; varying vec2 vUv;
-      void main(){ vec3 c = texture2D(tex, vUv).rgb; vec3 b = textureLod(tex, vUv, 3.0).rgb * 0.45 + textureLod(tex, vUv, 5.0).rgb * 0.55;
-        c += max(b - vec3(0.9), vec3(0.0)) * 0.6; float v = length((vUv - 0.5) * vec2(1.0, 1.15)); c *= mix(1.0, 0.7, smoothstep(0.38, 0.9, v));
+    fragmentShader: `uniform sampler2D tex; uniform vec2 px; varying vec2 vUv;
+      void main(){ vec3 c = texture2D(tex, vUv).rgb; { vec3 n = texture2D(tex, vUv + vec2(px.x, 0.)).rgb + texture2D(tex, vUv - vec2(px.x, 0.)).rgb + texture2D(tex, vUv + vec2(0., px.y)).rgb + texture2D(tex, vUv - vec2(0., px.y)).rgb; vec3 d = c - n * 0.25; c = max(c + clamp(d * 0.55, -0.12, 0.12), 0.0); } /* a touch of edge sharpening */ vec3 b = textureLod(tex, vUv, 3.0).rgb * 0.45 + textureLod(tex, vUv, 5.0).rgb * 0.55;
+        c += max(b - vec3(0.9), vec3(0.0)) * 0.6; float v = length((vUv - 0.5) * vec2(1.0, 1.15)); c *= mix(1.0, 0.93, smoothstep(0.45, 0.95, v));
         gl_FragColor = vec4(c, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -709,7 +714,7 @@ pad.addEventListener('contextmenu', e => e.preventDefault());
 // Now touching any of those puts the club back at the ball and does what it says, in the same touch. Runs before the button's own handler (window, capture).
 // Also a roll whose lift never arrived (app put away mid-roll): the next first finger down clears it.
 window.addEventListener('pointerdown', e => { if (A.mode !== 'swing') return; if (sw) { if (e.isPrimary && e.pointerId !== sw.id) resetSwing(); return; } if (!A.lockBS) return;
-  const b = e.target && e.target.closest && e.target.closest('#hud button, #hud .tap'); if (b && b.id !== 'resetBtn' && b.id !== 'muteBtn' && b.id !== 'infoBtn' && b.id !== 'mapBtn' && !pad.contains(b)) resetSwing(); }, true);
+  const b = e.target && e.target.closest && e.target.closest('#hud button, #hud .tap'); if (b && b.id !== 'resetBtn' && b.id !== 'muteBtn' && b.id !== 'infoBtn' && b.id !== 'mapBtn' && b.id !== 'gearBtn' && !pad.contains(b)) resetSwing(); }, true);
 // aim: drag left/right anywhere on the course
 canvas.addEventListener('wheel', e => { if (!lookable()) return; e.preventDefault(); lookOn(false); LK.zoom = clamp(LK.zoom * Math.exp(e.deltaY * 0.0012), 0.3, 12); }, { passive: false });
 window.addEventListener('pointermove', lookMove); window.addEventListener('pointerup', lookUp); window.addEventListener('pointercancel', lookUp);
@@ -735,7 +740,7 @@ const AP = (() => {
   // tapered tube: thin at the ball, widening down the flight so it reads the same thickness near and far
   const tube = (pts, r, col, r0) => { if (pts.length < 2) return new THREE.BufferGeometry(); const c = new THREE.CatmullRomCurve3(pts), n = Math.min(140, pts.length * 3), S = 6, fr = c.computeFrenetFrames(n, false);
     const pos = [], cols = [], idx = [], a = new THREE.Color(1, 0.93, 0.55), b2 = new THREE.Color(1, 0.72, 0.12), e2 = new THREE.Color(1, 0.36, 0.1);
-    for (let i = 0; i <= n; i++) { const u = i / n, P = c.getPointAt(u), rr = (r0 == null ? r * 0.08 : r0) + (r - (r0 == null ? r * 0.08 : r0)) * Math.pow(u, 0.75), k = u < 0.5 ? a.clone().lerp(b2, u * 2) : b2.clone().lerp(e2, (u - 0.5) * 2);
+    for (let i = 0; i <= n; i++) { const u = i / n, P = c.getPointAt(u), rr = r0 == null ? r * (0.032 + 0.66 * Math.pow(u, 0.9)) : r0 + (r - r0) * Math.pow(u, 0.75), k = u < 0.5 ? a.clone().lerp(b2, u * 2) : b2.clone().lerp(e2, (u - 0.5) * 2);
       for (let j = 0; j < S; j++) { const q = j / S * Math.PI * 2, N = fr.normals[i], Bn = fr.binormals[i]; pos.push(P.x + (N.x * Math.cos(q) + Bn.x * Math.sin(q)) * rr, P.y + (N.y * Math.cos(q) + Bn.y * Math.sin(q)) * rr, P.z + (N.z * Math.cos(q) + Bn.z * Math.sin(q)) * rr); cols.push(k.r, k.g, k.b); } }
     for (let i = 0; i < n; i++) for (let j = 0; j < S; j++) { const A0 = i * S + j, A1 = i * S + (j + 1) % S, B0 = A0 + S, B1 = A1 + S; idx.push(A0, B0, A1, A1, B0, B1); }
     const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); if (col) geo.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3)); geo.setIndex(idx); return geo; };
@@ -779,6 +784,10 @@ U.el.scoreBtn.onclick = () => { if (A.mode !== 'aim' || A.practice) return; SFX.
 // Dec 8 2026 (Steve: 'Add i with control instructions'): the in-game i opens HOW TO PLAY at the controls (backswing page); the swing waits underneath
 if (U.el.ctlBtn) U.el.ctlBtn.onclick = () => { if (sw || (A.mode !== 'aim' && A.mode !== 'swing')) return; SFX.click(); resetSwing(); cycleCtl(); U.tip(CTL === 'pull' ? 'PULL & RELEASE: pull the ball back (to the side to curve it), let go on the green' : 'TRACKBALL: roll back, then roll forward. Angle the strokes to curve it'); };
 U.el.infoBtn.onclick = () => { if (A.howto || (A.mode !== 'aim' && A.mode !== 'swing')) return; SFX.click(); const done = () => { A.howto = null; }; A.howto = showControls(U.root, done, () => { A.howto = showHowTo(U.root, done, 2); }); }; // one simple card; ALL TIPS opens the full pages
+// one gear instead of three buttons (Dec 31 2026, "this clean and clear"): controls, sound and help open from it
+const gear = document.createElement('button'); gear.id = 'gearBtn'; gear.className = 'panel tap'; gear.setAttribute('aria-label', 'Settings'); gear.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24"><path fill="#fff" fill-rule="evenodd" d="M10.2 1h3.6l.5 3 1.9.8 2.5-1.8 2.5 2.5-1.8 2.5.8 1.9 3 .5v3.6l-3 .5-.8 1.9 1.8 2.5-2.5 2.5-2.5-1.8-1.9.8-.5 3h-3.6l-.5-3-1.9-.8-2.5 1.8-2.5-2.5 1.8-2.5-.8-1.9-3-.5v-3.6l3-.5.8-1.9L2.8 5.5l2.5-2.5 2.5 1.8 1.9-.8zM12 8.200a3.800 3.800 0 100 7.600 3.800 3.800 0 000-7.600z"/></svg>';
+gear.onclick = () => { SFX.click(); U.hud.classList.toggle('more'); }; U.hud.appendChild(gear);
+canvas.addEventListener('pointerdown', () => U.hud.classList.remove('more')); pad.addEventListener('pointerdown', () => U.hud.classList.remove('more'));
 U.el.muteBtn.onclick = () => { SFX.mute(!SFX.muted); U.el.muteBtn.innerHTML = SFX.muted ? '&#128263;' : '&#128264;'; };
 U.el.holeCard.onclick = () => U.el.scoreBtn.onclick();
 
@@ -1181,6 +1190,8 @@ function step(dt, noRender) {
 function quality(raw) { // judged on real elapsed time, never in frame-stepped captures
   if (A.manual || A.q >= 3) return; const q = qAcc; q.cool -= raw; if (raw > 250) return; q.n++; q.sum += raw; if (q.n < 90 && q.sum < 1500) return;
   const avg = q.sum / q.n; q.n = 0; q.sum = 0;
+  if (HI.can && !HI.on && !A.q) { HI.good = avg < 17.6 ? HI.good + 1 : 0; if (HI.good >= 3 && A.mode === 'aim' && !sw) { sharp(true); q.cool = 1500; return; } }
+  if (HI.on && avg > 19.5 && q.cool <= 0) { q.cool = 2500; q.bad = 0; sharp(false); return; }
   if (avg > 22 && q.cool <= 0) { q.bad++; if (q.bad >= (A.q ? 2 : 1)) { q.bad = 0; q.cool = 2500; stepDown(); } } else if (avg <= 22) q.bad = 0;
 }
 function stepDown() { A.q++; DPR = A.q === 1 ? Math.min(DPR, 1.5) : A.q === 2 ? Math.min(DPR, 1.25) : 1; renderer.setPixelRatio(DPR); resize(); world.setQuality(A.q); console.log('quality step', A.q, 'dpr', DPR); }
@@ -1297,7 +1308,7 @@ function ballCheck() {
   if ((atAddr || resting) && world.splatAt) { const pc = h.kind === 'putt', cls = k => k === 'tee' ? (pc ? 'green' : 'fringe') : k === 'ob' ? (pc ? 'path' : 'deep') : k === 'bank' ? 'fringe' : k === 'rail' ? 'deep' : k; const want = cls(surf); let ok = false;
     for (let dx = -0.3; dx <= 0.3 && !ok; dx += 0.3) for (let dy = -0.3; dy <= 0.3 && !ok; dy += 0.3) ok = world.splatAt(x + dx, y + dy) === want; if (!ok) fail('surface', world.splatAt(x, y) + '!=' + want); }
 }
-window.__golf = {
+window.__golf = { sharp,
   A, G, U, world, golfer, camera, swingFrom, strokeFrom, auto, zoneOf, howto: () => A.howto, tbs: () => TBS,
   mode: () => A.mode, s: () => A.s, res: () => A.res, evc: () => Object.assign({}, A.evc), nextSeed: () => QS.has('seed') ? 'cap' + QS.get('seed') + '-' + A.seedN : null,
   advance(n, ms, norender) { if (!A.manual) { A.manual = true; } ms = ms || 1000 / 30; for (let i = 0; i < n; i++) step(ms / 1000, norender || i < n - 1); },
