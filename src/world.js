@@ -177,7 +177,7 @@ export function createWorld(renderer, T) {
         // ball on the way it is aimed, goes see-through (about a fifth stays, so you still know it is there and can hit it). seeA = camera, seeB = past the ball
         vSee = 1.0; if (seeK > 0.0) { vec2 sa = seeA.xz, sb = seeB.xz - sa; float su = clamp(dot(iPos.xz - sa, sb) / max(dot(sb, sb), 1e-3), 0.0, 1.0), sd = distance(iPos.xz, sa + sb * su), sr = abs(iSize.x) * 0.5;
           vSee = mix(1.0, mix(0.26, 1.0, smoothstep(sr * 0.9, sr * 1.15 + 0.5, sd)), seeK); }
-        vLod = iLod > 0.5 && lodR > 0.0 ? smoothstep(lodR - 6.0, lodR, distance(cameraPosition, iPos + vec3(0.0, iSize.y * 0.5, 0.0))) : 1.0; // near ones are solid trees (trees3d.js)
+        vLod = 1.0 - iLod; // near ones are solid trees (trees3d.js)
         vec4 mvPosition = viewMatrix * vec4(wp, 1.0); gl_Position = projectionMatrix * mvPosition; if (vLod <= 0.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
         #include <fog_vertex>
       }`,
@@ -500,7 +500,7 @@ export function createWorld(renderer, T) {
     const terrain = new THREE.Mesh(tg, tm); terrain.receiveShadow = true; terrain.name = 'terrain'; holeGroup.add(terrain); W.terrain = terrain;
     // -- billboards (trees, brush, reeds, tufts, far ridges): one instanced draw from the atlas
     const SOLID = []; const BB = { lod: [], pos: [], size: [], uv: [], tint: [], ph: [], top: [], n: 0, groups: {} };
-    const addBB = (slot, x, y, z, h, tint, flip) => { const S = SLOT[slot]; if (!S) return; if (BB.clear && HOUSES.some(q => Math.hypot(x - q.x, y - q.y) < BB.clear)) return; const w = h * S.aspect, so = is3D(slot) && !BB.far; BB.lod.push(so ? 1 : 0); if (so) SOLID.push({ k: slot, x, y: z, z: -y, w, h, c: tint, ph: x * 0.37 + y * 0.21 }); BB.pos.push(x, z, -y); BB.size.push(w, h); if (flip) BB.uv.push(S.u + S.w, S.v, -S.w, S.h); else BB.uv.push(S.u, S.v, S.w, S.h); BB.tint.push(tint[0], tint[1], tint[2]); BB.ph.push(x * 0.37 + y * 0.21); const tk = { oak: 'topa', oakb: flip ? 'topb' : 'topa', maple: 'topb', young: 'topb', poplar: 'topb', palm: 'toppalm', mesq: 'topmesq', shrubbox: 'shrubbox', shrubazalea: 'shrubazalea', shrubflower: 'shrubflower', shrubtexas: 'shrubtexas' }[slot], T2 = tk && SLOT[tk]; if (T2) BB.top.push(T2.u, T2.v, T2.w, T2.h); else BB.top.push(0, 0, 0, 0); BB.n++; };
+    const addBB = (slot, x, y, z, h, tint, flip) => { const S = SLOT[slot]; if (!S) return; if (BB.clear && HOUSES.some(q => Math.hypot(x - q.x, y - q.y) < BB.clear)) return; const w = h * S.aspect, so = is3D(slot) && !BB.far; BB.lod.push(0); if (so) SOLID.push({ i: BB.n, k: slot, x, y: z, z: -y, w, h, c: tint, ph: x * 0.37 + y * 0.21 }); BB.pos.push(x, z, -y); BB.size.push(w, h); if (flip) BB.uv.push(S.u + S.w, S.v, -S.w, S.h); else BB.uv.push(S.u, S.v, S.w, S.h); BB.tint.push(tint[0], tint[1], tint[2]); BB.ph.push(x * 0.37 + y * 0.21); const tk = { oak: 'topa', oakb: flip ? 'topb' : 'topa', maple: 'topb', young: 'topb', poplar: 'topb', palm: 'toppalm', mesq: 'topmesq', shrubbox: 'shrubbox', shrubazalea: 'shrubazalea', shrubflower: 'shrubflower', shrubtexas: 'shrubtexas' }[slot], T2 = tk && SLOT[tk]; if (T2) BB.top.push(T2.u, T2.v, T2.w, T2.h); else BB.top.push(0, 0, 0, 0); BB.n++; };
     const group = (k, fn) => { const n0 = BB.n; fn(); BB.groups[k] = [n0, BB.n]; };
     const tintOf = (k) => { const v = 0.96 + r() * 0.18; return k === 'mesq' ? [v * 1.0, v * 1.04, v * 0.82] : k === 'palm' ? [v, v * 1.02, v * 0.9] : [v * 0.94, v * 1.06, v * 0.86]; };
     group('trees', () => H.trees.forEach(t => { const k = t.type === 'mesq' ? 'mesq' : t.type === 'oak' && SLOT.oakb && !links && TH !== 'desert' && ((t.x * 7.3 + t.y * 3.1) % 2 + 2) % 2 < 0.8 ? 'oakb' : t.type, ht = (t.cz + t.Rz) * (k === 'palm' ? 1.0 : 1.04); addBB(k, t.x, t.y, hAt(t.x, t.y) - 0.15, ht, tintOf(k), r() < 0.5); }));
@@ -563,7 +563,7 @@ export function createWorld(renderer, T) {
     group('tuft', () => {});
     const ig = new THREE.InstancedBufferGeometry(); const pq = new THREE.PlaneGeometry(1, 1); pq.translate(0, 0.5, 0); ig.index = pq.index; ig.setAttribute('position', pq.attributes.position);
     ig.setAttribute('iPos', new THREE.InstancedBufferAttribute(new Float32Array(BB.pos), 3)); ig.setAttribute('iSize', new THREE.InstancedBufferAttribute(new Float32Array(BB.size), 2)); ig.setAttribute('iUv', new THREE.InstancedBufferAttribute(new Float32Array(BB.uv), 4)); ig.setAttribute('iTop', new THREE.InstancedBufferAttribute(new Float32Array(BB.top), 4)); ig.setAttribute('iTint', new THREE.InstancedBufferAttribute(new Float32Array(BB.tint), 3)); ig.setAttribute('iPhase', new THREE.InstancedBufferAttribute(new Float32Array(BB.ph), 1));
-    ig.setAttribute('iLod', new THREE.InstancedBufferAttribute(new Float32Array(BB.lod), 1)); T3.setHole(SOLID, holeGroup); ig.instanceCount = BB.n; const bbm = new THREE.Mesh(ig, bbMat); bbm.frustumCulled = false; holeGroup.add(bbm); W.bb = { mesh: bbm, groups: BB.groups, n: BB.n };
+    const lodA = new THREE.InstancedBufferAttribute(new Float32Array(BB.lod), 1); lodA.setUsage(THREE.DynamicDrawUsage); ig.setAttribute('iLod', lodA); T3.setHole(SOLID, holeGroup, lodA); ig.instanceCount = BB.n; const bbm = new THREE.Mesh(ig, bbMat); bbm.frustumCulled = false; holeGroup.add(bbm); W.bb = { mesh: bbm, groups: BB.groups, n: BB.n };
     // ridge hills (behind their trees)
     const hr = [], hc = [], hcol = (TH === 'desert' ? ['#a85e3c', '#b98263', '#c5a99c'] : TH === 'pines' ? ['#1f4a1a', '#2c5a2a', '#6c90a4'] : ['#2f5f22', '#3f7040', '#78a0b4']).map(c => new THREE.Color(c));
     for (let j = 0; j < rings.length; j++) for (let i = 0; i <= hn; i++) { const a = i / hn * 6.283, hgt = crest(j, a), rr2 = rings[j]; hr.push(cxh + Math.cos(a) * rr2, hgt, -(cyh + Math.sin(a) * rr2), cxh + Math.cos(a) * (rr2 - 120), -10, -(cyh + Math.sin(a) * (rr2 - 120))); hc.push(hcol[j].r, hcol[j].g, hcol[j].b, hcol[j].r * 0.8, hcol[j].g * 0.8, hcol[j].b * 0.8); }
@@ -820,7 +820,7 @@ export function createWorld(renderer, T) {
   W.update = (dt, cam, wind) => {
     if (W.bay) W.bay.update(W.t);
     W.t += dt; bbU.time.value = W.t; if (wind) { const wl = Math.hypot(wind.x, wind.y) || 1; bbU.wind.value.set(wind.x / wl, -wind.y / wl, wind.mph != null ? wind.mph : (wind.speed || 0) * 2.237); } // trees sway with the hole's wind if (W.fan) W.fan.rotation.z -= dt * 2.2; if (W.jack) W.jack.rotation.z = Math.sin(W.t * 1.3) * 0.26; if (W.water) W.water.material.uniforms.time.value = W.t; if (W.sea) W.sea.material.uniforms.time.value = W.t;
-    sky.position.copy(cam.position); T3.update(cam);
+    sky.position.copy(cam.position); T3.update(cam, dt);
     // shadow box follows the camera's focus
     if (W.focus) { sun.target.position.copy(W.focus); sun.position.copy(W.focus).addScaledVector(SUN3, 150); }
     if (W.flagPull != null && W.flagG && W.flagG.visible) { W.flagPull += dt; const u = Math.min(1, W.flagPull / 0.55), e = 1 - Math.pow(1 - u, 3), a = u < 0.45 ? 1 : 1 - (u - 0.45) / 0.55;

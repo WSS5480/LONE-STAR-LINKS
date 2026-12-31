@@ -1,6 +1,6 @@
 // REAL TREES (Dec 31 2026, Steve's picture of another game's pine: "Look at these trees. So real. Ours are not."). Every tree near the camera is a solid one:
 // a tapered trunk with bark, forked branches and a few hundred leaf sprays set round them, lit by the hole's sun (bright side, shaded side, light coming
-// through the leaves, dark inside). Farther out the photo cut-outs carry on; the two cross over in a fine dither (lodR in both shaders), so there is no pop.
+// through the leaves, dark inside). Farther out the photo cut-outs carry on; each tree fades from one to the other in a third of a second, so there is no pop.
 // Looks only: the ball still meets the same trunk and crown shapes in golf.js. Leaf art: tools/bake-leaves.js. Shapes, art and code are ours.
 import * as THREE from './three.module.min.js';
 const rnd = s => () => { s |= 0; s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
@@ -67,20 +67,20 @@ const KIND = { oak: ['oak', 0], oakb: ['oak', 1], maple: ['tall', 0], young: ['t
 export const is3D = slot => !!KIND[slot];
 
 export function createTrees3D(bbU, SUN3) {
-  let M = null, list = [], group = null, mat = null, last = null, q = 0; const MAXN = [70, 36, 0, 0], RAD = [72, 46, 0, 0], T3 = { lod: bbU.lodR };
+  let M = null, list = [], group = null, mat = null, last = null, q = 0, live = new Set(), lodA = null, busy = false; const MAXN = [70, 36, 0, 0], RAD = [72, 46, 0, 0], T3 = { lod: bbU.lodR };
   const L = new THREE.TextureLoader(), load = (u, rep) => { const t = L.load(u, () => { T3.ready = (T3.ready || 0) + 1; last = null; }); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; if (rep) t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; };
   function init() { M = MODELS(); const leaves = load('art/trees/leaves.webp'), bark = load('art/trees/treebark.webp', true);
     mat = new THREE.ShaderMaterial({ uniforms: Object.assign({}, bbU, { leaves: { value: leaves }, bark: { value: bark }, sunDir: { value: SUN3 } }), fog: true, side: THREE.DoubleSide,
-      vertexShader: `attribute vec3 aCol; attribute float aLeaf; attribute vec4 iAt, iSc; attribute vec3 iTint;
+      vertexShader: `attribute vec3 aCol; attribute float aLeaf; attribute vec4 iAt, iSc, iTint;
         uniform float time, seeK, lodR; uniform vec3 wind, seeA, seeB; varying vec2 vUv; varying vec3 vC, vN, vW; varying float vLeaf, vFade, vSee;
         #include <fog_pars_vertex>
         void main(){ float c = cos(iAt.w), s = sin(iAt.w); vec3 p = position * iSc.xyx; p = vec3(p.x * c + p.z * s, p.y, -p.x * s + p.z * c); vec3 nn = normal / iSc.xyx; vN = normalize(vec3(nn.x * c + nn.z * s, nn.y, -nn.x * s + nn.z * c));
           // the same wind as the cut-outs (whole tree leans and rocks), plus the outer sprays nodding on their own
           float H = iSc.z, h = clamp(p.y / H, 0.0, 1.2), ph = iSc.w, ws = wind.z, gust = 0.55 + 0.45 * sin(time * 0.37 + ph * 0.7) * sin(time * 0.23 + ph * 1.3), hh = h * h * H; vec3 dw = vec3(wind.x, 0.0, wind.y);
           p += dw * hh * (0.0025 * ws + 0.0022 * ws * gust * (0.6 + 0.4 * sin(time * (1.3 + ws * 0.04) + ph))); p.xz += vec2(-dw.z, dw.x) * hh * (0.003 + 0.0008 * ws) * sin(time * (1.7 + ws * 0.05) + ph * 2.1);
-          p += aLeaf * h * (0.012 + 0.0045 * ws) * vec3(sin(time * 2.3 + position.x * 2.1 + position.y * 1.7 + ph), sin(time * 2.9 + position.z * 2.3 + ph) * 0.8, cos(time * 2.1 + position.z * 1.9 + position.y + ph));
-          vec3 w = iAt.xyz + p; vW = w; vUv = uv; vLeaf = aLeaf; vC = aCol * mix(vec3(1.0), iTint, aLeaf);
-          float d = distance(cameraPosition, iAt.xyz + vec3(0.0, H * 0.5, 0.0)); vFade = 1.0 - smoothstep(lodR - 6.0, lodR, d); vFade = min(vFade, mix(1.0, smoothstep(0.9, 2.4, distance(cameraPosition, w)), aLeaf));
+          p += aLeaf * h * (0.008 + 0.0028 * ws) * vec3(sin(time * 2.3 + position.x * 2.1 + position.y * 1.7 + ph), sin(time * 2.9 + position.z * 2.3 + ph) * 0.8, cos(time * 2.1 + position.z * 1.9 + position.y + ph));
+          vec3 w = iAt.xyz + p; vW = w; vUv = uv; vLeaf = aLeaf; vC = aCol * mix(vec3(1.0), iTint.xyz, aLeaf);
+          vFade = iTint.w; vFade = min(vFade, mix(1.0, smoothstep(0.9, 2.4, distance(cameraPosition, w)), aLeaf));
           vSee = 1.0; if (seeK > 0.0) { vec2 sa = seeA.xz, sb = seeB.xz - sa; float su = clamp(dot(iAt.xz - sa, sb) / max(dot(sb, sb), 1e-3), 0.0, 1.0), sd = distance(iAt.xz, sa + sb * su), sr = iSc.x * MODW; vSee = mix(1.0, mix(0.24, 1.0, smoothstep(sr * 0.9, sr * 1.15 + 0.5, sd)), seeK); }
           vec4 mvPosition = viewMatrix * vec4(w, 1.0); gl_Position = projectionMatrix * mvPosition;
           #include <fog_vertex>
@@ -104,21 +104,25 @@ export function createTrees3D(bbU, SUN3) {
           #include <colorspace_fragment>
         }`.replace(/\n {8}/g, '\n') });
     mat.vertexShader = mat.vertexShader.replace('MODW', '5.0'); mat.alphaToCoverage = true; }
-  T3.setHole = (trees, holeGroup) => { list = trees; last = null; bbU.lodR.value = 0; if (group && group.parent) group.parent.remove(group); group = null; if (!trees.length) return; if (!M) init();
-    group = new THREE.Group(); T3.meshes = {}; const cap = MAXN[0]; Object.keys(M).forEach(k => { if (!trees.some(t => KIND[t.k][0] === k)) return; T3.meshes[k] = M[k].map(m => { const g = new THREE.InstancedBufferGeometry(); g.index = m.g.index; Object.keys(m.g.attributes).forEach(a => g.setAttribute(a, m.g.attributes[a])); [['iAt', 4], ['iSc', 4], ['iTint', 3]].forEach(([n, z]) => { const at = new THREE.InstancedBufferAttribute(new Float32Array(cap * z), z); at.setUsage(THREE.DynamicDrawUsage); g.setAttribute(n, at); }); g.instanceCount = 0; const me = new THREE.Mesh(g, mat); me.frustumCulled = false; me.userData = m; group.add(me); return me; }); }); holeGroup.add(group); };
+  T3.setHole = (trees, holeGroup, lodAttr) => { list = trees; lodA = lodAttr; live = new Set(); busy = false; last = null; if (group && group.parent) group.parent.remove(group); group = null; if (!trees.length) return; if (!M) init();
+    group = new THREE.Group(); T3.meshes = {}; const cap = MAXN[0] * 2; Object.keys(M).forEach(k => { if (!trees.some(t => KIND[t.k][0] === k)) return; T3.meshes[k] = M[k].map(m => { const g = new THREE.InstancedBufferGeometry(); g.index = m.g.index; Object.keys(m.g.attributes).forEach(a => g.setAttribute(a, m.g.attributes[a])); [['iAt', 4], ['iSc', 4], ['iTint', 4]].forEach(([n, z]) => { const at = new THREE.InstancedBufferAttribute(new Float32Array(cap * z), z); at.setUsage(THREE.DynamicDrawUsage); g.setAttribute(n, at); }); g.instanceCount = 0; const me = new THREE.Mesh(g, mat); me.frustumCulled = false; me.userData = m; group.add(me); return me; }); }); holeGroup.add(group); };
   T3.quality = v => { q = v; last = null; };
-  T3.update = cam => { if (!group || (T3.ready || 0) < 2) return; const p = cam.position; if (last && last.distanceToSquared(p) < 9) return; last = p.clone(); const N = MAXN[Math.min(3, q)]; let R = RAD[Math.min(3, q)];
-    if (!N) { bbU.lodR.value = 0; group.visible = false; return; } group.visible = true; const near = []; for (const t of list) { const dx = t.x - p.x, dy = t.y + t.h * 0.5 - p.y, dz = t.z - p.z, d2 = dx * dx + dy * dy + dz * dz; if (d2 < (R + 4) * (R + 4)) near.push([d2, t]); }
-    if (near.length > N) { near.sort((a, b) => a[0] - b[0]); near.length = N; R = Math.max(14, Math.min(R, Math.sqrt(near[N - 1][0]) - 4)); } bbU.lodR.value = R; T3.count = near.length; T3.tris = near.reduce((a, [, t]) => a + M[KIND[t.k][0]][KIND[t.k][1]].tris, 0);
-    const cnt = new Map(); Object.values(T3.meshes).forEach(a => a.forEach(m => cnt.set(m, 0)));
-    near.forEach(([, t]) => { const m = T3.meshes[KIND[t.k][0]][KIND[t.k][1]], i = cnt.get(m), g = m.geometry.attributes, md = m.userData; cnt.set(m, i + 1); g.iAt.setXYZW(i, t.x, t.y, t.z, (t.x * 1.7 + t.z * 2.9) % 6.283); g.iSc.setXYZW(i, t.w / md.w, t.h / md.h, t.h, t.ph); g.iTint.setXYZ(i, t.c[0], t.c[1], t.c[2]); });
-    cnt.forEach((n, m) => { m.geometry.instanceCount = n; m.visible = n > 0; ['iAt', 'iSc', 'iTint'].forEach(a => { m.geometry.attributes[a].needsUpdate = true; }); }); };
+  // Dec 31 2026 (Steve: "The trees flicker."): a tree is all solid or all picture. Before, the switch was a band of distance, and in dense woods 15-20 trees
+  // stood in that band for good, half and half in dots that crawled when they swayed. Now t.f (0 picture .. 1 solid) runs in time, about a third of a second, and only when a tree changes sides.
+  T3.update = (cam, dt) => { if (!group || (T3.ready || 0) < 2) return; const p = cam.position, moved = last ? last.distanceTo(p) : 1e9;
+    if (moved > 3) { const N = MAXN[Math.min(3, q)], R = RAD[Math.min(3, q)], near = []; last = p.clone();
+      if (N) for (const t of list) { const dx = t.x - p.x, dy = t.y + t.h * 0.5 - p.y, dz = t.z - p.z, d = Math.sqrt(dx * dx + dy * dy + dz * dz) - (t.want ? 5 : 0); /* one that is solid stays solid a little longer */ if (d < R) near.push([d, t]); }
+      if (near.length > N) { near.sort((a, b) => a[0] - b[0]); near.length = N; } for (const t of live) t.want = 0; near.forEach(([, t]) => { t.want = 1; live.add(t); }); if (moved > 12) for (const t of live) t.f = t.want; /* a cut to another view: no fade */ busy = true; T3.count = near.length; }
+    if (!busy) return; busy = false; const cnt = new Map(), st = Math.min(0.1, dt || 0) * 3.2; Object.values(T3.meshes).forEach(a => a.forEach(m => cnt.set(m, 0))); T3.tris = 0;
+    for (const t of live) { const f0 = t.f || 0; t.f = t.want ? Math.min(1, f0 + st) : Math.max(0, f0 - st); if (t.f !== t.want) busy = true; lodA.array[t.i] = t.f; if (t.f <= 0) { if (!t.want) live.delete(t); continue; }
+      const m = T3.meshes[KIND[t.k][0]][KIND[t.k][1]], i = cnt.get(m), g = m.geometry.attributes, md = m.userData; if (i >= g.iAt.count) { lodA.array[t.i] = 0; continue; } cnt.set(m, i + 1); T3.tris += md.tris; g.iAt.setXYZW(i, t.x, t.y, t.z, (t.x * 1.7 + t.z * 2.9) % 6.283); g.iSc.setXYZW(i, t.w / md.w, t.h / md.h, t.h, t.ph); g.iTint.setXYZW(i, t.c[0], t.c[1], t.c[2], t.f); }
+    lodA.needsUpdate = true; T3.fading = busy; cnt.forEach((n, m) => { m.geometry.instanceCount = n; m.visible = n > 0; ['iAt', 'iSc', 'iTint'].forEach(a => { m.geometry.attributes[a].needsUpdate = true; }); }); };
   return T3;
 }
 
 // for tools/bake-trees.js only: a picture of one model, seen from the side or from above, as a PNG data URL (twice the size it will be used at)
 export async function bakeCutout(slot, top) { const [k, i] = KIND[slot], m = MODELS()[k][i], uni = THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { time: { value: 0 }, wind: { value: new THREE.Vector3(1, 0, 0) }, seeA: { value: new THREE.Vector3() }, seeB: { value: new THREE.Vector3() }, seeK: { value: 0 }, seeMS: { value: 0 }, lodR: { value: 1e6 }, lit: { value: new THREE.Color(1, 1, 1) } }]);
-  const sun = new THREE.Vector3(-0.55, 0.62, 0.62).normalize(), T = createTrees3D(uni, sun), sc = new THREE.Group(); T.setHole([{ k: slot, x: 0, y: 0, z: 0, w: m.w, h: m.h, c: [1, 1, 1], ph: 0 }], sc); while ((T.ready || 0) < 2) await new Promise(r => setTimeout(r, 50));
+  const sun = new THREE.Vector3(-0.55, 0.62, 0.62).normalize(), T = createTrees3D(uni, sun), sc = new THREE.Group(); T.setHole([{ i: 0, k: slot, x: 0, y: 0, z: 0, w: m.w, h: m.h, c: [1, 1, 1], ph: 0 }], sc, { array: [0] }); while ((T.ready || 0) < 2) await new Promise(r => setTimeout(r, 50));
   const W = m.w, Hh = top ? m.w : m.h, sx = Math.round(1536 * W / Math.max(W, Hh)), sy = Math.round(1536 * Hh / Math.max(W, Hh)), R = new THREE.WebGLRenderer({ alpha: true, antialias: false, preserveDrawingBuffer: true }); R.setSize(sx, sy, false); R.setClearColor(0, 0); R.outputColorSpace = THREE.SRGBColorSpace; R.toneMapping = THREE.NoToneMapping;
   const cam = new THREE.OrthographicCamera(-W / 2, W / 2, top ? W / 2 : m.h, top ? -W / 2 : 0, 1, 400); if (top) { cam.position.set(0, 100, 0); cam.up.set(0, 0, -1); cam.lookAt(0, 0, 0); } else { cam.position.set(0, 0, 60); } cam.updateMatrixWorld(); uni.lodR.value = 1e6;
-  const me = T.meshes[k][i]; me.material.defines = { BAKE: 1 }; me.material.alphaToCoverage = false; me.material.needsUpdate = true; T.update(cam); const a = me.geometry.attributes; a.iAt.setXYZW(0, 0, 0, 0, 0); a.iSc.setXYZW(0, 1, 1, m.h, 0); a.iTint.setXYZ(0, 1, 1, 1); me.geometry.instanceCount = 1; me.visible = true; ['iAt', 'iSc', 'iTint'].forEach(n => { a[n].needsUpdate = true; }); uni.lodR.value = 1e6; const S = new THREE.Scene(); S.add(sc); sc.visible = true; sc.children.forEach(g => { g.visible = true; }); me.material.uniforms.lodR.value = 1e6; R.render(S, cam); return R.domElement.toDataURL('image/png'); }
+  const me = T.meshes[k][i]; me.material.defines = { BAKE: 1 }; me.material.alphaToCoverage = false; me.material.needsUpdate = true; T.update(cam); const a = me.geometry.attributes; a.iAt.setXYZW(0, 0, 0, 0, 0); a.iSc.setXYZW(0, 1, 1, m.h, 0); a.iTint.setXYZW(0, 1, 1, 1, 1); me.geometry.instanceCount = 1; me.visible = true; ['iAt', 'iSc', 'iTint'].forEach(n => { a[n].needsUpdate = true; }); uni.lodR.value = 1e6; const S = new THREE.Scene(); S.add(sc); sc.visible = true; sc.children.forEach(g => { g.visible = true; }); me.material.uniforms.lodR.value = 1e6; R.render(S, cam); return R.domElement.toDataURL('image/png'); }

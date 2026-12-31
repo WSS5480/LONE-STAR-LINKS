@@ -1877,7 +1877,11 @@
       var dPin = H.kind === 'putt' ? puttRemain(H, start.x, start.y) : Math.hypot(H.pin.x - start.x, H.pin.y - start.y), sc = H.kind === 'putt' ? puttScaleP(dPin) : puttScale(dPin);
       var target = sc * Math.min(power, 1.08) * (1 + noiseP * 0.15), sp0;
       if (H.kind === 'putt') { var sl = surfaceAt(H, start.x, start.y); sp0 = target > 0.02 ? Math.sqrt(2 * G * (5 / 7) * (PSURF.green.roll * target + (sl === 'sand' ? PSURF.sand.roll * Math.min(target * 0.1, 0.22) : 0))) + 0.02 : 0; } // the stroke rolls `target` on the putting surface; from sand it has to plough out first (a firm stroke escapes, a soft one stays)
-      else { var ps0 = surfaceAt(H, start.x, start.y), mu0 = ((H.surfT && H.surfT[ps0]) || SURF[ps0] || SURF.green).roll; sp0 = target > 0.02 ? Math.sqrt(2 * mu0 * G * (5 / 7) * target) + 0.02 : 0; } // = puttSpeed on this hole's turf
+      else { var ps0 = surfaceAt(H, start.x, start.y), muOf = function (k) { return ((H.surfT && H.surfT[k]) || SURF[k] || SURF.green).roll; }, mu0 = muOf(ps0);
+        // Dec 31 2026 (Steve's picture, "How is this put made?"): from the fringe or longer grass the pace used to be set as if the whole putt ran on that slower
+        // turf, so the ball came onto the green about twice as hot. Now it is the pace that rolls `target` over the turf that is really on the way.
+        if (ps0 !== 'green' && target > 0.02) { var pdir = aim + path * 0.025, mSum = 0, mN = Math.max(1, Math.ceil(target / 0.1)), onG = false; for (var mi = 0; mi < mN; mi++) { var mq = (mi + 0.5) / mN * target, mk = onG ? 'green' : surfaceAt(H, start.x + Math.sin(pdir) * mq, start.y + Math.cos(pdir) * mq); if (mk === 'green') onG = true; mSum += mk === 'fringe' || mk === 'green' || mk === ps0 ? muOf(mk) : mu0; } mu0 = mSum / mN; }
+        sp0 = target > 0.02 ? Math.sqrt(2 * mu0 * G * (5 / 7) * target) + 0.02 : 0; } // = puttSpeed on this hole's turf
       var dir = aim + path * 0.025 + noiseA * 0.03;
       v = [Math.sin(dir) * sp0, Math.cos(dir) * sp0, 0]; mode = 'roll';
       ev.push({ t: 0, type: 'launch', x: p[0], y: p[1], z: p[2], putt: true, speed: sp0 });
@@ -2221,10 +2225,12 @@
     cand.slice(0, o.top || 4).forEach(function (c) { for (var d2 = -step / 2; d2 <= step / 2 + 1e-9; d2 += step / 4) for (var p2 = -pst / 2; p2 <= pst / 2 + 1e-9; p2 += pst / 4) tryE(c.aim + d2, c.power + p2); });
     return best;
   }
+  // how far a putt from (x, y) must be hit, in flat metres, to finish about `past` beyond the cup: the distance plus what the slope takes or gives (full swings' greens)
+  function puttNeed(H, x, y, past) { var d = Math.hypot(H.pin.x - x, H.pin.y - y); if (H.kind === 'putt') return d + past; var mu = ((H.surfT && H.surfT.green) || SURF.green).roll, dz = heightAt(H, H.pin.x, H.pin.y) - heightAt(H, x, y); return Math.max(d * 0.35, d + past + clamp(0.55 * dz / mu, -0.6 * d, d)); }
   // aim assist for putts: the start line that holes the putt at a good pace (rolling ~0.45 m past on the flat), break included
   function puttLine(s, p) {
     p = p == null ? s.turn : p; var b = s.balls[p], H = holeOf(s), d = Math.hypot(H.pin.x - b.x, H.pin.y - b.y);
-    var sc = H.kind === 'putt' ? puttScaleP(puttRemain(H, b.x, b.y)) : puttScale(d), pw = Math.min(1, (d + 0.45) / sc), base = Math.atan2(H.pin.x - b.x, H.pin.y - b.y), best = null;
+    var sc = H.kind === 'putt' ? puttScaleP(puttRemain(H, b.x, b.y)) : puttScale(d), pw = Math.min(1, puttNeed(H, b.x, b.y, 0.45) / sc), base = Math.atan2(H.pin.x - b.x, H.pin.y - b.y), best = null;
     for (var da = -0.3; da <= 0.3001; da += 0.004) { var r = simulate(H, { x: b.x, y: b.y, lie: b.lie }, { club: 'PT', aim: base + da, power: pw }, [0, 0], null, { coarse: true }), q;
       if (r.out === 'cup') q = Math.abs(da) * 0.001; else { var S = r.samples, m = 9; for (var i = 0; i < S.length; i += 3) m = Math.min(m, Math.hypot(S[i] - H.pin.x, S[i + 1] - H.pin.y)); q = 1 + m; }
       if (!best || q < best.q) best = { q: q, aim: base + da, power: pw }; }
@@ -2259,7 +2265,7 @@
   function standings(s) { return totals(s).sort(function (a, b) { return (a.toPar - b.toPar) || (b.style - a.style) || (a.p - b.p); }); }
 
   return {
-    YD: YD, FT: FT, SPINS: SPINS, PUTT: PUTT, PCOURSES: PCOURSES, pcourseKey: pcourseKey, prep: pgrid, puttWaterField: puttWaterField, puttRemain: puttRemain, puttScaleP: puttScaleP, puttTarget: puttTarget, planPutt: planPutt, puttLine: puttLine, CUP_R: CUP_R, BALL_R: BALL_R, DT: DT, SAMPLE: SAMPLE, CLUBS: CLUBS, CLUB: CLUB, TYPES: TYPES, LIES: LIES, SURF: SURF, COURSE: COURSE, TREE: TREE, COLORS: COLORS,
+    YD: YD, FT: FT, SPINS: SPINS, PUTT: PUTT, PCOURSES: PCOURSES, pcourseKey: pcourseKey, prep: pgrid, puttWaterField: puttWaterField, puttRemain: puttRemain, puttScaleP: puttScaleP, puttTarget: puttTarget, puttNeed: puttNeed, planPutt: planPutt, puttLine: puttLine, CUP_R: CUP_R, BALL_R: BALL_R, DT: DT, SAMPLE: SAMPLE, CLUBS: CLUBS, CLUB: CLUB, TYPES: TYPES, LIES: LIES, SURF: SURF, COURSE: COURSE, TREE: TREE, COLORS: COLORS,
     hole: hole, holeOf: holeOf, playE: playE, heightAt: heightAt, normalAt: normalAt, gradAt: gradAt, surfaceAt: surfaceAt, waterQ: waterQ, corr: corr,
     MCOURSES: MCOURSES, mcourseKey: mcourseKey, lieName: lieName, bunkersOf: bunkersOf, bunkerAt: bunkerAt, MSURF: MSURF, LSURF: LSURF, DSURF: DSURF, segInfo: segInfo,
     simulate: simulate, flatCarry: flatCarry, zoneShot: zoneShot, angleShot: angleShot, backAngle: backAngle, fwdAngle: fwdAngle, zoneOf: zoneOf, backZone: backZone, fwdZone: fwdZone, ZONE_DEG: ZONE_DEG, ZONE_DEG_PUTT: ZONE_DEG_PUTT, clubSpeeds: clubSpeeds, puttScale: puttScale, puttSpeed: puttSpeed, pathShape: pathShape, windFor: windFor,

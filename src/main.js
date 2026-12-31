@@ -369,7 +369,8 @@ function refreshAim(force) {
   if (putt) {
     const sc = puttSc(), dr = H().kind === 'putt' ? G.puttRemain(H(), b.x, b.y) : d; world.showShape(null);
     // the line with break: where this aim goes at a sensible pace (finishing ~0.4 m past the cup on the flat)
-    const pp = G.predict(s, { club: 'PT', aim: A.aim, power: Math.min(1, (Math.min(dr, d + 6) + 0.4) / sc), path: 0 }); AP.putt(pp.samples);
+    // if that pace would spin off the edge of the cup, show a softer one that drops (the line used to jump sideways out of the hole)
+    const at = past => G.predict(s, { club: 'PT', aim: A.aim, power: Math.min(1, (H().kind === 'putt' ? Math.min(dr, d + 6) + past : G.puttNeed(H(), b.x, b.y, past)) / sc), path: 0 }); let pp = at(0.4); if (pp.out !== 'cup' && (pp.events || []).some(e => e.type === 'lipout')) for (const past of [0.2, 0.05, 0.6]) { const q = at(past); if (q.out === 'cup') { pp = q; break; } } AP.putt(pp.samples);
     U.setClub('PT', Math.round(sc * G.FT), 'normal');
     const h = H(); let lat = 0; const ca = Math.cos(A.aim), sa = Math.sin(A.aim); for (let k = 1; k <= 6; k++) { const t = Math.min(d, 12) * k / 6, gr = G.gradAt(h, b.x + sa * t, b.y + ca * t); lat += gr[0] * ca - gr[1] * sa; }
     U.setHud(s, { putt: true, elev: G.heightAt(h, h.pin.x, h.pin.y) - b.z, brk: Math.abs(lat / 6) < 0.004 ? 'Straight' : lat > 0 ? 'Breaks left' : 'Breaks right' });
