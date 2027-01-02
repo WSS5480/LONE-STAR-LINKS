@@ -439,12 +439,14 @@ export function createLobby(o) {
     busy('Connecting…');
     const n = ensureNet(); n.connect().then(() => { if (n === L.net) then(); }, () => { if (n === L.net) offScreen("Couldn't reach the game server. It may be starting up — try again in a minute.", () => connect(then)); });
   }
-  // catch-up for anytime games: the shots played on this hole since this phone last looked (max 8), as a replay
+  // catch-up: the shots played on this hole since this phone last looked, as a replay (max 8; live, where the clock is running: 2, Jan 2 2027)
+  // a shot counts as seen only once the screen has been drawing for a moment: one that came in while the app was in the background is shown later (Jan 2 2027)
+  const shown = (code, n) => requestAnimationFrame(() => setTimeout(() => { if (!document.hidden) setSeen(code, n); }, 1200));
   function catchup(m) {
     try {
       const g = entry(m.room.code), st = m.state, n = st.shotNo;
-      if (!g || g.seen == null || g.seen >= n || m.room.mode !== 'anytime' || st.over) return null;
-      let s = G.replay(m.o, st.log.slice(0, Math.max(g.seen, n - 8))).state, start = null; const msgs = [];
+      if (!g || g.seen == null || g.seen >= n || st.over) return null;
+      let s = G.replay(m.o, st.log.slice(0, Math.max(g.seen, n - (m.room.mode === 'live' ? 2 : 8)))).state, start = null; const msgs = [];
       for (let i = s.shotNo; i < n; i++) { const r = G.applyShot(s, st.log[i]); if (s.h === st.h) { if (!start) start = s; msgs.push({ from: st.log[i].p, input: st.log[i], n: i, state: r.state, replay: true }); } s = r.state; }
       if (!msgs.length) return null; msgs[msgs.length - 1].state = st; return { start, msgs };
     } catch (e) { return null; }
@@ -452,11 +454,11 @@ export function createLobby(o) {
   function bind(net) {
     net.onRoom(r => { if (!r || r.code !== net.info.code) return; const was = L.last; L.room = L.last = r; r.rx = Date.now(); newLooks(r); if (!L.inMatch || r.phase === 'play') roomNews(was, r); if (r.title) upsert(r.code, null, { title: r.title }); if (L.stage === 'lobby' && r.phase === 'lobby') lobbyScreen(); if (L.wagerEl && L.wagerEl.isConnected && L.wagerBack) wagerScreen(L.wagerBack); if (L.inMatch) banner(); clock(); });
     net.onStart(m => { remember(); setSeen(m.room.code, 0); L.room = m.room; newLooks(m.room); L.inMatch = true; L.stage = 'match'; o.start(m, net, false, null); });
-    net.onSync(m => { remember(); if (m.room.phase === 'lobby') return; const was = L.inMatch, cu = was ? null : catchup(m); setSeen(m.room.code, m.state.shotNo); L.room = m.room; newLooks(m.room); L.inMatch = true; L.stage = 'match'; o.start(m, net, was, cu); });
+    net.onSync(m => { remember(); if (m.room.phase === 'lobby') return; const was = L.inMatch, cu = was ? null : catchup(m); shown(m.room.code, m.state.shotNo); L.room = m.room; newLooks(m.room); L.inMatch = true; L.stage = 'match'; o.start(m, net, was, cu); });
     net.onError(e => { if (e.code === 'replaced' && L.inMatch) { exit(); o.home(); myGames('This game was opened on another screen'); } });
     net.onStatus(s => { clearTimeout(L.offT); const off = s === 'reconnecting' && L.inMatch; status(off ? 'Reconnecting…' : null);
       if (off) L.offT = setTimeout(() => { if (L.inMatch && !net.online) { status('Weak signal · tap to retry'); if (pill) { pill.style.pointerEvents = 'auto'; pill.onclick = () => { pill.textContent = 'Trying…'; net.hurry(); setTimeout(() => { if (pill && !net.online) pill.textContent = 'Weak signal · tap to retry'; }, 3000); }; } } }, 9000); });
-    net.onShot(m => { if (net.info.code) setSeen(net.info.code, m.n + 1); });
+    net.onShot(m => { if (net.info.code) shown(net.info.code, m.n + 1); });
     // PLAY AGAIN (Dec 19 2026, Steve: "Play again is not recreating"): this lobby is a rematch (same course), or another player started one
     net.onRematch(m => { if (m.t === 'rematchInfo') { if (m.opts && m.opts.course) setCourse(net.info.code, m.opts.course); return; }
       upsert(m.code, m.token, { title: m.title }); if (L.stage === 'lobby' || L.stage === 'rematch') return; rematchOffer(m); });

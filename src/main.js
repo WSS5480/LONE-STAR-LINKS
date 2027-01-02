@@ -79,7 +79,8 @@ const haptic = ms => { try { navigator.vibrate && navigator.vibrate(ms); } catch
 const nextSeed = () => QS.has('seed') ? 'cap' + QS.get('seed') + '-' + (A.seedN++) : Math.random().toString(36).slice(2, 10);
 function H() { return G.holeOf(A.s); }
 function ballPos(p) { const b = A.s.balls[p == null ? A.s.turn : p], h = H(); return { x: b.x, y: b.y, z: G.heightAt(h, b.x, b.y) }; }
-const groundPx = () => (A.s && H().kind === 'putt') ? 4.2 : 3.6; // on-the-ground minimum ball radius in px (phone readable; main course 3.0 -> 3.6 in round 12b so it reads as a white dot by the club)
+const scrK = () => clamp(Math.min(innerWidth, innerHeight) / 390, 1, 1.5), rollK = d => 1 + 0.25 * clamp((d - 0.6) / 1.5, 0, 1); // Jan 2 2027 (Steve, unfolded phone: "My last hit. Didn't see anything"): the ball is sized to the screen, and a rolling putt is drawn a little bigger until it is near the cup
+const groundPx = () => ((A.s && H().kind === 'putt') ? 4.2 : 3.6) * scrK(); // on-the-ground minimum ball radius in px (phone readable; main course 3.0 -> 3.6 in round 12b so it reads as a white dot by the club)
 function aimDir(a) { return new THREE.Vector3(Math.sin(a), 0, -Math.cos(a)); }
 
 // ------------------------------------------------------------------ flow
@@ -847,7 +848,7 @@ function playback(dt) {
   const f = Math.min(pb.t * 60, pb.n - 1), i = Math.floor(f), k = f - i, j = Math.min(i + 1, pb.n - 1);
   const x = lerp(S[i * 3], S[j * 3], k), y = lerp(S[i * 3 + 1], S[j * 3 + 1], k), z = lerp(S[i * 3 + 2], S[j * 3 + 2], k);
   world.setBall(x, y, z, camera, A.s.players[res.player].color === '#ffffff' ? '#ffffff' : A.s.players[res.player].color);
-  const flying = pb.landT == null || pb.t < pb.landT; world.ballPx = flying && A.inp.club !== 'PT' ? 3.4 : groundPx(); world.setGlow(flying && A.inp.club !== 'PT' ? 0.55 * sstep(9, 30, camera.position.distanceTo(world.ball.position)) : 0); /* round 12: the flight glow only once the ball is away from the camera (no white blob on a splash) */ world.trailPush(A.inp.club !== 'PT' && flying && pb.t > 0.02); if (!flying && world.trailPts.length) world.trailPts.shift();
+  const flying = pb.landT == null || pb.t < pb.landT; world.ballPx = flying && A.inp.club !== 'PT' ? 3.4 * scrK() : groundPx() * (A.inp.club === 'PT' ? 1 + (rollK(Math.hypot(H().pin.x - x, H().pin.y - y)) - 1) * Math.min(1, pb.t * 3) : 1); world.setGlow(flying && A.inp.club !== 'PT' ? 0.55 * sstep(9, 30, camera.position.distanceTo(world.ball.position)) : 0); /* round 12: the flight glow only once the ball is away from the camera (no white blob on a splash) */ world.trailPush(A.inp.club !== 'PT' && flying && pb.t > 0.02); if (!flying && world.trailPts.length) world.trailPts.shift();
   // events
   while (pb.ei < sim.events.length && sim.events[pb.ei].t <= pb.t) onEvent(sim.events[pb.ei++]);
   flagTick(pb);
@@ -936,7 +937,7 @@ function flightCam(x, y, z, dt) {
   else { cam.tLook.copy(bp); cam.kl = 9; const dd = cam.pos.distanceTo(bp); if (dd > 30 && pb.landT != null && pb.t > pb.landT) { cam.tPos.lerp(bp.clone().add(new THREE.Vector3(0, 5, 0)), 0.01); } }
 }
 function settle() {
-  const r = A.res, sim = r.sim; A.mode = 'settle'; world.setGlow(0); world.ballPx = groundPx(); A.settleT = 0; A.slow = 1; world.ballSink = H().kind !== 'putt' && sim.rest.lie === 'plugged' && r.out === 'ok' ? 0.026 : 0;
+  const r = A.res, sim = r.sim; A.mode = 'settle'; world.setGlow(0); world.ballPx = groundPx() * (r.club === 'PT' ? rollK(r.endD) : 1); A.settleT = 0; A.slow = 1; world.ballSink = H().kind !== 'putt' && sim.rest.lie === 'plugged' && r.out === 'ok' ? 0.026 : 0;
   ev('rest');
   // announcer + the numbers
   const sub = [];
@@ -1083,7 +1084,15 @@ function gameLog() {
 }
 // a sync that came in mid-swing or mid-flight: take it only if it is not older than where this phone already is (Dec 25 2026: an older one
 // used to undo the shot just played, and it had to be hit again)
-function takeSync() { const O = A.online, s = O && O.sync; if (!s) return false; O.sync = null; if (A.s && s.seed === A.s.seed && s.shotNo < A.s.shotNo) return false; A.s = s; return true; }
+function takeSync() { const O = A.online, s = O && O.sync; if (!s) return false; O.sync = null; if (A.s && s.seed === A.s.seed && s.shotNo < A.s.shotNo) return false; const cu = unseen(s); if (cu) { A.s = cu.start; O.q = cu.msgs.concat(O.q.filter(m => m.n >= s.shotNo)); } else A.s = s; return true; }
+// Jan 2 2027 (Steve: "My last hit. Didn't see anything"): he left the app in a live game, the clock hit his drive, and he came back to a ball that had
+// moved with no word of it. The shots this phone never showed (this hole, the last two) are played first, and his own says why.
+function unseen(st) {
+  try { let s = A.s; if (!s || s.seed !== st.seed || st.over || s.over || st.shotNo <= s.shotNo) return null; let msgs = [];
+    for (let i = s.shotNo; i < st.shotNo; i++) { const r = G.applyShot(s, st.log[i]); if (s.h === st.h) msgs.push({ from: st.log[i].p, input: st.log[i], n: i, state: r.state, replay: true, was: s }); s = r.state; }
+    msgs = msgs.slice(-2); if (!msgs.length) return null; msgs[msgs.length - 1].state = st; return { start: msgs[0].was, msgs };
+  } catch (e) { return null; }
+}
 function onlineStart(m, net, resync, cu) {
   if (!A.online || A.online.net !== net) { A.online = { net, q: [], sync: null }; if (!net._golf) { net._golf = true; net.onShot(x => netShot(x)); } }
   A.online.seat = net.info.seat; A.practice = false; A.solo = false; A.lastP = -1;
@@ -1095,6 +1104,7 @@ function onlineStart(m, net, resync, cu) {
     if (idle && A.s.shotNo === m.state.shotNo && A.s.turn === m.state.turn && A.s.h === m.state.h && (A.mode === 'aim' || A.mode === 'wait')) { A.s = m.state; return; } // nothing new: don't reset the aim
   }
   if (resync && !idle) { A.online.sync = m.state; return; } // mid-animation: take it at the end of this shot
+  if (resync && !cu) cu = unseen(m.state);
   const newHole = !A.s || A.s.seed !== m.state.seed || A.s.h !== m.state.h || !resync;
   A.s = cu ? cu.start : m.state; A.online.q = cu ? cu.msgs.slice() : [];
   if (A.s.over) { lobby.wait(null); return final(); }
@@ -1108,7 +1118,7 @@ function onlineTurn() {
   A.mode = 'wait'; U.hud.classList.add('hide'); U.tip(null); U.show(null); placeForTurn(); watchCam(); camera.position.copy(cam.pos); camera.lookAt(cam.look); { const b = ballPos(); world.setBall(b.x, b.y, b.z, camera); } lobby.wait(s.turn);
   pumpNet();
 }
-function lateNote() { let e = document.getElementById('lateNote'); if (!e) { e = document.createElement('div'); e.id = 'lateNote'; e.setAttribute('role', 'status'); e.style.cssText = 'position:absolute;left:50%;transform:translateX(-50%);top:24%;z-index:30;background:#10261acc;color:#ffd23f;font:700 17px/1.3 system-ui,sans-serif;padding:10px 16px;border-radius:12px;text-align:center;width:max-content;max-width:80%;pointer-events:none'; U.root.appendChild(e); } e.textContent = 'TIME RAN OUT: the clock hit this one for you'; e.hidden = false; clearTimeout(lateNote.t); lateNote.t = setTimeout(() => { e.hidden = true; }, 4500); }
+function lateNote(away) { let e = document.getElementById('lateNote'); if (!e) { e = document.createElement('div'); e.id = 'lateNote'; e.setAttribute('role', 'status'); e.style.cssText = 'position:absolute;left:50%;transform:translateX(-50%);top:24%;z-index:30;background:#10261acc;color:#ffd23f;font:700 17px/1.3 system-ui,sans-serif;padding:10px 16px;border-radius:12px;text-align:center;width:max-content;max-width:80%;pointer-events:none'; U.root.appendChild(e); } e.textContent = away ? 'YOU WERE AWAY: the clock hit this one for you' : 'TIME RAN OUT: the clock hit this one for you'; e.hidden = false; clearTimeout(lateNote.t); lateNote.t = setTimeout(() => { e.hidden = true; }, 4500); }
 function netShot(m) {
   const O = A.online; if (!O) return;
   if (m.from === O.seat && !m.auto) { // echo of my own shot: the server's state is the truth
@@ -1128,7 +1138,7 @@ function pumpNet() {
   lobby.wait(null); U.show(null); U.tip(null); U.shotInfo(null);
   placeForTurn(); A.club = m.input.club; A.aim = m.input.aim; golfer.setClub(A.club); const b = ballPos(); golfer.place(V3(b.x, b.y, b.z), A.aim); setAimCam(true);
   let r; try { r = G.applyShot(A.s, m.input); } catch (e) { A.s = m.state; return beginTurn(); } // engine mismatch: just take the server's state
-  A.inp = m.input; A.res = r.result; A.nextS = m.state; A.back = 1; A.watch = m.from !== O.seat; A.skipShot = false; skipHint(A.watch); HL.w0 = performance.now(); HL.wf = 0;
+  A.inp = m.input; A.res = r.result; A.nextS = m.state; A.back = 1; A.watch = m.from !== O.seat || !!m.replay; if (m.replay && m.from === O.seat && /^auto-/.test(m.input.seed || '')) { lateNote(true); tell('shown: the shot the clock hit while away'); } A.skipShot = false; skipHint(A.watch); HL.w0 = performance.now(); HL.wf = 0;
   U.hud.classList.add('hide'); golfer.set(0.5); A.mode = 'downswing'; A.dsT = 0; A.dsFrom = 0.5; SFX.whoosh(m.input.power); ev('shots'); ev('netShots');
 }
 // ------------------------------------------------------------------ frame
